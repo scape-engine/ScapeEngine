@@ -1311,8 +1311,8 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       }
       // Made a few per frame, with the other regions' objects
       if (!build.region.objects.empty()) {
-        auto& work = state.making.emplace_back(entity, state.instance_content,
-                                               std::move(build));
+        auto& work = state.making.emplace_back(PlanetState::ObjectWork{
+            entity, state.instance_content, std::move(build)});
         work.progress.stage = "objects";
         work.progress.cell = key;
       } else
