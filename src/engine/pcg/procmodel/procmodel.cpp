@@ -219,7 +219,10 @@ void Subsystem::ApplyDraw(const ModelGraph& graph) {
 }
 
 void Subsystem::ReloadDrawSettings(const std::filesystem::path& model) {
-  for (const auto& [descriptor_path, id] : procmodel_cache_) {
+  for (const auto& cached : procmodel_cache_) {
+    // A plain reference: lambdas can't capture structured bindings on every
+    // compiler (Apple clang)
+    const std::string& descriptor_path = cached.first;
     const auto archetype = LoadedArchetype(descriptor_path);
     std::error_code error;
     // Its model's draw settings, or its own imposter settings

@@ -92,7 +92,7 @@ void TestSpawner() {
 // at most max_active of a parent's, the nearest; 0: always
 void TestActivation() {
   ECS ecs;
-  auto [parent, parent_transform] = ecs.CreateEntity("System");
+  const Entity parent = std::get<0>(ecs.CreateEntity("System"));
   const auto place = [&](Entity entity, float x) {
     ecs.Get<TransformComponent>(entity).model_ =
         glm::translate(glm::mat4(1.0f), {x, 0.0f, 0.0f});
