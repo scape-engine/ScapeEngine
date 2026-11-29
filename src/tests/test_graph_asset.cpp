@@ -190,6 +190,11 @@ void TestGraphNodes() {
     PCG::GeneratorGraph empty;
     assert(PCG::GraphVolumes::Heightfield(empty, {}, {1.0f, 1.0f}, 4)
                .vertices.empty());
+    // Nor from one an edit broke, though it compiled before
+    graph.RemoveNode(out.id);
+    assert(!generator.Compile().success && !generator.IsCompiled());
+    assert(PCG::GraphVolumes::Heightfield(generator, {}, {1.0f, 1.0f}, 4)
+               .vertices.empty());
   }
   {
     // Batches give what single samples give, across a batch's end

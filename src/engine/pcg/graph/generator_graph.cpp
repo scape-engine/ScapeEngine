@@ -38,6 +38,9 @@ CompilationResult GeneratorGraph::Compile() {
 
   CompilationResult result = new_runtime->runtime.Compile(graph_);
   if (!result.success) {
+    // The old program no longer matches the graph: generate nothing
+    std::unique_lock lock(runtime_mutex_);
+    runtime_.reset();
     return result;
   }
 
