@@ -29,6 +29,11 @@ public:
   // Load project from specified directory, and open its startup scene
   bool Load(const std::filesystem::path& directory);
 
+  // Where projects live: projects/ under the working directory
+  static std::filesystem::path ProjectsFolder();
+  // Every project there (each folder is one), sorted by name
+  static std::vector<std::filesystem::path> Projects();
+
   // Write the project configuration
   bool Save() const;
 

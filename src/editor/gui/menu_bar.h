@@ -41,6 +41,21 @@ void MenuBar(std::function<void()> onExit, bool& debug_highlight,
           SceneModals::RequestSaveAs();
 
         ImGui::Separator();
+        if (ImGui::BeginMenu(ICON_FA_FOLDER_OPEN " Open Project")) {
+          // Every folder in projects/, read when the menu opens
+          const std::filesystem::path open =
+              Runtime::Project().GetProject().path_.lexically_normal();
+          for (const auto& project : ProjectManager::Projects()) {
+            const std::string path = project.lexically_normal().string();
+            if (ImGui::MenuItem(project.filename().string().c_str(), nullptr,
+                                project.lexically_normal() == open))
+              SceneModals::RunAfterSaveCheck([path] {
+                if (Runtime::Project().Load(path))
+                  Runtime::Settings().AddRecentProject(path);
+              });
+          }
+          ImGui::EndMenu();
+        }
         if (ImGui::BeginMenu(ICON_FA_CLOCK_ROTATE_LEFT " Recent Projects")) {
           // Copy: opening a project reorders the list
           const std::vector<std::string> recent =

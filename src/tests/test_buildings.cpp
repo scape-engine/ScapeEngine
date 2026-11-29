@@ -23,7 +23,7 @@
 
 namespace Tests {
 
-static const char* project = "examples/example-project";
+static const char* project = "projects/example-project";
 
 // A turned, scaled and moved matrix comes back from its scene transform
 static void TestSceneTransform() {

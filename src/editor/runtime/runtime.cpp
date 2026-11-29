@@ -206,7 +206,7 @@ static void _LaunchEditor() {
 
   // Reopen the last project, or the example one
   std::filesystem::path project_path =
-      std::filesystem::current_path() / "examples" / "example-project";
+      ProjectManager::ProjectsFolder() / "example-project";
   const auto& recent = g_editor_settings.recent_projects;
   if (!recent.empty() && std::filesystem::is_directory(recent.front()))
     project_path = recent.front();

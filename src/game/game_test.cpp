@@ -289,7 +289,7 @@ void GameTest::Init() {
   auto& pcg = EngineContext::PCG().GetProcModel();
   auto result = pcg.SpawnInstance(
       "/Users/louismercier/Projects/FractalEngine/build/macosx/x86_64/release/"
-      "examples/example-project/test_model.json",
+      "projects/example-project/test_model.json",
       3);
 
   if (result.root != entt::null) {
@@ -305,7 +305,7 @@ void GameTest::Init() {
   // DEBUG - display file hierarchy in logger
   auto scene = Content::MeshLoader::LoadScene(
       "/Users/louismercier/Projects/FractalEngine/build/macosx/x86_64/release/"
-      "examples/example-project/test_model.glb");
+      "projects/example-project/test_model.glb");
 
   auto graph = ProcModel::ModelGraphBuilder::Build(scene, "test_model.glb");
 

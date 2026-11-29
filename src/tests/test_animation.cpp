@@ -109,7 +109,7 @@ static void TestPlantLeg() {
 static void TestAnimatedModel() {
   SkeletalData skeletal;
   const auto meshes = Content::MeshLoader::Load(
-      "examples/example-project/models/creature.glb", &skeletal);
+      "projects/example-project/models/creature.glb", &skeletal);
   assert(!meshes.empty() && !skeletal.Empty());
   assert(skeletal.clips.size() == 2 && skeletal.clips[0].duration > 0.0f);
   assert(skeletal.runtime_skeleton && skeletal.runtime_clips.size() == 2 &&
@@ -130,7 +130,7 @@ static void TestAnimatedModel() {
   }
   // Without the caller taking a skeleton, the old flat load
   assert(Content::MeshLoader::Load(
-             "examples/example-project/models/creature.glb")
+             "projects/example-project/models/creature.glb")
              .front()
              .bone_nodes.empty());
 }
@@ -186,7 +186,7 @@ static void TestPoseLayers() {
 // and the gaits picked are the game's. The cat walks 1.19 m/s, trots 2.48
 // and runs 4.69, all at rate 1: a cat of size 0.4 trots to make 1 m/s
 static void TestGameGaits() {
-  const std::string folder = "examples/example-project/nms/creatures/CAT/";
+  const std::string folder = "projects/example-project/nms/creatures/CAT/";
   if (!std::filesystem::exists(folder + "cat.json")) {
     std::cout << "Animation: no exported game cat, gaits skipped" << std::endl;
     return;

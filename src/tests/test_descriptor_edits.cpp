@@ -90,7 +90,7 @@ void TestDescriptorEdits() {
   // each part is changed
   const std::filesystem::path models =
       std::filesystem::path(__FILE__).parent_path() /
-      "../../examples/example-project/models";
+      "../../projects/example-project/models";
   for (const char* name : {"tree.json", "rock.json", "creature.json"}) {
     std::ifstream file(models / name);
     if (!file)

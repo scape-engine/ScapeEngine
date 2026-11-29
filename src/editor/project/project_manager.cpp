@@ -52,6 +52,21 @@ void ProjectManager::PollEvents() {
   observer_.PollEvents();
 }
 
+std::filesystem::path ProjectManager::ProjectsFolder() {
+  return std::filesystem::current_path() / "projects";
+}
+
+std::vector<std::filesystem::path> ProjectManager::Projects() {
+  std::vector<std::filesystem::path> projects;
+  std::error_code error;
+  for (const auto& entry :
+       std::filesystem::directory_iterator(ProjectsFolder(), error))
+    if (entry.is_directory(error))
+      projects.push_back(entry.path());
+  std::sort(projects.begin(), projects.end());
+  return projects;
+}
+
 bool ProjectManager::Load(const std::filesystem::path& directory) {
   if (!std::filesystem::exists(directory) ||
       !std::filesystem::is_directory(directory)) {
@@ -75,6 +90,7 @@ bool ProjectManager::Load(const std::filesystem::path& directory) {
 
   // Drop the previous project's assets, then start observing this one
   assets_.Clear();
+  size_cached_ = false;
   observer_.SetTarget(project_.path_);
 
   OpenStartupScene();

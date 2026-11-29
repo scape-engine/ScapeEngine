@@ -73,7 +73,7 @@ void TestSpawner() {
   // planet's inputs
   const std::filesystem::path example =
       std::filesystem::path(__FILE__).parent_path() /
-      "../../examples/example-project";
+      "../../projects/example-project";
   if (std::filesystem::exists(example / "worldgen/system.json")) {
     std::vector<PCG::Point> planets;
     assert(spawner.source->Build(example, planets, error));
