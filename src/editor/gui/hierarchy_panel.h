@@ -29,9 +29,9 @@ struct HierarchyItem {
   EntityContainer entity;
   std::vector<HierarchyItem> children;
 
-  // Placeholders for the row toggles (wired later)
-  bool visible = true;     // eye
-  bool renderable = true;  // camera
+  // Placeholder for the camera toggle (wired later); the eye is the
+  // entity's HiddenTag
+  bool renderable = true;
 
   bool operator==(const HierarchyItem& other) const {
     return entity.Id() == other.entity.Id();

@@ -11,7 +11,7 @@ namespace FadeSystem {
 void Update(ECS& ecs, float delta);
 
 // The entity's visibility: its FadeComponent's times its parents' (1 without
-// any)
+// any); 0 when it or a parent is hidden (HiddenTag)
 float Visibility(ECS& ecs, Entity entity);
 
 }  // namespace FadeSystem

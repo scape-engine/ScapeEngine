@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "engine/ecs/components/fade_component.h"
+#include "engine/ecs/components/hidden_tag.h"
 
 namespace FadeSystem {
 
@@ -27,11 +28,14 @@ void Update(ECS& ecs, float delta) {
 }
 
 float Visibility(ECS& ecs, Entity entity) {
-  // Most frames no entity fades: no walk up the hierarchy then
-  if (ecs.Reg().storage<FadeComponent>().empty())
+  // Most frames no entity fades or is hidden: no walk up the hierarchy then
+  if (ecs.Reg().storage<FadeComponent>().empty() &&
+      ecs.Reg().storage<HiddenTag>().empty())
     return 1.0f;
   float visibility = 1.0f;
   while (entity != entt::null && ecs.Reg().valid(entity)) {
+    if (ecs.Reg().all_of<HiddenTag>(entity))
+      return 0.0f;
     if (const auto* fade = ecs.Reg().try_get<FadeComponent>(entity))
       visibility *= fade->visibility_;
     const auto* transform = ecs.Reg().try_get<TransformComponent>(entity);

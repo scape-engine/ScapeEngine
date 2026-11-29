@@ -5,6 +5,7 @@
 #include <iostream>
 
 #include "engine/ecs/components/fade_component.h"
+#include "engine/ecs/components/hidden_tag.h"
 #include "engine/fade/fade_system.h"
 
 namespace Tests {
@@ -17,6 +18,12 @@ void TestFade() {
   ECS ecs;
   auto [parent, parent_transform] = ecs.CreateEntity("Parent");
   auto [child, child_transform] = ecs.CreateEntity("Child", parent);
+  assert(Near(FadeSystem::Visibility(ecs, child), 1.0f));
+
+  // A hidden parent hides its child, until shown again
+  ecs.Reg().emplace<HiddenTag>(parent);
+  assert(Near(FadeSystem::Visibility(ecs, child), 0.0f));
+  ecs.Reg().remove<HiddenTag>(parent);
   assert(Near(FadeSystem::Visibility(ecs, child), 1.0f));
 
   auto& fade = ecs.Reg().emplace<FadeComponent>(parent);

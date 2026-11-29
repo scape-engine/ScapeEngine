@@ -22,6 +22,7 @@
 #include "editor/runtime/runtime.h"
 
 #include "engine/ecs/components/camera_component.h"
+#include "engine/ecs/components/hidden_tag.h"
 #include "engine/ecs/components/light_component.h"
 #include "engine/ecs/components/mesh_renderer_component.h"
 
@@ -475,15 +476,21 @@ bool HierarchyPanel::RenderItemIcons(ImDrawList& draw_list, HierarchyItem& item,
   DrawGlyph(draw_list, cam_min, ImVec2(icon_slot_, row_height_), ICON_FA_CAMERA,
             item.renderable ? EditorColor::text : EditorColor::text_disabled);
 
-  // Eye (viewport visibility) — placeholder toggle
+  // Eye: hides the entity and its children (HiddenTag)
   const ImVec2 eye_min = slot_min(1);
+  auto& registry = ECS::Main().Reg();
+  const Entity entity = item.entity.Handle();
   if (slot_clicked(eye_min)) {
-    item.visible = !item.visible;
+    if (registry.all_of<HiddenTag>(entity))
+      registry.remove<HiddenTag>(entity);
+    else
+      registry.emplace<HiddenTag>(entity);
     any_clicked = true;
   }
+  const bool visible = !registry.all_of<HiddenTag>(entity);
   DrawGlyph(draw_list, eye_min, ImVec2(icon_slot_, row_height_),
-            item.visible ? ICON_FA_EYE : ICON_FA_EYE_SLASH,
-            item.visible ? EditorColor::text : EditorColor::text_disabled);
+            visible ? ICON_FA_EYE : ICON_FA_EYE_SLASH,
+            visible ? EditorColor::text : EditorColor::text_disabled);
 
   // Data icon (component type, green) — non-interactive for now
   const char* data_icon = EntityDataIcon(item);
