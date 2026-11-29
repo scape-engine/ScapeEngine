@@ -2,20 +2,26 @@
 #define PCG_GRAPH_PANEL_H
 
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <unordered_map>
 
 #include <boost/signals2/connection.hpp>
 
+#include "editor/gui/components/image_texture.h"
 #include "editor/gui/graph/graph_canvas.h"
 #include "editor/gui/window_base.h"
+#include "engine/pcg/graph/graph_runtime.h"
 #include "engine/pcg/graph/program_graph.h"
 
 // A PCG graph asset (.pcggraph) as Unreal's PCG graph editor: nodes with
 // their inputs on the left and outputs on the right, right-click to add
 // nodes, Save writes the asset and reloads the generators using it. Opened
 // from a Graph generator's Inspector or the asset browser
-// (EditorEvents::open_pcg_graph), in the bottom panels while one is open
-// TODO: node previews showing the graph's output, once it makes some
+// (EditorEvents::open_pcg_graph), in the bottom panels while one is open.
+// A node shows its first output over a square about the origin on request
+// (godot_voxel's previews), greyscale from its least to its most
+// TODO: previews of a node's other outputs, and a choice of resolution
 // TODO: a details panel (Unreal's) for the selected node; search in the
 // add-node menu; undo
 class PCGGraphPanel : public WindowBase {
@@ -48,6 +54,8 @@ private:
   void DrawClosePrompt();
 
   void AddNode(uint32_t type_id);
+  // The previews again, from the graph as it is (a debug compile)
+  void UpdatePreviews();
 
   GraphCanvas canvas_;
   std::string path_;  // project-relative; empty: none open
@@ -60,6 +68,20 @@ private:
   ImVec2 menu_at_;  // where a node added from the menu goes, canvas space
   ed::NodeId menu_node_;
   size_t menu_param_ = 0;  // the enum parameter the menu chooses for
+
+  // The nodes showing their output, by node id: the image, and the values
+  // it spans (none when the graph didn't run)
+  struct NodePreview {
+    ImageTexture image;
+    float min = 0.0f;
+    float max = 0.0f;
+    bool shown = false;
+  };
+  std::unordered_map<uint32_t, std::unique_ptr<NodePreview>> previews_;
+  float preview_area_ = 256.0f;  // the square's side, in metres
+  bool previews_stale_ = true;
+  // Kept for its resources (noise), made once per seed
+  PCG::GraphRuntime::State preview_state_;
   boost::signals2::scoped_connection opened_;
 };
 

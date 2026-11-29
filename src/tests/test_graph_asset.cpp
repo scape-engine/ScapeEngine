@@ -191,6 +191,62 @@ void TestGraphNodes() {
     assert(PCG::GraphVolumes::Heightfield(empty, {}, {1.0f, 1.0f}, 4)
                .vertices.empty());
   }
+  {
+    // Batches give what single samples give, across a batch's end
+    PCG::GeneratorGraph generator;
+    PCG::ProgramGraph& graph = *generator.GetGraph();
+    auto& x = _Add(graph, ID::InputX);
+    auto& y = _Add(graph, ID::InputY);
+    auto& noise = _Add(graph, ID::UberFBM);
+    auto& times = _Add(graph, ID::Multiply);
+    auto& plus = _Add(graph, ID::Add);
+    auto& out = _Add(graph, ID::OutputHeight);
+    times.default_inputs[1] = 40.0f;
+    graph.Connect({x.id, 0}, {noise.id, 0});
+    graph.Connect({y.id, 0}, {noise.id, 1});
+    graph.Connect({noise.id, 0}, {times.id, 0});
+    graph.Connect({times.id, 0}, {plus.id, 0});
+    graph.Connect({x.id, 0}, {plus.id, 1});
+    graph.Connect({plus.id, 0}, {out.id, 0});
+    assert(generator.Compile().success);
+    std::vector<glm::vec2> positions;
+    for (int i = 0; i < 600; ++i)
+      positions.push_back({i * 3.7f - 900.0f, i * -1.3f + 50.0f});
+    std::vector<PCG::Sample> samples;
+    generator.GenerateSeries(positions, samples);
+    assert(samples.size() == positions.size());
+    for (size_t i = 0; i < positions.size(); ++i)
+      assert(samples[i].height ==
+             generator.GenerateSingle(positions[i]).height);
+  }
+  {
+    // A debug compile runs every node, without an output, and finds each
+    // one's values: an input's, an unlinked node's, and a merged twin's
+    PCG::ProgramGraph graph;
+    auto& x = _Add(graph, ID::InputX);
+    auto& twice = _Add(graph, ID::Multiply);
+    auto& twin = _Add(graph, ID::Multiply);
+    auto& lone = _Add(graph, ID::Add);
+    twice.default_inputs[1] = twin.default_inputs[1] = 2.0f;
+    lone.default_inputs = {1.0f, 2.0f};
+    graph.Connect({x.id, 0}, {twice.id, 0});
+    graph.Connect({x.id, 0}, {twin.id, 0});
+    PCG::GraphRuntime runtime;
+    assert(!runtime.Compile(graph).success);
+    assert(runtime.Compile(graph, true).success);
+    PCG::GraphRuntime::State state;
+    runtime.PrepareState(state, 2);
+    const glm::vec2 at[] = {{3.0f, 0.0f}, {5.0f, 0.0f}};
+    PCG::Sample samples[2];
+    runtime.GenerateSet(state, at, samples);
+    const auto value = [&](uint32_t node, int sample) {
+      return state.GetBuffer(runtime.OutputAddress(node, 0)).data[sample];
+    };
+    assert(value(x.id, 1) == 5.0f);
+    assert(value(twice.id, 0) == 6.0f && value(twin.id, 1) == 10.0f);
+    assert(value(lone.id, 0) == 3.0f);
+    assert(runtime.OutputAddress(lone.id, 1) == -1);
+  }
 
   std::cout << "Graph node tests passed\n";
 }

@@ -1,6 +1,8 @@
 #include "pcg_graph_panel.h"
 
 #include <algorithm>
+#include <cfloat>
+#include <cmath>
 #include <vector>
 
 #include "editor/events.h"
@@ -19,6 +21,7 @@ namespace {
 
 constexpr float node_width = 220.0f;
 constexpr float label_width = 84.0f;  // a parameter's name, before its field
+constexpr uint16_t preview_size = 64;  // a node preview's pixels a side
 
 const char* _CategoryName(PCG::Category category) {
   switch (category) {
@@ -85,6 +88,7 @@ void PCGGraphPanel::Open(const std::string& graph) {
   }
   path_ = graph;
   graph_.CopyFrom(loaded);
+  previews_.clear();
   dirty_ = close_asked_ = false;
   place_ = true;
   Edited();
@@ -99,6 +103,7 @@ void PCGGraphPanel::Close() {
   path_.clear();
   graph_.Clear();
   error_.clear();
+  previews_.clear();
 }
 
 bool PCGGraphPanel::Save() {
@@ -118,6 +123,55 @@ void PCGGraphPanel::Edited() {
   PCG::GraphRuntime runtime;
   const PCG::CompilationResult result = runtime.Compile(graph_);
   error_ = result.success ? "" : result.message;
+  previews_stale_ = true;
+}
+
+void PCGGraphPanel::UpdatePreviews() {
+  previews_stale_ = false;
+  // Gone nodes take their previews with them
+  for (auto it = previews_.begin(); it != previews_.end();)
+    it = graph_.TryGetNode(it->first) ? std::next(it) : previews_.erase(it);
+  if (previews_.empty())
+    return;
+  PCG::GraphRuntime runtime;
+  const bool ran = runtime.Compile(graph_, true).success;
+  // The square, row by row from its -y edge, x to the right
+  const size_t count = size_t(preview_size) * preview_size;
+  std::vector<glm::vec2> positions(count);
+  const float step = preview_area_ / (preview_size - 1);
+  for (size_t i = 0; i < count; ++i)
+    positions[i] = glm::vec2(float(i % preview_size), float(i / preview_size)) *
+                       step -
+                   preview_area_ * 0.5f;
+  std::vector<PCG::Sample> samples(count);
+  if (ran) {
+    runtime.PrepareState(preview_state_, static_cast<unsigned int>(count));
+    runtime.GenerateSet(preview_state_, positions, samples);
+  }
+  std::vector<uint32_t> pixels(count);
+  for (auto& [id, preview] : previews_) {
+    const int address = ran ? runtime.OutputAddress(id, 0) : -1;
+    preview->shown = address >= 0;
+    if (!preview->shown)
+      continue;
+    const float* values = preview_state_.GetBuffer(address).data;
+    preview->min = FLT_MAX;
+    preview->max = -FLT_MAX;
+    for (size_t i = 0; i < count; ++i)
+      if (std::isfinite(values[i])) {
+        preview->min = std::min(preview->min, values[i]);
+        preview->max = std::max(preview->max, values[i]);
+      }
+    const float span = preview->max - preview->min;
+    for (size_t i = 0; i < count; ++i) {
+      const float t = !std::isfinite(values[i]) ? 0.0f
+                      : span > 0.0f ? (values[i] - preview->min) / span
+                                    : 0.5f;
+      const uint32_t grey = static_cast<uint32_t>(t * 255.0f + 0.5f);
+      pixels[i] = 0xff000000u | grey << 16 | grey << 8 | grey;
+    }
+    preview->image.Set(preview_size, preview_size, pixels);
+  }
 }
 
 void PCGGraphPanel::Render() {
@@ -129,6 +183,8 @@ void PCGGraphPanel::Render() {
     return;
   }
   DrawToolbar();
+  if (previews_stale_)
+    UpdatePreviews();
   if (canvas_.Begin("PCG Graph")) {
     if (place_) {
       graph_.ForEachNode([](const PCG::ProgramGraph::Node& node) {
@@ -171,6 +227,13 @@ void PCGGraphPanel::DrawToolbar() {
   if (ImGui::Button(ICON_FA_EXPAND " Frame"))
     canvas_.FrameContent();
   IMComponents::Tooltip("Show the whole graph");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(90.0f);
+  if (ImGui::DragFloat("##area", &preview_area_, 1.0f, 1.0f, 100000.0f,
+                       ICON_FA_EYE " %.0f m"))
+    previews_stale_ = true;
+  IMComponents::Tooltip(
+      "The node previews' square about the origin, a side in metres");
 
   ImGui::SameLine();
   ImGui::AlignTextToFramePadding();
@@ -188,11 +251,29 @@ void PCGGraphPanel::DrawNode(PCG::ProgramGraph::Node& node) {
   ImGui::PushID(static_cast<int>(node.id));
   GraphNode::Begin(node.id, node_width);
 
+  const ImVec2 header = ImGui::GetCursorScreenPos();
   ImGui::TextUnformatted(type.name.c_str());
   if (!node.name.empty()) {
     ImGui::SameLine();
     IMComponents::Label(node.name, EditorColor::text_dim);
   }
+  // Its output shown under it, or not
+  const float button = ImGui::GetFrameHeight();
+  ImGui::SameLine();
+  ImGui::SetCursorScreenPos(
+      ImVec2(header.x + node_width - button, header.y));
+  const auto preview = previews_.find(node.id);
+  const bool previewing = preview != previews_.end();
+  if (IMComponents::ToolButton(ICON_FA_EYE, previewing,
+                               ImVec2(button, button))) {
+    if (previewing)
+      previews_.erase(preview);
+    else
+      previews_.emplace(node.id, std::make_unique<NodePreview>());
+    previews_stale_ = true;
+  }
+  IMComponents::Tooltip(previewing ? "Hide its output"
+                                   : "Its output over the preview square");
   GraphNode::EndHeader(_Header(type.category));
 
   // Inputs on the left, outputs on the right, row by row
@@ -221,6 +302,19 @@ void PCGGraphPanel::DrawNode(PCG::ProgramGraph::Node& node) {
     ImGui::PopID();
   }
   DrawParams(node);
+  if (const auto shown = previews_.find(node.id); shown != previews_.end()) {
+    const NodePreview& image = *shown->second;
+    if (image.shown && image.image.Valid()) {
+      ImGui::Image(image.image.Id(), ImVec2(node_width, node_width));
+      char range[64];
+      std::snprintf(range, sizeof(range), "%.3g to %.3g", image.min,
+                    image.max);
+      IMComponents::Label(range, EditorColor::text_dim);
+    } else {
+      IMComponents::Label("Nothing to show: the graph doesn't run",
+                          EditorColor::text_dim);
+    }
+  }
 
   GraphNode::End();
   ImGui::PopID();

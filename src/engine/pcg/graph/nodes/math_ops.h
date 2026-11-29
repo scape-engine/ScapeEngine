@@ -21,18 +21,17 @@ inline void RegisterMathOpsNodes(std::span<NodeType> types) {
   };
 
   add(NodeTypeID::Add, "Add", 0.0f, [](Context& ctx) {
-    ctx.SetOutput(0, ctx.GetInput(0) + ctx.GetInput(1));
+    ctx.Map<2>([](float a, float b) { return a + b; });
   });
   add(NodeTypeID::Subtract, "Subtract", 0.0f, [](Context& ctx) {
-    ctx.SetOutput(0, ctx.GetInput(0) - ctx.GetInput(1));
+    ctx.Map<2>([](float a, float b) { return a - b; });
   });
   add(NodeTypeID::Multiply, "Multiply", 0.0f, [](Context& ctx) {
-    ctx.SetOutput(0, ctx.GetInput(0) * ctx.GetInput(1));
+    ctx.Map<2>([](float a, float b) { return a * b; });
   });
   // Zero where b is zero, not NaN
   add(NodeTypeID::Divide, "Divide", 1.0f, [](Context& ctx) {
-    const float b = ctx.GetInput(1);
-    ctx.SetOutput(0, b == 0.0f ? 0.0f : ctx.GetInput(0) / b);
+    ctx.Map<2>([](float a, float b) { return b == 0.0f ? 0.0f : a / b; });
   });
 }
 

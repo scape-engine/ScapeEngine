@@ -241,8 +241,8 @@ CompilationResult EvaluateSingleNode(const ProgramGraph::Node& node,
   // Sized first: the buffers point into it
   std::vector<float> values(node.inputs.size() + node.outputs.size());
   std::vector<GraphRuntime::Buffer> buffers;
-  std::vector<uint32_t> input_addresses;
-  std::vector<uint32_t> output_addresses;
+  std::vector<uint16_t> input_addresses;
+  std::vector<uint16_t> output_addresses;
 
   // Set up input buffers with default values
   for (size_t i = 0; i < node.inputs.size(); ++i) {
@@ -252,7 +252,7 @@ CompilationResult EvaluateSingleNode(const ProgramGraph::Node& node,
     buffer.is_constant = true;
     buffer.constant_value = values[i];
     buffers.push_back(buffer);
-    input_addresses.push_back(static_cast<uint32_t>(i));
+    input_addresses.push_back(static_cast<uint16_t>(i));
   }
 
   // Set up output buffers
@@ -262,19 +262,19 @@ CompilationResult EvaluateSingleNode(const ProgramGraph::Node& node,
     buffer.data = &values[value_index];
     buffer.is_constant = false;
     buffers.push_back(buffer);
-    output_addresses.push_back(static_cast<uint32_t>(value_index));
+    output_addresses.push_back(static_cast<uint16_t>(value_index));
   }
 
   // Execute node
   std::unordered_map<std::string, std::shared_ptr<void>> resources;
   GraphRuntime::ProcessContext ctx(input_addresses, output_addresses, params,
-                                   buffers, resources);
+                                   buffers, resources, 1);
   node_type.process_buffer_func(ctx);
   for (GraphRuntime::HeapResource& resource : heap_resources)
     resource.Free();
 
   // Extract outputs
-  for (uint32_t oi : output_addresses) {
+  for (uint16_t oi : output_addresses) {
     output_values.push_back(values[oi]);
   }
 

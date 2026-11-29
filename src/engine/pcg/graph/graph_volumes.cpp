@@ -35,11 +35,17 @@ Geometry::MeshData GraphVolumes::Heightfield(const GeneratorGraph& graph,
   const size_t n = std::max<uint16_t>(resolution, 2);
   const glm::vec2 step = (max - min) / float(n - 1);
   std::vector<float> heights(n * n);
+  // A row at a time, in batches
   Jobs::ForEach(n, [&](size_t row) {
-    for (size_t column = 0; column < n && !Jobs::Stopping(); ++column) {
-      const glm::vec2 at = min + glm::vec2(column, row) * step;
-      heights[row * n + column] = graph.Eval(at.x, at.y).height;
-    }
+    if (Jobs::Stopping())
+      return;
+    std::vector<glm::vec2> positions(n);
+    for (size_t column = 0; column < n; ++column)
+      positions[column] = min + glm::vec2(column, row) * step;
+    std::vector<Sample> samples;
+    graph.GenerateSeries(positions, samples);
+    for (size_t column = 0; column < n; ++column)
+      heights[row * n + column] = samples[column].height;
   });
   Geometry::MesherParams params;
   params.size = static_cast<uint16_t>(n);

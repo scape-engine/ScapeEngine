@@ -32,7 +32,8 @@ void GraphRuntime::State::Clear() {
   resources.clear();
 }
 
-CompilationResult GraphRuntime::Compile(const ProgramGraph& graph) {
+CompilationResult GraphRuntime::Compile(const ProgramGraph& graph,
+                                        bool debug) {
   Clear();
 
   const NodeTypeDB& type_db = NodeTypeDB::Instance();
@@ -42,7 +43,7 @@ CompilationResult GraphRuntime::Compile(const ProgramGraph& graph) {
   GraphRemappingInfo remap_info;
 
   CompilationResult expand_result =
-      ExpandGraph(graph, expanded_graph, type_db, &remap_info, false);
+      ExpandGraph(graph, expanded_graph, type_db, &remap_info, debug);
   if (!expand_result.success) {
     return expand_result;
   }
@@ -52,16 +53,16 @@ CompilationResult GraphRuntime::Compile(const ProgramGraph& graph) {
   std::unordered_set<uint32_t> visited;
   std::unordered_set<uint32_t> in_stack;
 
-  // Find output nodes as terminals
+  // Find output nodes as terminals (every node, debugging)
   std::vector<uint32_t> terminal_ids;
   expanded_graph.ForEachNode([&](const ProgramGraph::Node& node) {
     const NodeType& type = type_db.Get(static_cast<NodeTypeID>(node.type_id));
-    if (type.category == Category::OUTPUT) {
+    if (debug || type.category == Category::OUTPUT) {
       terminal_ids.push_back(node.id);
     }
   });
 
-  if (terminal_ids.empty()) {
+  if (terminal_ids.empty() && !debug) {
     return CompilationResult::MakeError("Graph has no output nodes");
   }
 
@@ -245,10 +246,30 @@ CompilationResult GraphRuntime::Compile(const ProgramGraph& graph) {
       assert(!node.inputs.empty());
       out_info.buffer_address = program_.operations[inputs_at];
       program_.outputs_count++;
+      // It has no outputs of its own: its port 0 is what it outputs
+      port_to_address[MakePortKey(node_id, 0)] = out_info.buffer_address;
     }
   }
 
   program_.buffer_count = mem.next_address;
+
+  // Each user node's ports, where merging moved them
+  if (debug) {
+    graph.ForEachNode([&](const ProgramGraph::Node& node) {
+      const size_t ports = std::max<size_t>(node.outputs.size(), 1);
+      for (uint32_t port = 0; port < ports; ++port) {
+        ProgramGraph::PortLocation at{node.id, port};
+        for (const PortRemap& remap : remap_info.user_to_expanded_ports)
+          if (remap.original.node_id == node.id &&
+              remap.original.port_index == port)
+            at = remap.expanded;
+        const auto it =
+            port_to_address.find(MakePortKey(at.node_id, at.port_index));
+        if (it != port_to_address.end())
+          program_.debug_addresses[MakePortKey(node.id, port)] = it->second;
+      }
+    });
+  }
 
   return CompilationResult::MakeSuccess();
 }
@@ -304,57 +325,61 @@ void GraphRuntime::PrepareState(State& state, unsigned int buffer_size) const {
   }
 }
 
+int GraphRuntime::OutputAddress(uint32_t node_id, uint32_t port) const {
+  const auto it = program_.debug_addresses.find(
+      (static_cast<uint64_t>(node_id) << 32) | port);
+  return it != program_.debug_addresses.end() ? it->second : -1;
+}
+
 void GraphRuntime::GenerateSingle(State& state, glm::vec2 position,
                                   Sample& out_sample) const {
+  GenerateSet(state, {&position, 1}, {&out_sample, 1});
+}
+
+void GraphRuntime::GenerateSet(State& state,
+                               std::span<const glm::vec2> positions,
+                               std::span<Sample> out_samples) const {
   const NodeTypeDB& type_db = NodeTypeDB::Instance();
+  const std::span<const uint16_t> operations(program_.operations);
+  const size_t batch = std::max(state.buffer_size_, 1u);
+  for (size_t first = 0; first < positions.size(); first += batch) {
+    const uint32_t count =
+        static_cast<uint32_t>(std::min(batch, positions.size() - first));
 
-  // Set input bindings by what they hold
-  for (const InputInfo& input : program_.inputs) {
-    state.buffers_[input.buffer_address].data[0] =
-        input.type_id == static_cast<uint32_t>(NodeTypeID::InputY)
-            ? position.y
-            : position.x;
-  }
-
-  // Execute operations using the execution map
-  std::span<const uint16_t> operations(program_.operations);
-
-  for (const auto& op_info : program_.default_execution_map.operations) {
-    unsigned int pc = op_info.address;
-
-    const uint16_t type_id = operations[pc++];
-    const NodeType& type = type_db.Get(static_cast<NodeTypeID>(type_id));
-
-    const uint32_t inputs_count = type.inputs.size();
-    const uint32_t outputs_count = type.outputs.size();
-
-    // Read input addresses from bytecode
-    std::vector<uint32_t> input_addresses(inputs_count);
-    for (uint32_t i = 0; i < inputs_count; ++i) {
-      input_addresses[i] = operations[pc++];
+    // Set input bindings by what they hold
+    for (const InputInfo& input : program_.inputs) {
+      const bool y =
+          input.type_id == static_cast<uint32_t>(NodeTypeID::InputY);
+      float* data = state.buffers_[input.buffer_address].data;
+      for (uint32_t s = 0; s < count; ++s)
+        data[s] = y ? positions[first + s].y : positions[first + s].x;
     }
 
-    // Read output addresses from bytecode
-    std::vector<uint32_t> output_addresses(outputs_count);
-    for (uint32_t i = 0; i < outputs_count; ++i) {
-      output_addresses[i] = operations[pc++];
+    // Each operation over the batch: [type, inputs..., outputs..., params]
+    for (const auto& op_info : program_.default_execution_map.operations) {
+      unsigned int pc = op_info.address;
+      const NodeType& type =
+          type_db.Get(static_cast<NodeTypeID>(operations[pc++]));
+      const auto inputs = operations.subspan(pc, type.inputs.size());
+      pc += static_cast<unsigned int>(type.inputs.size());
+      const auto outputs = operations.subspan(pc, type.outputs.size());
+      pc += static_cast<unsigned int>(type.outputs.size());
+      const std::span<const uint8_t> params = ReadParams(operations, pc);
+      if (type.process_buffer_func != nullptr) {
+        ProcessContext ctx(inputs, outputs, params, state.buffers_,
+                           state.resources, count);
+        type.process_buffer_func(ctx);
+      }
     }
 
-    // Read params from bytecode
-    std::span<const uint8_t> params = ReadParams(operations, pc);
-
-    if (type.process_buffer_func != nullptr) {
-      ProcessContext ctx(input_addresses, output_addresses, params,
-                         state.buffers_, state.resources);
-      type.process_buffer_func(ctx);
-    }
-  }
-
-  // Extract output from the first output node
-  if (program_.outputs_count > 0) {
-    uint16_t output_addr = program_.outputs[0].buffer_address;
-    if (output_addr < state.buffers_.size()) {
-      out_sample.height = state.buffers_[output_addr].data[0];
+    // Extract output from the first output node
+    if (program_.outputs_count > 0) {
+      const uint16_t output_addr = program_.outputs[0].buffer_address;
+      if (output_addr < state.buffers_.size()) {
+        const float* data = state.buffers_[output_addr].data;
+        for (uint32_t s = 0; s < count; ++s)
+          out_samples[first + s].height = data[s];
+      }
     }
   }
 }

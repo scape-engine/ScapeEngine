@@ -26,50 +26,50 @@ inline void RegisterMathFuncsNodes(std::span<NodeType> types) {
     return t;
   };
   add(NodeTypeID::Sin, "Sin", Category::MATH, {{"x"}}, [](Context& ctx) {
-    ctx.SetOutput(0, std::sin(ctx.GetInput(0)));
+    ctx.Map<1>([](float x) { return std::sin(x); });
   });
   add(NodeTypeID::Floor, "Floor", Category::MATH, {{"x"}}, [](Context& ctx) {
-    ctx.SetOutput(0, std::floor(ctx.GetInput(0)));
+    ctx.Map<1>([](float x) { return std::floor(x); });
   });
   add(NodeTypeID::Abs, "Abs", Category::MATH, {{"x"}}, [](Context& ctx) {
-    ctx.SetOutput(0, std::abs(ctx.GetInput(0)));
+    ctx.Map<1>([](float x) { return std::abs(x); });
   });
   add(NodeTypeID::Sqrt, "Sqrt", Category::MATH, {{"x"}}, [](Context& ctx) {
-    ctx.SetOutput(0, std::sqrt(std::max(ctx.GetInput(0), 0.0f)));
+    ctx.Map<1>([](float x) { return std::sqrt(std::max(x, 0.0f)); });
   });
   add(NodeTypeID::Fract, "Fract", Category::MATH, {{"x"}}, [](Context& ctx) {
-    const float x = ctx.GetInput(0);
-    ctx.SetOutput(0, x - std::floor(x));
+    ctx.Map<1>([](float x) { return x - std::floor(x); });
   });
   add(NodeTypeID::Wrap, "Wrap", Category::MATH, {{"x"}, {"length", 1.0f}},
       [](Context& ctx) {
-        const float x = ctx.GetInput(0);
-        const float length = ctx.GetInput(1);
-        ctx.SetOutput(0, x - length * std::floor(x / length));
+        ctx.Map<2>([](float x, float length) {
+          return x - length * std::floor(x / length);
+        });
       });
   add(NodeTypeID::Min, "Min", Category::MATH, {{"a"}, {"b"}},
       [](Context& ctx) {
-        ctx.SetOutput(0, std::min(ctx.GetInput(0), ctx.GetInput(1)));
+        ctx.Map<2>([](float a, float b) { return std::min(a, b); });
       });
   add(NodeTypeID::Max, "Max", Category::MATH, {{"a"}, {"b"}},
       [](Context& ctx) {
-        ctx.SetOutput(0, std::max(ctx.GetInput(0), ctx.GetInput(1)));
+        ctx.Map<2>([](float a, float b) { return std::max(a, b); });
       });
   add(NodeTypeID::Power, "Pow", Category::MATH, {{"x"}, {"p", 2.0f}},
       [](Context& ctx) {
-        ctx.SetOutput(0, std::pow(ctx.GetInput(0), ctx.GetInput(1)));
+        ctx.Map<2>([](float x, float p) { return std::pow(x, p); });
       });
   {
     // x^power, as godot_voxel's range analysis and shaders do (its CPU path
     // squares power - 1 times instead)
     NodeType& t = add(NodeTypeID::PowerInt, "Powi", Category::MATH, {{"x"}},
                       [](Context& ctx) {
-                        const float x = ctx.GetInput(0);
                         const int power = ctx.GetParams<int>();
-                        float v = 1.0f;
-                        for (int i = 0; i < power; ++i)
-                          v *= x;
-                        ctx.SetOutput(0, v);
+                        ctx.Map<1>([power](float x) {
+                          float v = 1.0f;
+                          for (int i = 0; i < power; ++i)
+                            v *= x;
+                          return v;
+                        });
                       });
     t.params = {{"power", Type::Int, 2, 0.0f, 8.0f, true}};
     t.compile_func = [](CompileContext& ctx) {
@@ -84,17 +84,16 @@ inline void RegisterMathFuncsNodes(std::span<NodeType> types) {
   // Rounded to the nearest multiple of step; as is where step is zero
   add(NodeTypeID::Stepify, "Stepify", Category::CONVERT,
       {{"x"}, {"step", 1.0f}}, [](Context& ctx) {
-        const float x = ctx.GetInput(0);
-        const float step = ctx.GetInput(1);
-        ctx.SetOutput(
-            0, step == 0.0f ? x : std::floor(x / step + 0.5f) * step);
+        ctx.Map<2>([](float x, float step) {
+          return step == 0.0f ? x : std::floor(x / step + 0.5f) * step;
+        });
       });
   // Not std::clamp: bounds the wrong way round are no error
   add(NodeTypeID::Clamp, "Clamp", Category::CONVERT,
       {{"x"}, {"min", -1.0f}, {"max", 1.0f}}, [](Context& ctx) {
-        const float x = ctx.GetInput(0);
-        ctx.SetOutput(0, std::min(std::max(x, ctx.GetInput(1)),
-                                  ctx.GetInput(2)));
+        ctx.Map<3>([](float x, float min, float max) {
+          return std::min(std::max(x, min), max);
+        });
       });
   {
     struct Bounds {
@@ -103,9 +102,10 @@ inline void RegisterMathFuncsNodes(std::span<NodeType> types) {
     };
     NodeType& t = add(NodeTypeID::ClampConstant, "ClampC", Category::CONVERT,
                       {{"x"}}, [](Context& ctx) {
-                        const Bounds& b = ctx.GetParams<Bounds>();
-                        const float x = ctx.GetInput(0);
-                        ctx.SetOutput(0, std::min(std::max(x, b.min), b.max));
+                        const Bounds b = ctx.GetParams<Bounds>();
+                        ctx.Map<1>([b](float x) {
+                          return std::min(std::max(x, b.min), b.max);
+                        });
                       });
     t.params = {{"min", Type::Float, -1.0f}, {"max", Type::Float, 1.0f}};
     t.compile_func = [](CompileContext& ctx) {
@@ -115,8 +115,9 @@ inline void RegisterMathFuncsNodes(std::span<NodeType> types) {
   }
   add(NodeTypeID::Mix, "Mix", Category::CONVERT,
       {{"a"}, {"b"}, {"ratio"}}, [](Context& ctx) {
-        const float a = ctx.GetInput(0);
-        ctx.SetOutput(0, a + (ctx.GetInput(1) - a) * ctx.GetInput(2));
+        ctx.Map<3>([](float a, float b, float ratio) {
+          return a + (b - a) * ratio;
+        });
       });
   {
     // [min0, max0] onto [min1, max1], as the line a * x + b
@@ -126,8 +127,9 @@ inline void RegisterMathFuncsNodes(std::span<NodeType> types) {
     };
     NodeType& t = add(NodeTypeID::Remap, "Remap", Category::CONVERT, {{"x"}},
                       [](Context& ctx) {
-                        const Line& line = ctx.GetParams<Line>();
-                        ctx.SetOutput(0, line.a * ctx.GetInput(0) + line.b);
+                        const Line line = ctx.GetParams<Line>();
+                        ctx.Map<1>(
+                            [line](float x) { return line.a * x + line.b; });
                       });
     t.params = {{"min0", Type::Float, -1.0f},
                 {"max0", Type::Float, 1.0f},
@@ -153,11 +155,12 @@ inline void RegisterMathFuncsNodes(std::span<NodeType> types) {
     };
     NodeType& t = add(NodeTypeID::Smoothstep, "Smoothstep", Category::CONVERT,
                       {{"x"}}, [](Context& ctx) {
-                        const Edges& e = ctx.GetParams<Edges>();
-                        float s = (ctx.GetInput(0) - e.edge0) /
-                                  (e.edge1 - e.edge0);
-                        s = std::min(std::max(s, 0.0f), 1.0f);
-                        ctx.SetOutput(0, s * s * (3.0f - 2.0f * s));
+                        const Edges e = ctx.GetParams<Edges>();
+                        ctx.Map<1>([e](float x) {
+                          float s = (x - e.edge0) / (e.edge1 - e.edge0);
+                          s = std::min(std::max(s, 0.0f), 1.0f);
+                          return s * s * (3.0f - 2.0f * s);
+                        });
                       });
     t.params = {{"edge0", Type::Float, 0.0f}, {"edge1", Type::Float, 1.0f}};
     t.compile_func = [](CompileContext& ctx) {

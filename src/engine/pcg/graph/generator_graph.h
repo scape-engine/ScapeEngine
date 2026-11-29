@@ -18,7 +18,6 @@
  * GENERATOR GRAPH
  * TODO:
  * - Output index extraction during compile (needs iteration over output nodes)
- * - Batch processing in GenerateSeries (currently loops single queries)
  * - Implement range analysis for optimization
  * - Create a Cache struct
  ******************************************************************************/
@@ -78,6 +77,9 @@ public:
   std::unique_ptr<Generator> Clone() const override;
 
 private:
+  // Samples per batch: a node's buffers stay in the cache
+  static constexpr unsigned int kBatch = 256;
+
   // Cache for runtime state
   struct Cache {
     GraphRuntime::State state;

@@ -45,15 +45,19 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
       auto* simplex = ctx.GetOrCreateResource<OpenSimplex2S>(
           "simplex" + std::to_string(p.seed), p.seed);
 
-      float x = ctx.GetInput(0) * p.frequency;
-      float y = ctx.GetInput(1) * p.frequency;
-
-      double value, dx, dy;
-      simplex->noise2_deriv(x, y, value, dx, dy);
-
-      ctx.SetOutput(0, static_cast<float>(value));
-      ctx.SetOutput(1, static_cast<float>(dx) * p.frequency);
-      ctx.SetOutput(2, static_cast<float>(dy) * p.frequency);
+      const float* xs = ctx.Input(0);
+      const float* ys = ctx.Input(1);
+      float* values = ctx.Output(0);
+      float* dxs = ctx.Output(1);
+      float* dys = ctx.Output(2);
+      for (uint32_t s = 0; s < ctx.Count(); ++s) {
+        double value, dx, dy;
+        simplex->noise2_deriv(xs[s] * p.frequency, ys[s] * p.frequency, value,
+                              dx, dy);
+        values[s] = static_cast<float>(value);
+        dxs[s] = static_cast<float>(dx) * p.frequency;
+        dys[s] = static_cast<float>(dy) * p.frequency;
+      }
     };
   }
 
@@ -92,10 +96,12 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
       };
       auto* holder = ctx.GetOrCreateResource<SimplexHolder>("fn2_simplex");
 
-      float x = ctx.GetInput(0) * p.frequency;
-      float y = ctx.GetInput(1) * p.frequency;
-
-      ctx.SetOutput(0, holder->node->GenSingle2D(x, y, p.seed));
+      const float* xs = ctx.Input(0);
+      const float* ys = ctx.Input(1);
+      float* values = ctx.Output(0);
+      for (uint32_t s = 0; s < ctx.Count(); ++s)
+        values[s] = holder->node->GenSingle2D(xs[s] * p.frequency,
+                                              ys[s] * p.frequency, p.seed);
     };
   }
 
@@ -174,14 +180,18 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
       params.altitude_erosion = p.altitude_erosion;
       params.perturb = p.perturb;
 
-      float x = ctx.GetInput(0) * p.frequency;
-      float y = ctx.GetInput(1) * p.frequency;
-
-      auto result = uber->Eval(x, y, p.seed, params);
-
-      ctx.SetOutput(0, result.value);
-      ctx.SetOutput(1, result.derivative.x);
-      ctx.SetOutput(2, result.derivative.y);
+      const float* xs = ctx.Input(0);
+      const float* ys = ctx.Input(1);
+      float* values = ctx.Output(0);
+      float* dxs = ctx.Output(1);
+      float* dys = ctx.Output(2);
+      for (uint32_t s = 0; s < ctx.Count(); ++s) {
+        const auto result = uber->Eval(xs[s] * p.frequency,
+                                       ys[s] * p.frequency, p.seed, params);
+        values[s] = result.value;
+        dxs[s] = result.derivative.x;
+        dys[s] = result.derivative.y;
+      }
     };
   }
 }

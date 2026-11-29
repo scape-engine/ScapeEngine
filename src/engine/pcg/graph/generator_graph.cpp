@@ -90,13 +90,8 @@ void GeneratorGraph::GenerateSeries(const std::vector<glm::vec2>& positions,
   }
 
   Cache& cache = GetTLSCache();
-  runtime_ptr->runtime.PrepareState(cache.state, 1);
-
-  // Generate each point (future: batch processing)
-  for (size_t i = 0; i < positions.size(); ++i) {
-    runtime_ptr->runtime.GenerateSingle(cache.state, positions[i],
-                                        out_samples[i]);
-  }
+  runtime_ptr->runtime.PrepareState(cache.state, kBatch);
+  runtime_ptr->runtime.GenerateSet(cache.state, positions, out_samples);
 }
 
 void GeneratorGraph::GenerateGrid(glm::vec2 origin, glm::vec2 size,
@@ -115,19 +110,16 @@ void GeneratorGraph::GenerateGrid(glm::vec2 origin, glm::vec2 size,
     return;
   }
 
-  Cache& cache = GetTLSCache();
-  runtime_ptr->runtime.PrepareState(cache.state, 1);
-
   const glm::vec2 step = size / glm::vec2(resolution - 1);
+  std::vector<glm::vec2> positions;
+  positions.reserve(total_samples);
+  for (int y = 0; y < resolution.y; ++y)
+    for (int x = 0; x < resolution.x; ++x)
+      positions.push_back(origin + glm::vec2(x, y) * step);
 
-  size_t index = 0;
-  for (int y = 0; y < resolution.y; ++y) {
-    for (int x = 0; x < resolution.x; ++x) {
-      glm::vec2 pos = origin + glm::vec2(x, y) * step;
-      runtime_ptr->runtime.GenerateSingle(cache.state, pos, out_samples[index]);
-      ++index;
-    }
-  }
+  Cache& cache = GetTLSCache();
+  runtime_ptr->runtime.PrepareState(cache.state, kBatch);
+  runtime_ptr->runtime.GenerateSet(cache.state, positions, out_samples);
 }
 
 Sample GeneratorGraph::Eval(float x, float y) const {

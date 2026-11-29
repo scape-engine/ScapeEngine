@@ -4,6 +4,7 @@
 #include <array>
 #include <memory>
 #include <span>
+#include <utility>
 #include <string>
 #include <unordered_map>
 #include <variant>
@@ -16,10 +17,10 @@
 
 /*******************************************************************************
  * GRAPH RUNTIME
+ * Runs a compiled graph over samples in batches: each node once per batch,
+ * over every sample of it (godot_voxel's buffer processing)
  * TODO:
  * - Add proper output tracking (currently assumes "last buffer")
- * - Add batch processing
- * - Enhance input type mapping (currrently assumes InputX=0, InputY=1)
  ******************************************************************************/
 
 namespace PCG {
@@ -125,11 +126,21 @@ public:
   ~GraphRuntime();
 
   void Clear();
-  CompilationResult Compile(const ProgramGraph& graph);
+  // `debug`: every node runs, unfolded, and OutputAddress finds its values
+  // (an editor's node previews); else only what the outputs need
+  CompilationResult Compile(const ProgramGraph& graph, bool debug = false);
+  // Where a node's output port holds its values after a run (an output
+  // node's port 0: what it outputs); -1 when the compile wasn't debug or
+  // the node isn't in it
+  int OutputAddress(uint32_t node_id, uint32_t port) const;
 
+  // Sizes the state's buffers for batches of up to `buffer_size` samples
   void PrepareState(State& state, unsigned int buffer_size) const;
   void GenerateSingle(State& state, glm::vec2 position,
                       Sample& out_sample) const;
+  // Each position's sample, in batches of the state's buffer size
+  void GenerateSet(State& state, std::span<const glm::vec2> positions,
+                   std::span<Sample> out_samples) const;
 
   struct HeapResource {
     void* ptr;
@@ -158,11 +169,11 @@ public:
   }
 
   // Holds buffer address lists and params
-  // Constructed on the stack once per node inside the execution loop.
+  // Constructed on the stack once per node and batch
   class _ProcessContext {
   public:
-    _ProcessContext(const std::vector<uint32_t>& input_addresses,
-                    const std::vector<uint32_t>& output_addresses,
+    _ProcessContext(std::span<const uint16_t> input_addresses,
+                    std::span<const uint16_t> output_addresses,
                     std::span<const uint8_t> params)
         : input_addresses_(input_addresses),
           output_addresses_(output_addresses),
@@ -180,30 +191,39 @@ public:
     uint32_t GetOutputAddress(uint32_t i) const { return output_addresses_[i]; }
 
   private:
-    const std::vector<uint32_t>& input_addresses_;
-    const std::vector<uint32_t>& output_addresses_;
+    std::span<const uint16_t> input_addresses_;
+    std::span<const uint16_t> output_addresses_;
     std::span<const uint8_t> params_;
   };
 
   // Adds buffer read/write and resource access
-  // Includes functions usable by node implementation
+  // Includes functions usable by node implementation: a node runs once per
+  // batch, over Count() samples
   class ProcessContext : public _ProcessContext {
   public:
     ProcessContext(
-        const std::vector<uint32_t>& input_addresses,
-        const std::vector<uint32_t>& output_addresses,
+        std::span<const uint16_t> input_addresses,
+        std::span<const uint16_t> output_addresses,
         std::span<const uint8_t> params, std::vector<Buffer>& buffers,
-        std::unordered_map<std::string, std::shared_ptr<void>>& resources)
+        std::unordered_map<std::string, std::shared_ptr<void>>& resources,
+        uint32_t count)
         : _ProcessContext(input_addresses, output_addresses, params),
           buffers_(buffers),
-          resources_(resources) {}
+          resources_(resources),
+          count_(count) {}
 
-    float GetInput(uint32_t i) const {
-      return buffers_[GetInputAddress(i)].data[0];
+    uint32_t Count() const { return count_; }
+    // An input's values, one per sample (a constant's too)
+    const float* Input(uint32_t i) const {
+      return buffers_[GetInputAddress(i)].data;
     }
+    float* Output(uint32_t i) { return buffers_[GetOutputAddress(i)].data; }
 
-    void SetOutput(uint32_t i, float value) {
-      buffers_[GetOutputAddress(i)].data[0] = value;
+    // Output 0 as `f` of the first N inputs, sample by sample: the loop of
+    // the nodes that are one expression
+    template <size_t N, typename F>
+    void Map(F f) {
+      Map(f, std::make_index_sequence<N>{});
     }
 
     template <typename T, typename... Args>
@@ -218,8 +238,17 @@ public:
     }
 
   private:
+    template <typename F, size_t... I>
+    void Map(F& f, std::index_sequence<I...>) {
+      const float* inputs[] = {Input(I)...};
+      float* out = Output(0);
+      for (uint32_t s = 0; s < count_; ++s)
+        out[s] = f(inputs[I][s]...);
+    }
+
     std::vector<Buffer>& buffers_;
     std::unordered_map<std::string, std::shared_ptr<void>>& resources_;
+    uint32_t count_;
   };
 
   // Functions usable by node implementations during range analysis
@@ -248,6 +277,9 @@ private:
 
     unsigned int buffer_count = 0;
 
+    // Debug compiles: by (user node id << 32 | port)
+    std::unordered_map<uint64_t, uint16_t> debug_addresses;
+
     void Clear() {
       operations.clear();
       buffer_specs.clear();
@@ -260,6 +292,7 @@ private:
       }
       heap_resources.clear();
       buffer_count = 0;
+      debug_addresses.clear();
     }
   };
 
