@@ -138,6 +138,9 @@ private:
   // Create root folder structure for given path recursively
   std::shared_ptr<Folder> CreateFolder(const FileSystem::Path& path,
                                        uint32_t parent_id = 0);
+  // Add what's on disk in a folder to it, recursively (a folder copied or
+  // moved in comes as one event on some platforms, without its contents)
+  void Scan(const std::shared_ptr<Folder>& folder);
 
   // Find folder node given a relative path
   std::shared_ptr<ProjectObserver::Folder> FindFolder(

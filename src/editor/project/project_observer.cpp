@@ -161,7 +161,7 @@ void ProjectObserver::PollEvents() {
       // Add folder or file, unless already registered
       if (is_directory) {
         if (!parent_folder->HasSubfolder(filename))
-          parent_folder->AddFolder(filename);
+          Scan(parent_folder->AddFolder(filename));
       } else {
         AddFileOnce(parent_folder, filename);
       }
@@ -246,7 +246,7 @@ void ProjectObserver::PollEvents() {
       // Recreate folder or file
       if (is_directory) {
         if (!new_parent_folder->HasSubfolder(new_base_name))
-          new_parent_folder->AddFolder(new_base_name);
+          Scan(new_parent_folder->AddFolder(new_base_name));
       } else {
         AddFileOnce(new_parent_folder, new_base_name, last_sid);
         if (last_sid)
@@ -343,17 +343,24 @@ std::shared_ptr<ProjectObserver::Folder> ProjectObserver::CreateFolder(
   auto root =
       std::make_shared<Folder>(path.filename().string(), path, parent_id);
   folder_registry_.emplace(root->id_, root);
+  Scan(root);
+  return root;
+}
 
-  for (const auto& entry : std::filesystem::directory_iterator(path)) {
+void ProjectObserver::Scan(const std::shared_ptr<Folder>& folder) {
+  std::error_code error;
+  for (const auto& entry :
+       std::filesystem::directory_iterator(folder->path_, error)) {
+    const std::string name = entry.path().filename().string();
     if (ShouldIgnore(entry.path(), entry.is_directory()))
       continue;
-    if (entry.is_directory())
-      root->subfolders_.push_back(CreateFolder(entry.path(), root->id_));
-    else if (entry.is_regular_file())
-      root->AddFile(entry.path().filename().string())->MakeAsset();
+    if (entry.is_directory()) {
+      if (!folder->HasSubfolder(name))
+        Scan(folder->AddFolder(name));
+    } else if (entry.is_regular_file()) {
+      AddFileOnce(folder, name);
+    }
   }
-
-  return root;
 }
 
 std::shared_ptr<ProjectObserver::Folder> ProjectObserver::FindFolder(
