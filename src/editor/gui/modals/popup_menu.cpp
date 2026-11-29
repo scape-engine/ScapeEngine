@@ -26,7 +26,8 @@ static void _KeepPlace(ImGuiID id) {
     if (popup.PopupId == id) {
       const ImVec2 at = id == _anchored_id ? _anchor : popup.OpenPopupPos;
       const ImVec2 size = popup.Window ? popup.Window->Size : ImVec2();
-      const ImGuiViewport* viewport = ImGui::GetMainViewport();
+      // The window it opens from, which may be dragged out of the editor
+      const ImGuiViewport* viewport = ImGui::GetWindowViewport();
       const ImVec2 min = viewport->Pos;
       const ImVec2 max(min.x + viewport->Size.x - size.x,
                        min.y + viewport->Size.y - size.y);

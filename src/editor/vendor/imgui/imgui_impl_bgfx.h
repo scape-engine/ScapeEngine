@@ -10,10 +10,21 @@
 // examples/README.txt and documentation at the top of imgui.cpp.
 // https://github.com/ocornut/imgui
 
+#include <cstdint>
+
 void ImGui_Implbgfx_Init(int view);
 void ImGui_Implbgfx_Shutdown();
 void ImGui_Implbgfx_NewFrame();
 void ImGui_Implbgfx_RenderDrawLists(struct ImDrawData* draw_data);
+
+// Windows dragged out of the main one (io.ConfigFlags ViewportsEnable): each
+// draws into a view from [first_view, first_view + view_count), cleared to
+// clear_rgba, through the native handle native_window gives for it. False
+// when bgfx can't draw to more than one window. Render them after the main
+// window with ImGui::UpdatePlatformWindows + RenderPlatformWindowsDefault
+bool ImGui_Implbgfx_InitViewports(int first_view, int view_count,
+                                  uint32_t clear_rgba,
+                                  void* (*native_window)(struct ImGuiViewport*));
 
 // Use if you want to reset your rendering device without losing ImGui state.
 void ImGui_Implbgfx_InvalidateDeviceObjects();

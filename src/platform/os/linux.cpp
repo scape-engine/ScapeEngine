@@ -27,6 +27,14 @@ void SetupBGFXPlatformData(bgfx::Init& init, SDL_Window* window) {
   }
 }
 
+void* NativeWindowHandle(SDL_Window* window) {
+  SDL_SysWMinfo wmi;
+  SDL_VERSION(&wmi.version);
+  return SDL_GetWindowWMInfo(window, &wmi)
+             ? (void*)(uintptr_t)wmi.info.x11.window
+             : nullptr;
+}
+
 void InitSDLForImGui(SDL_Window* window) {
   ImGui_ImplSDL2_InitForOther(window);
 }

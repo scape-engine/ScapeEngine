@@ -131,6 +131,17 @@ void EditorUI::Initialize() {
   // backends
   ImGui_Implbgfx_Init(ViewID::UI);
   ApplyImGuiShaders();
+  // A window dragged out of the editor becomes one of its own (imgui
+  // viewports). Before the SDL backend starts, which reads the flag
+  if (ImGui_Implbgfx_InitViewports(
+          ViewID::UI_WINDOW_BASE,
+          ViewID::UI_WINDOW_MAX - ViewID::UI_WINDOW_BASE + 1, 0x1e1e1eff,
+          [](ImGuiViewport* viewport) {
+            // The SDL backend keeps a window's SDL id as its handle
+            return Platform::NativeWindowHandle(SDL_GetWindowFromID(
+                (Uint32)(intptr_t)viewport->PlatformHandle));
+          }))
+    io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
   Platform::InitSDLForImGui(WindowManager::GetWindow());
 
   // keep rendering during the drag
@@ -246,8 +257,16 @@ void EditorUI::Run() {
       }
 
       // ── WINDOW EVENTS ────────────────────────
-      if (event.type == SDL_WINDOWEVENT) {
+      // The main window's only: imgui's own windows are the backend's
+      if (event.type == SDL_WINDOWEVENT &&
+          event.window.windowID ==
+              SDL_GetWindowID(WindowManager::GetWindow())) {
         switch (event.window.event) {
+          // SDL only quits once every window is closed
+          case SDL_WINDOWEVENT_CLOSE:
+            RequestQuit();
+            break;
+
           case SDL_WINDOWEVENT_SIZE_CHANGED:
             if (!WindowManager::IsFullscreen() && !WindowManager::minimized) {
               WindowManager::OnWindowResize(event.window.data1,
@@ -334,6 +353,11 @@ void EditorUI::Run() {
 
     /* 6 - Render ImGui elements */
     ImGui_Implbgfx_RenderDrawLists(ImGui::GetDrawData());  // main window UI
+    // Windows dragged out of the main one
+    if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable) {
+      ImGui::UpdatePlatformWindows();
+      ImGui::RenderPlatformWindowsDefault();
+    }
 
     /* 7 - Submit frame to display */
     renderer_->Render();  // finalize rendering

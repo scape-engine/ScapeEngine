@@ -86,10 +86,13 @@ inline void TitleBar(const std::string& title) {
     if (window_button(2, ICON_MDI_WINDOW_CLOSE, IM_COL32(196, 43, 28, 255)))
       Platform::RequestWindowClose();
 
-    // The whole row drags the window, except the buttons
+    // The whole row drags the window, except the buttons. In window units:
+    // imgui's are the desktop's once windows can be dragged out of it
+    const ImVec2 origin = viewport->Pos;
     Platform::SetTitleBarRegion(
-        pos.y + height,
-        {Platform::WindowRect{buttons_x, pos.y, button_w * 3.0f, height}});
+        pos.y - origin.y + height,
+        {Platform::WindowRect{buttons_x - origin.x, pos.y - origin.y,
+                              button_w * 3.0f, height}});
   }
   ImGui::End();
 }

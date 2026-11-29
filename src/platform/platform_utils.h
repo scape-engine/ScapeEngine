@@ -31,6 +31,10 @@ float GetDPIScale(SDL_Window* window);
 
 void SetupBGFXPlatformData(bgfx::Init& init, SDL_Window* window);
 
+// What bgfx draws a window through (bgfx::createFrameBuffer): its HWND, X11
+// window, or a CAMetalLayer made for it on macOS; null when SDL can't tell
+void* NativeWindowHandle(SDL_Window* window);
+
 void InitSDLForImGui(SDL_Window* window);
 
 /* Handling of fullscreen mode */

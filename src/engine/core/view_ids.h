@@ -48,6 +48,10 @@ constexpr uint8_t SCENE_OVERLAY = 152;
 constexpr uint8_t PICK = 153;
 constexpr uint8_t PICK_READ = 154;
 
+// Editor windows dragged out of the main one, each its own swap chain
+constexpr uint8_t UI_WINDOW_BASE = 155;
+constexpr uint8_t UI_WINDOW_MAX = 253;
+
 // miscellaneous
 constexpr uint8_t UI = 254;
 constexpr uint8_t COUNT = 255;
