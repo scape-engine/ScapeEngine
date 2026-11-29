@@ -13,15 +13,22 @@
 class AssetPreview;
 
 // What a procedural model adds to its AssetPreview: any seed of its
-// descriptor, its parts (each alone, hidden or in its own colour) and its
-// origin. Placed instances and .object assets preview through it
+// descriptor, or a grid of seeds side by side to pick from, its parts (each
+// alone, hidden or in its own colour) and its origin. Placed instances,
+// .object assets and the asset graph preview through it
 class ProcModelPreview {
 public:
   // `descriptor`: project relative; `seed` the one it starts and resets to
+  // (none: a random one)
   ProcModelPreview(std::string descriptor, uint64_t seed);
+  explicit ProcModelPreview(std::string descriptor);
 
-  // The parts shown; none when the model didn't generate (or animates)
-  const std::vector<PreviewMesh>& Meshes() const { return meshes_; }
+  // The parts shown; none when the model didn't generate (or animates).
+  // Made again once its archetype reloads (a saved descriptor)
+  const std::vector<PreviewMesh>& Meshes();
+  // The meshes of one selection group's parts in the seed previewed; none
+  // when the seed didn't pick it
+  std::vector<PreviewMesh> GroupMeshes(const std::string& group);
 
   void RenderButtons(AssetPreview& preview);
   void RenderOverlay(AssetPreview& preview);
@@ -29,26 +36,45 @@ public:
   void RenderRows(const std::function<void(uint64_t)>& use = {});
 
 private:
-  // A part of the descriptor: its meshes in the model's space
+  // A part of the descriptor: the selection groups it came from and its
+  // meshes in the model's space
   struct Part {
     std::string id;
+    std::vector<std::string> groups;
     std::vector<PreviewMesh> meshes;
   };
+  // A seed's parts, `offset` from the origin (in the grid), and a sphere
+  // around them there
+  struct Cell {
+    uint64_t seed = 0;
+    glm::vec3 offset{0.0f};
+    glm::vec3 centre{0.0f};
+    float radius = 0.0f;
+    std::vector<Part> parts;
+    // What keeps its deformed meshes alive
+    std::shared_ptr<const ProcModel::Subsystem::DeformedMeshes> deformed;
+  };
 
-  // The parts of `seed_`
+  // The cells of `seed_`: it alone, or the grid's page it's on
   void Generate();
-  // `meshes_` from the parts and what is shown
+  // `meshes_` from the cells and what is shown
   void Show();
+  // The cell of `seed_`; null when it didn't generate
+  const Cell* Shown() const;
 
   std::string descriptor_;
   uint64_t start_seed_;
   uint64_t seed_;
 
-  // What keeps the meshes alive
+  // What keeps the meshes alive, and the draw version it was made at
   std::shared_ptr<const ProcModel::ProcModelResource> archetype_;
-  std::shared_ptr<const ProcModel::Subsystem::DeformedMeshes> deformed_;
+  uint64_t draw_version_ = 0;
 
-  std::vector<Part> parts_;
+  std::vector<Cell> cells_;
+  bool grid_ = false;
+  int grid_side_ = 3;  // the grid's cells per row and column
+  float spacing_ = 1.0f;  // between the cells' origins
+
   std::vector<std::string> hidden_;  // part ids
   std::string solo_;                 // the part shown alone; empty: none
   bool colours_ = false;             // each part in its own colour

@@ -4,8 +4,11 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <functional>
 #include <random>
+
+#include <glm/gtc/matrix_transform.hpp>
 
 #include "editor/events.h"
 #include "editor/gui/asset_preview.h"
@@ -29,6 +32,11 @@ glm::vec4 _PartColour(const std::string& id) {
   return colour;
 }
 
+uint64_t _RandomSeed() {
+  static std::mt19937_64 random{std::random_device{}()};
+  return random();
+}
+
 // The buttons' glyphs while off
 constexpr ImU32 kPartsColour = IM_COL32(240, 170, 80, 255);
 constexpr ImU32 kOriginColour = IM_COL32(240, 90, 90, 255);
@@ -40,17 +48,50 @@ ProcModelPreview::ProcModelPreview(std::string descriptor, uint64_t seed)
   Generate();
 }
 
+ProcModelPreview::ProcModelPreview(std::string descriptor)
+    : ProcModelPreview(std::move(descriptor), _RandomSeed()) {}
+
+const std::vector<PreviewMesh>& ProcModelPreview::Meshes() {
+  if (draw_version_ != EngineContext::PCG().GetProcModel().DrawVersion())
+    Generate();
+  return meshes_;
+}
+
+std::vector<PreviewMesh> ProcModelPreview::GroupMeshes(
+    const std::string& group) {
+  Meshes();  // made again if it reloaded
+  std::vector<PreviewMesh> meshes;
+  if (const Cell* cell = Shown())
+    for (const Part& part : cell->parts)
+      if (std::find(part.groups.begin(), part.groups.end(), group) !=
+          part.groups.end())
+        meshes.insert(meshes.end(), part.meshes.begin(), part.meshes.end());
+  return meshes;
+}
+
 void ProcModelPreview::Generate() {
-  parts_.clear();
-  deformed_.reset();
+  cells_.clear();
   auto& procmodel = EngineContext::PCG().GetProcModel();
+  draw_version_ = procmodel.DrawVersion();
   archetype_ =
       procmodel.Archetype(Runtime::Project().AbsolutePath(descriptor_).string());
-  const auto instance =
-      archetype_ ? procmodel.Generate(*archetype_, seed_) : std::nullopt;
-  if (instance) {
+  if (!archetype_) {
+    Show();
+    return;
+  }
+  // The grid's page of seeds holds `seed_`
+  const uint64_t count = grid_ ? static_cast<uint64_t>(grid_side_ * grid_side_)
+                               : 1;
+  const uint64_t first = seed_ - seed_ % count;
+  extent_ = 0.0f;
+  for (uint64_t seed = first; seed - first < count; ++seed) {
+    const auto instance = procmodel.Generate(*archetype_, seed);
+    if (!instance)
+      continue;
+    Cell& cell = cells_.emplace_back();
+    cell.seed = seed;
     // Deformed as placed, but not merged: each part keeps its meshes
-    deformed_ = procmodel.Deformed(*archetype_, *instance);
+    cell.deformed = procmodel.Deformed(*archetype_, *instance);
     for (const ProcModel::ResolvedDescriptor& descriptor :
          instance->model.descriptors) {
       const ProcModel::InstanceModel one{instance->model.model_id,
@@ -59,42 +100,82 @@ void ProcModelPreview::Generate() {
                                          instance->model.model_scale};
       const auto meshes = ProcModel::ModelInstantiator::Parts(
           one, archetype_->GetGraph(), nullptr,
-          deformed_ ? &deformed_->meshes : nullptr);
+          cell.deformed ? &cell.deformed->meshes : nullptr);
       if (!meshes) {  // skinned: it animates, which this doesn't show
-        parts_.clear();
-        break;
+        cells_.clear();
+        Show();
+        return;
       }
-      auto part = std::find_if(parts_.begin(), parts_.end(), [&](const Part& p) {
-        return p.id == descriptor.descriptor_id;
-      });
-      if (part == parts_.end())
-        part = parts_.insert(parts_.end(), Part{descriptor.descriptor_id, {}});
+      auto part = std::find_if(
+          cell.parts.begin(), cell.parts.end(),
+          [&](const Part& p) { return p.id == descriptor.descriptor_id; });
+      if (part == cell.parts.end())
+        part = cell.parts.insert(cell.parts.end(),
+                                 Part{descriptor.descriptor_id, {}, {}});
+      if (std::find(part->groups.begin(), part->groups.end(),
+                    descriptor.group_id) == part->groups.end())
+        part->groups.push_back(descriptor.group_id);
       for (const auto& mesh : *meshes)
         part->meshes.push_back({mesh.mesh, mesh.matrix});
     }
+    for (const Part& part : cell.parts)
+      for (const PreviewMesh& mesh : part.meshes)
+        extent_ = std::max(
+            extent_,
+            glm::length(glm::vec3(mesh.transform *
+                                  glm::vec4(mesh.mesh->BoundsCenter(), 1.0f))) +
+                mesh.mesh->BoundsRadius() *
+                    glm::length(glm::vec3(mesh.transform[0])));
   }
-  extent_ = 0.0f;
-  for (const Part& part : parts_)
-    for (const PreviewMesh& mesh : part.meshes)
-      extent_ = std::max(
-          extent_, glm::length(glm::vec3(mesh.transform *
-                                         glm::vec4(mesh.mesh->BoundsCenter(),
-                                                   1.0f))) +
-                       mesh.mesh->BoundsRadius() *
-                           glm::length(glm::vec3(mesh.transform[0])));
+  // Rows of the grid along x, then z, about the origin, far enough apart
+  // that neighbours don't touch
+  spacing_ = std::max(extent_, 1e-3f) * 2.2f;
+  const float middle = (grid_side_ - 1) * 0.5f;
+  for (Cell& cell : cells_) {
+    const int at = static_cast<int>(cell.seed - first);
+    if (grid_)
+      cell.offset = glm::vec3((at % grid_side_ - middle) * spacing_, 0.0f,
+                              (at / grid_side_ - middle) * spacing_);
+    glm::vec3 low(FLT_MAX), high(-FLT_MAX);
+    for (const Part& part : cell.parts)
+      for (const PreviewMesh& mesh : part.meshes) {
+        const glm::vec3 centre =
+            cell.offset + glm::vec3(mesh.transform *
+                                    glm::vec4(mesh.mesh->BoundsCenter(), 1.0f));
+        const float radius = mesh.mesh->BoundsRadius() *
+                             glm::length(glm::vec3(mesh.transform[0]));
+        low = glm::min(low, centre - radius);
+        high = glm::max(high, centre + radius);
+      }
+    if (low.x <= high.x) {
+      cell.centre = (low + high) * 0.5f;
+      cell.radius = glm::length(high - low) * 0.5f;
+    }
+  }
   Show();
 }
 
 void ProcModelPreview::Show() {
   meshes_.clear();
-  for (const Part& part : parts_) {
-    if ((!solo_.empty() && part.id != solo_) ||
-        std::find(hidden_.begin(), hidden_.end(), part.id) != hidden_.end())
-      continue;
-    const glm::vec4 colour = colours_ ? _PartColour(part.id) : glm::vec4(1.0f);
-    for (const PreviewMesh& mesh : part.meshes)
-      meshes_.push_back({mesh.mesh, mesh.transform, colour});
+  for (const Cell& cell : cells_) {
+    const glm::mat4 offset = glm::translate(glm::mat4(1.0f), cell.offset);
+    for (const Part& part : cell.parts) {
+      if ((!solo_.empty() && part.id != solo_) ||
+          std::find(hidden_.begin(), hidden_.end(), part.id) != hidden_.end())
+        continue;
+      const glm::vec4 colour =
+          colours_ ? _PartColour(part.id) : glm::vec4(1.0f);
+      for (const PreviewMesh& mesh : part.meshes)
+        meshes_.push_back({mesh.mesh, offset * mesh.transform, colour});
+    }
   }
+}
+
+const ProcModelPreview::Cell* ProcModelPreview::Shown() const {
+  for (const Cell& cell : cells_)
+    if (cell.seed == seed_)
+      return &cell;
+  return nullptr;
 }
 
 void ProcModelPreview::RenderButtons(AssetPreview& preview) {
@@ -106,25 +187,89 @@ void ProcModelPreview::RenderButtons(AssetPreview& preview) {
     colours_ = !colours_;
     Show();
   }
+  if (preview.Button(ICON_FA_TABLE_CELLS, grid_,
+                     "Seeds side by side; click one to preview it")) {
+    grid_ = !grid_;
+    Generate();
+  }
   if (preview.Button(ICON_FA_SITEMAP, false, "Open in the asset graph"))
     EditorEvents::open_asset_graph(descriptor_);
 }
 
 void ProcModelPreview::RenderOverlay(AssetPreview& preview) {
+  ImDrawList& draw_list = *ImGui::GetWindowDrawList();
+  if (grid_) {
+    // A tile under each seed's model, the one previewed lit and the one
+    // under the mouse outlined, with their seeds; a click frames the one
+    // under the mouse, a second click the whole grid again
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const bool inside =
+        ImGui::IsMouseHoveringRect(preview.ViewMin(), preview.ViewMax());
+    const Cell* hovered = nullptr;
+    float nearest = FLT_MAX;
+    for (const Cell& cell : cells_) {
+      if (!preview.InFront(cell.offset))
+        continue;
+      const ImVec2 apart = preview.Project(cell.offset) - mouse;
+      const float distance = apart.x * apart.x + apart.y * apart.y;
+      if (inside && distance < nearest) {
+        nearest = distance;
+        hovered = &cell;
+      }
+    }
+    const float half = spacing_ * 0.45f;
+    for (const Cell& cell : cells_) {
+      const bool shown = cell.seed == seed_;
+      std::vector<glm::vec3> corners;
+      for (int corner = 0; corner < 4; ++corner)
+        corners.push_back(
+            cell.offset + glm::vec3(corner == 1 || corner == 2 ? half : -half,
+                                    0.0f, corner >= 2 ? half : -half));
+      preview.Polygon(corners, shown ? IM_COL32(82, 131, 232, 40) : 0,
+                      shown              ? EditorColor::accent_hover
+                      : &cell == hovered ? EditorColor::text
+                                         : EditorColor::line_strong,
+                      shown || &cell == hovered ? 2.0f : 1.0f);
+      const glm::vec3 label_at = cell.offset + glm::vec3(0.0f, 0.0f, half);
+      if ((!shown && &cell != hovered) || !preview.InFront(label_at))
+        continue;
+      const std::string label =
+          std::to_string(static_cast<unsigned long long>(cell.seed));
+      const ImVec2 size = ImGui::CalcTextSize(label.c_str());
+      const ImVec2 at = preview.Project(label_at);
+      draw_list.AddText(at - ImVec2(size.x * 0.5f, 0.0f),
+                        shown ? EditorColor::accent_hover : EditorColor::text,
+                        label.c_str());
+    }
+    if (hovered && preview.Clicked()) {
+      if (hovered->seed == seed_ && preview.Framed()) {
+        preview.Unframe();
+      } else {
+        seed_ = hovered->seed;
+        preview.Frame(hovered->centre, hovered->radius);
+      }
+    }
+    // Framed, it follows the seed previewed
+    if (preview.Framed())
+      if (const Cell* cell = Shown())
+        preview.Frame(cell->centre, cell->radius);
+  } else if (preview.Framed()) {
+    preview.Unframe();
+  }
   if (!origin_)
     return;
   // Its axes from the origin, a quarter of its reach long
-  ImDrawList& draw_list = *ImGui::GetWindowDrawList();
-  const ImVec2 origin = preview.Project(glm::vec3(0.0f));
   const float length = std::max(extent_, 1e-3f) * 0.25f;
   const ImU32 axes[3] = {IM_COL32(230, 70, 70, 255), IM_COL32(110, 200, 60, 255),
                          IM_COL32(80, 130, 240, 255)};
   for (int axis = 0; axis < 3; ++axis) {
     glm::vec3 end(0.0f);
     end[axis] = length;
-    draw_list.AddLine(origin, preview.Project(end), axes[axis], 2.0f);
+    preview.Line(glm::vec3(0.0f), end, axes[axis], 2.0f);
   }
-  draw_list.AddCircleFilled(origin, 3.5f, IM_COL32(255, 255, 255, 255));
+  if (preview.InFront(glm::vec3(0.0f)))
+    draw_list.AddCircleFilled(preview.Project(glm::vec3(0.0f)), 3.5f,
+                              IM_COL32(255, 255, 255, 255));
 }
 
 void ProcModelPreview::RenderRows(const std::function<void(uint64_t)>& use) {
@@ -164,8 +309,7 @@ void ProcModelPreview::RenderRows(const std::function<void(uint64_t)>& use) {
         ImGui::SameLine(0.0f, 2.0f);
         if (IMComponents::ToolButton(ICON_FA_DICE, false,
                                      ImVec2(button, button))) {
-          static std::mt19937_64 random{std::random_device{}()};
-          seed_ = random();
+          seed_ = _RandomSeed();
           changed = true;
         }
         if (ImGui::IsItemHovered())
@@ -196,13 +340,25 @@ void ProcModelPreview::RenderRows(const std::function<void(uint64_t)>& use) {
         return changed;
       });
 
-  if (parts_.empty() || !IMComponents::Foldout("Parts##preview_parts"))
+  if (grid_)
+    IMComponents::Row("Grid", [&] {
+      ImGui::SetNextItemWidth(-FLT_MIN);
+      if (!ImGui::SliderInt("##preview_grid", &grid_side_, 2, 6,
+                            "%d per side"))
+        return false;
+      Generate();
+      return true;
+    });
+
+  const Cell* shown = Shown();
+  if (!shown || shown->parts.empty() ||
+      !IMComponents::Foldout("Parts##preview_parts"))
     return;
   // Each part: shown or hidden, alone on a click
   ImDrawList& draw_list = *ImGui::GetWindowDrawList();
   const float height = ImGui::GetFrameHeight();
   bool changed = false;
-  for (const Part& part : parts_) {
+  for (const Part& part : shown->parts) {
     ImGui::PushID(part.id.c_str());
     const auto hidden = std::find(hidden_.begin(), hidden_.end(), part.id);
     const bool shown = hidden == hidden_.end();

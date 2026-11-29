@@ -245,6 +245,38 @@ void Subsystem::ReloadDrawSettings(const std::filesystem::path& model) {
   }
 }
 
+void Subsystem::ReloadArchetype(const std::filesystem::path& descriptor) {
+  // Keys first: the cache changes as they reload
+  std::vector<std::string> paths;
+  std::error_code error;
+  for (const auto& cached : procmodel_cache_)
+    if (std::filesystem::equivalent(cached.first, descriptor, error))
+      paths.push_back(cached.first);
+  for (const std::string& path : paths) {
+    auto read = ReadArchetype(path);
+    if (!read) {
+      Logger::getInstance().Log(
+          LogLevel::Warning,
+          "[ProcModel::Subsystem] Kept the loaded " + path +
+              ": the saved one doesn't load");
+      continue;
+    }
+    const auto old = LoadedArchetype(path);
+    std::erase_if(deformed_, [&](const auto& entry) {
+      return std::get<0>(entry.first) == old.get();
+    });
+    std::erase_if(imposters_, [&](const auto& entry) {
+      return entry.first == path || entry.first.rfind(path + "|", 0) == 0;
+    });
+    // The old one stays with the resource manager: entities made from it
+    // point at its meshes until they're made again
+    // TODO: free it once nothing draws it
+    procmodel_cache_.erase(path);
+    AddArchetype(path, std::move(read));
+    ++draw_version_;
+  }
+}
+
 std::shared_ptr<const ProcModelResource> Subsystem::LoadedArchetype(
     const std::string& descriptor_path) const {
   const auto it = procmodel_cache_.find(descriptor_path);

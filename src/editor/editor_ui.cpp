@@ -19,8 +19,6 @@
 #include "gui/inspector_panel.h"
 #include "gui/menu_bar.h"
 #include "gui/modals/scene_modals.h"
-#include "gui/model_preview.h"
-#include "gui/model_viewer.h"
 #include "gui/pcg_graph_panel.h"
 #include "gui/profiler_window.h"
 #include "gui/scene_panel.h"
@@ -197,8 +195,6 @@ void EditorUI::Initialize() {
   // _AddWindow<InfoPanel>();
   // _AddWindow<ScenePanel>();
   // _AddWindow<InspectorPanel>();
-  // _AddWindow<ModelPreview>(&procmodel_data_);
-  // _AddWindow<ModelViewer>(&procmodel_data_);
 
   // events
   EditorEvents::entity_selected.connect(

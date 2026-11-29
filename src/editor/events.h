@@ -2,6 +2,7 @@
 #define EDITOR_EVENTS_H
 
 #include <boost/signals2/signal.hpp>
+#include <memory>
 #include <string>
 #include <entt/entt.hpp>
 #include <nlohmann/json.hpp>
@@ -11,6 +12,8 @@
 #include "platform/input/input_event.h"
 
 using Entity = entt::entity;
+
+class InspectableBase;
 
 namespace EditorEvents {
 
@@ -23,6 +26,10 @@ inline boost::signals2::signal<void(InputEvent)> game_inputed;
 inline boost::signals2::signal<void(const std::string&)> open_pcg_graph;
 // A procedural model's descriptor (project-relative) to show as a graph
 inline boost::signals2::signal<void(const std::string&)> open_asset_graph;
+// An item to show in the Asset Viewer, kept there in place of the inspected
+// until the viewer closes; null: unpins it, closing it if pinned
+inline boost::signals2::signal<void(std::shared_ptr<InspectableBase>)>
+    view_asset;
 
 inline boost::signals2::signal<void(Entity)> entity_selected;
 inline boost::signals2::signal<void()> selection_cleared;

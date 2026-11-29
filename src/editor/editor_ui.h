@@ -12,7 +12,6 @@
 #include "editor/gui/search/search_popup.h"
 #include "editor/gui/viewport/viewport_settings.h"
 #include "editor_base.h"
-#include "engine/pcg/procmodel/preview_data.h"  // ! remove once EditorApp is implemented
 
 #include "engine/renderer/graphics_renderer.h"
 
@@ -103,7 +102,6 @@ private:
   std::unordered_map<std::string, std::string> tab_icons_;
 
   GodCameraState god_state_{};
-  PreviewData procmodel_data_;
 
   Viewport::ViewportSettings viewport_settings_;
 };

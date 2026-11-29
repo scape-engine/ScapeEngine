@@ -14,7 +14,10 @@
 
 #include "editor/events.h"
 #include "editor/gui/graph/graph_ids.h"
+#include "editor/gui/inspectables/procmodel_inspectable.h"
+#include "engine/context/engine_context.h"
 #include "engine/core/logger.h"
+#include "engine/pcg/pcg_engine.h"
 #include "engine/pcg/procmodel/descriptor/model_descriptor_parser.h"
 
 namespace Edits = ProcModel::DescriptorEdits;
@@ -52,6 +55,23 @@ uint32_t _Node(size_t group) {
   return static_cast<uint32_t>(group) + 1;
 }
 
+// One selection group's parts in the model previewed, for its node's view
+class _GroupView : public InspectableBase {
+public:
+  _GroupView(ProcModelPreview& model, std::string group)
+      : model_(model), group_(std::move(group)) {}
+
+  void RenderStaticContent(ImDrawList& draw_list) override {}
+  void RenderDynamicContent(ImDrawList& draw_list) override {}
+  std::vector<PreviewMesh> PreviewMeshes() override {
+    return model_.GroupMeshes(group_);
+  }
+
+private:
+  ProcModelPreview& model_;
+  std::string group_;
+};
+
 }  // namespace
 
 AssetGraphPanel::AssetGraphPanel() {
@@ -80,7 +100,11 @@ void AssetGraphPanel::Open(const std::string& descriptor) {
   path_ = descriptor;
   doc_ = std::move(doc);
   dirty_ = close_asked_ = false;
+  node_previews_.clear();
   Edited(false, true);
+  // The saved model beside it
+  model_ = std::make_shared<ProcModelInspectable>(descriptor);
+  EditorEvents::view_asset(model_);
 }
 
 void AssetGraphPanel::Close() {
@@ -91,6 +115,9 @@ void AssetGraphPanel::Close() {
   path_.clear();
   doc_ = Document();
   error_.clear();
+  if (model_)
+    EditorEvents::view_asset(nullptr);
+  model_.reset();
 }
 
 bool AssetGraphPanel::Save() {
@@ -103,8 +130,9 @@ bool AssetGraphPanel::Save() {
     return false;
   }
   dirty_ = false;
-  // TODO: reload the model's archetype, so previews and planets show the
-  // edits without a restart
+  // Previews and planets show it as saved
+  EngineContext::PCG().GetProcModel().ReloadArchetype(
+      Runtime::Project().AbsolutePath(path_));
   return true;
 }
 
@@ -140,6 +168,7 @@ void AssetGraphPanel::Render() {
     return;
   }
   DrawToolbar();
+  node_views_used_ = 0;
   if (canvas_.Begin("Asset Graph")) {
     const size_t groups = _List(doc_, "selection_groups").size();
     for (size_t group = 0; group < groups; ++group)
@@ -187,6 +216,10 @@ void AssetGraphPanel::DrawToolbar() {
   if (ImGui::Button(ICON_FA_SITEMAP " Arrange"))
     layout_in_ = 1;
   IMComponents::Tooltip("Lay the groups out as their tree again");
+  ImGui::SameLine();
+  if (ImGui::Button(ICON_FA_EYE " Preview"))
+    EditorEvents::view_asset(model_);
+  IMComponents::Tooltip("The saved model in the Asset Viewer");
 
   ImGui::SameLine();
   const std::string title = path_ + (dirty_ ? " *" : "");
@@ -200,6 +233,25 @@ void AssetGraphPanel::DrawToolbar() {
   ImGui::PopStyleVar();
 }
 
+void AssetGraphPanel::DrawNodePreview(const std::string& group_id) {
+  _GroupView item(model_->Preview(), group_id);
+  if (item.PreviewMeshes().empty()) {
+    IMComponents::Label("Not picked by the seed previewed",
+                        EditorColor::text_dim);
+    return;
+  }
+  if (node_views_used_ == node_views_.size())
+    node_views_.push_back({std::make_unique<AssetPreview>(), group_id});
+  NodeView& view = node_views_[node_views_used_++];
+  if (view.group != group_id) {
+    view.group = group_id;
+    view.view->Reset();
+  }
+  ImGui::PushID("##node_preview");
+  view.view->RenderView(item, ImVec2(node_width, node_width * 0.75f), false);
+  ImGui::PopID();
+}
+
 void AssetGraphPanel::DrawNode(size_t group) {
   Document& node = doc_["selection_groups"][group];
   const std::string group_id = node.value("group_id", "");
@@ -207,8 +259,22 @@ void AssetGraphPanel::DrawNode(size_t group) {
   ImGui::PushID(static_cast<int>(group));
   GraphNode::Begin(_Node(group), node_width);
 
-  if (auto renamed = _Text("##group", group_id, node_width))
+  const float button = ImGui::GetFrameHeight();
+  if (auto renamed = _Text("##group", group_id, node_width - button - 4.0f))
     Edited(Edits::RenameGroup(doc_, group, *renamed));
+  ImGui::SameLine(0.0f, 4.0f);
+  const auto previewed =
+      std::find(node_previews_.begin(), node_previews_.end(), group_id);
+  const bool previewing = previewed != node_previews_.end();
+  if (IMComponents::ToolButton(ICON_FA_EYE, previewing,
+                               ImVec2(button, button))) {
+    if (previewing)
+      node_previews_.erase(previewed);
+    else
+      node_previews_.push_back(group_id);
+  }
+  IMComponents::Tooltip(previewing ? "Hide its parts"
+                                   : "Its parts in the model previewed");
   // A root group is placed on the model itself
   GraphNode::EndHeader(root ? EditorColor::accent_deep
                             : EditorColor::surface_4);
@@ -259,6 +325,8 @@ void AssetGraphPanel::DrawNode(size_t group) {
   if (ImGui::SmallButton(ICON_FA_PLUS " Part"))
     Edited(Edits::AddPart(doc_, group,
                           Edits::UniquePartId(doc_, group_id + "_part")));
+  if (previewing)
+    DrawNodePreview(group_id);
 
   GraphNode::End();
   ImGui::PopID();

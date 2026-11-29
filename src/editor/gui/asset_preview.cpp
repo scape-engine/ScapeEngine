@@ -21,6 +21,9 @@ namespace {
 
 // The camera's vertical field of view (PreviewPipeline's)
 constexpr float kFov = 45.0f;
+// The least clip-space w a point drawn over the view may have: nearer is
+// behind the camera, or too close to show
+constexpr float kNearW = 0.01f;
 
 }  // namespace
 
@@ -32,15 +35,27 @@ void AssetPreview::Reset() {
   pitch_ = 0.35f;
   zoom_ = 1.0f;
   lod_ = 0;
+  frame_radius_ = radius_ = 0.0f;
 }
 
-void AssetPreview::RenderButtons(InspectableBase& item, ImVec2 top_right,
-                                 float height) {
-  button_at_ = top_right;
-  button_size_ = height;
+void AssetPreview::Frame(const glm::vec3& centre, float radius) {
+  frame_centre_ = centre;
+  frame_radius_ = std::max(radius, 1e-4f);
+}
 
-  if (Button(ICON_FA_ROTATE_LEFT, false, "Reset view"))
-    Reset();
+void AssetPreview::RenderButtons(InspectableBase& item, size_t lods) {
+  // On a dark strip behind them, drawn once their width is known
+  constexpr float pad = 4.0f;
+  button_size_ = ImGui::GetFrameHeight();
+  // (inside what the window shows: a view may reach into its padding)
+  ImDrawList& draw_list = *ImGui::GetWindowDrawList();
+  const ImVec2 start(
+      std::max(view_min_.x, draw_list.GetClipRectMin().x) + pad * 2.0f,
+      view_max_.y - button_size_ - pad * 3.0f);
+  button_at_ = start;
+  draw_list.ChannelsSplit(2);
+  draw_list.ChannelsSetCurrent(1);
+
   if (Button(ICON_FA_CIRCLE_HALF_STROKE, light_background_,
              "Light background"))
     light_background_ = !light_background_;
@@ -51,9 +66,6 @@ void AssetPreview::RenderButtons(InspectableBase& item, ImVec2 top_right,
   if (Button(ICON_FA_SUN, lit_, "Lighting; off: flat colours"))
     lit_ = !lit_;
   // Through its LODs, when its meshes have any
-  size_t lods = 0;
-  for (const PreviewMesh& preview : item.PreviewMeshes())
-    lods = std::max(lods, preview.mesh->Lods().size());
   if (lods > 0) {
     if (Button(ICON_FA_LAYER_GROUP, lod_ > 0, "Show next LOD"))
       lod_ = (lod_ + 1) % static_cast<int>(lods + 1);
@@ -61,41 +73,54 @@ void AssetPreview::RenderButtons(InspectableBase& item, ImVec2 top_right,
     lod_ = 0;
   }
   item.RenderPreviewButtons(*this);
+  if (Button(ICON_FA_ROTATE_LEFT, false, "Reset view"))
+    Reset();
+
+  draw_list.ChannelsSetCurrent(0);
+  draw_list.AddRectFilled(start - ImVec2(pad, pad),
+                          ImVec2(button_at_.x - 2.0f + pad,
+                                 start.y + button_size_ + pad),
+                          IM_COL32(0, 0, 0, 120),
+                          EditorSizes::control_radius + pad);
+  draw_list.ChannelsMerge();
 }
 
 bool AssetPreview::Button(const char* icon, bool on, const char* tooltip,
                           ImU32 color) {
-  button_at_.x -= button_size_;
   ImGui::SetCursorScreenPos(button_at_);
   const bool clicked =
       IMComponents::ToolButton(icon, on, ImVec2(button_size_, button_size_),
                                color);
   if (ImGui::IsItemHovered())
     ImGui::SetTooltip("%s", tooltip);
-  button_at_.x -= 2.0f;
+  button_at_.x += button_size_ + 2.0f;
   return clicked;
 }
 
-void AssetPreview::RenderView(InspectableBase& item, ImVec2 size) {
+void AssetPreview::RenderView(InspectableBase& item, ImVec2 size,
+                              bool details) {
+  clicked_ = false;
   std::vector<PreviewMesh> meshes = item.PreviewMeshes();
   if (meshes.empty() || size.x < 1.0f)
     return;
   // At the LOD shown, those that have it
   uint32_t triangles = 0;
-  bool has_lods = false;
+  size_t most_lods = 0;
   for (PreviewMesh& preview : meshes) {
     const auto& lods = preview.mesh->Lods();
-    has_lods = has_lods || !lods.empty();
+    most_lods = std::max(most_lods, lods.size());
     if (lod_ > 0 && lod_ <= static_cast<int>(lods.size()) &&
         lods[lod_ - 1].mesh)
       preview.mesh = lods[lod_ - 1].mesh;
     triangles += preview.mesh->IndexCount() / 3;
   }
 
-  // The facts and the item's rows below, at last frame's height
-  const float facts = ImGui::GetFrameHeight();
-  const ImVec2 view_size(size.x,
-                         std::max(size.y - facts - rows_height_, 60.0f));
+  // The facts and the item's rows below, at last frame's height; rows
+  // longer than under half the size scroll, so the view keeps the rest
+  const float below =
+      details ? ImGui::GetFrameHeight() + std::min(rows_height_, size.y * 0.45f)
+              : 0.0f;
+  const ImVec2 view_size(size.x, std::max(size.y - below, 60.0f));
   const ImVec2 at = ImGui::GetCursorScreenPos();
   view_min_ = at;
   view_max_ = at + view_size;
@@ -113,14 +138,33 @@ void AssetPreview::RenderView(InspectableBase& item, ImVec2 size) {
     low = glm::min(low, centre - radius);
     high = glm::max(high, centre + radius);
   }
-  const glm::vec3 centre = (low + high) * 0.5f;
-  const float radius = std::max(glm::length(high - low) * 0.5f, 1e-4f);
+  // or the one framed, eased to over a few frames
+  const glm::vec3 centre =
+      Framed() ? frame_centre_ : (low + high) * 0.5f;
+  const float radius =
+      Framed() ? frame_radius_
+               : std::max(glm::length(high - low) * 0.5f, 1e-4f);
+  if (radius_ <= 0.0f) {
+    centre_ = centre;
+    radius_ = radius;
+  } else {
+    const float ease =
+        1.0f - std::exp(-12.0f * ImGui::GetIO().DeltaTime);
+    centre_ += (centre - centre_) * ease;
+    radius_ += (radius - radius_) * ease;
+  }
   const glm::mat4 space =
-      glm::scale(glm::mat4(1.0f), glm::vec3(1.0f / radius)) *
-      glm::translate(glm::mat4(1.0f), -centre);
+      glm::scale(glm::mat4(1.0f), glm::vec3(1.0f / radius_)) *
+      glm::translate(glm::mat4(1.0f), -centre_);
 
-  // Dragging turns it, the wheel zooms
+  // Dragging turns it, the wheel zooms, a click is the item's; the buttons
+  // over it take their own
+  ImGui::SetNextItemAllowOverlap();
   ImGui::InvisibleButton("##preview_view", view_size);
+  // Under the drag threshold the delta reads zero
+  clicked_ = ImGui::IsItemDeactivated() &&
+             ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).x == 0.0f &&
+             ImGui::GetMouseDragDelta(ImGuiMouseButton_Left).y == 0.0f;
   if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
     const ImVec2 delta = ImGui::GetIO().MouseDelta;
     yaw_ += delta.x * 0.01f;
@@ -169,40 +213,93 @@ void AssetPreview::RenderView(InspectableBase& item, ImVec2 size) {
   draw_list.PushClipRect(view_min_, view_max_, true);
   if (bounds_) {
     // The box around the meshes' spheres
-    ImVec2 corners[8];
+    glm::vec3 corners[8];
     for (int i = 0; i < 8; ++i)
-      corners[i] = Project(glm::vec3(i & 1 ? high.x : low.x,
-                                     i & 2 ? high.y : low.y,
-                                     i & 4 ? high.z : low.z));
+      corners[i] = glm::vec3(i & 1 ? high.x : low.x, i & 2 ? high.y : low.y,
+                             i & 4 ? high.z : low.z);
     for (int i = 0; i < 8; ++i)
       for (int bit = 1; bit < 8; bit <<= 1)
         if (!(i & bit))
-          draw_list.AddLine(corners[i], corners[i | bit],
-                            IM_COL32(120, 200, 255, 200));
+          Line(corners[i], corners[i | bit], IM_COL32(120, 200, 255, 200));
   }
   item.RenderPreviewOverlay(*this);
   draw_list.PopClipRect();
+  if (!details)
+    return;
+  const ImVec2 under = ImGui::GetCursorScreenPos();
+  RenderButtons(item, most_lods);
+  ImGui::SetCursorScreenPos(under);
 
   // What it draws, on the line under it
   ImGui::AlignTextToFramePadding();
   ImGui::TextDisabled("%u meshes   %u triangles",
                       static_cast<uint32_t>(meshes.size()), triangles);
-  if (has_lods) {
+  if (most_lods > 0) {
     ImGui::SameLine(0.0f, 12.0f);
     ImGui::TextDisabled("LOD %d", lod_);
   }
 
+  ImGui::BeginChild("##preview_rows",
+                    ImVec2(size.x, std::max(at.y + size.y -
+                                                ImGui::GetCursorScreenPos().y,
+                                            1.0f)));
   const float rows_top = ImGui::GetCursorScreenPos().y;
   item.RenderPreviewRows(*this);
   rows_height_ = ImGui::GetCursorScreenPos().y - rows_top;
+  ImGui::EndChild();
 }
 
 ImVec2 AssetPreview::Project(const glm::vec3& point) const {
-  const glm::vec4 clip = view_projection_ * glm::vec4(point, 1.0f);
-  if (clip.w <= 0.0f)
-    return view_min_;
-  const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+  return _Screen(view_projection_ * glm::vec4(point, 1.0f));
+}
+
+ImVec2 AssetPreview::_Screen(const glm::vec4& clip) const {
+  const glm::vec2 ndc = glm::vec2(clip) / std::max(clip.w, kNearW);
   // The image shows the view's texture upside down
-  return ImVec2(view_min_.x + (ndc.x + 1.0f) * 0.5f * (view_max_.x - view_min_.x),
-                view_min_.y + (ndc.y + 1.0f) * 0.5f * (view_max_.y - view_min_.y));
+  return ImVec2(
+      view_min_.x + (ndc.x + 1.0f) * 0.5f * (view_max_.x - view_min_.x),
+      view_min_.y + (ndc.y + 1.0f) * 0.5f * (view_max_.y - view_min_.y));
+}
+
+bool AssetPreview::InFront(const glm::vec3& point) const {
+  return (view_projection_ * glm::vec4(point, 1.0f)).w > kNearW;
+}
+
+void AssetPreview::Line(const glm::vec3& a, const glm::vec3& b, ImU32 color,
+                        float thickness) const {
+  glm::vec4 from = view_projection_ * glm::vec4(a, 1.0f);
+  glm::vec4 to = view_projection_ * glm::vec4(b, 1.0f);
+  if (from.w <= kNearW && to.w <= kNearW)
+    return;
+  // The end behind, moved up to where the line crosses
+  if (from.w <= kNearW)
+    from += (to - from) * ((kNearW - from.w) / (to.w - from.w));
+  else if (to.w <= kNearW)
+    to += (from - to) * ((kNearW - to.w) / (from.w - to.w));
+  ImGui::GetWindowDrawList()->AddLine(_Screen(from), _Screen(to), color,
+                                      thickness);
+}
+
+void AssetPreview::Polygon(const std::vector<glm::vec3>& points, ImU32 fill,
+                           ImU32 outline, float thickness) const {
+  // Cut at the near plane, a corner where each edge crosses it
+  std::vector<ImVec2> screen;
+  for (size_t i = 0; i < points.size(); ++i) {
+    const glm::vec4 a = view_projection_ * glm::vec4(points[i], 1.0f);
+    const glm::vec4 b =
+        view_projection_ * glm::vec4(points[(i + 1) % points.size()], 1.0f);
+    if (a.w > kNearW)
+      screen.push_back(_Screen(a));
+    if ((a.w > kNearW) != (b.w > kNearW))
+      screen.push_back(_Screen(a + (b - a) * ((kNearW - a.w) / (b.w - a.w))));
+  }
+  if (screen.size() < 3)
+    return;
+  ImDrawList& draw_list = *ImGui::GetWindowDrawList();
+  if (fill)
+    draw_list.AddConvexPolyFilled(screen.data(),
+                                  static_cast<int>(screen.size()), fill);
+  if (outline)
+    draw_list.AddPolyline(screen.data(), static_cast<int>(screen.size()),
+                          outline, ImDrawFlags_Closed, thickness);
 }

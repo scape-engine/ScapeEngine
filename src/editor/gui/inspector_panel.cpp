@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "editor/events.h"
 #include "editor/gui/components/im_components.h"
 #include "editor/gui/hierarchy_panel.h"
 #include "editor/gui/inspectables/asset_inspectable.h"
@@ -12,7 +13,14 @@
 #include "editor/runtime/runtime.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
 
-InspectorPanel::InspectorPanel() {}
+InspectorPanel::InspectorPanel() {
+  viewed_asset_ = EditorEvents::view_asset.connect(
+      [this](std::shared_ptr<InspectableBase> item) {
+        if (item || pinned_)
+          popped_out_ = item != nullptr;
+        pinned_ = std::move(item);
+      });
+}
 
 void InspectorPanel::Render() {
   // ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 20.0f));
@@ -62,7 +70,6 @@ void InspectorPanel::Render() {
     if (inspected_.get() != previewed_) {
       previewed_ = inspected_.get();
       preview_.Reset();
-      viewer_.Reset();
     }
 
     ImGui::Dummy(ImVec2(0.0f, 2.0f));
@@ -72,7 +79,7 @@ void InspectorPanel::Render() {
     if (rendering_preview) {
       content_size.y -= ImGui::GetFrameHeight() + 8.0f +
                         EditorSizes::window_padding;
-      if (preview_open_ && !popped_out_)
+      if (preview_open_ && !InViewer())
         content_size.y -= preview_height_;
     }
 
@@ -102,6 +109,9 @@ void InspectorPanel::Render() {
 
   if (popped_out_)
     RenderViewer();
+  // Closed, it shows the inspected again when next opened
+  if (!popped_out_)
+    pinned_.reset();
 }
 
 void InspectorPanel::RenderNoneInspected() {
@@ -118,7 +128,7 @@ void InspectorPanel::RenderPreview(ImDrawList& draw_list) {
   const ImVec2 top_bar_size =
       ImVec2(ImGui::GetContentRegionAvail().x, 2.0f) + x_window_padding * 2;
   const float hover_area = 8.0f;
-  const bool resizable = preview_open_ && !popped_out_;
+  const bool resizable = preview_open_ && !InViewer();
   const bool top_bar_hovered =
       resizable && ImGui::IsMouseHoveringRect(
                        top_bar_pos - ImVec2(0.0f, hover_area),
@@ -159,7 +169,7 @@ void InspectorPanel::RenderPreview(ImDrawList& draw_list) {
                             EditorColor::hover_overlay,
                             EditorSizes::control_radius);
   IMComponents::Glyph(draw_list, header_pos, ImVec2(12.0f, button),
-                      preview_open_ && !popped_out_ ? ICON_FA_CHEVRON_DOWN
+                      preview_open_ && !InViewer() ? ICON_FA_CHEVRON_DOWN
                                                     : ICON_FA_CHEVRON_RIGHT,
                       EditorColor::chevron, EditorStyles::GetFonts().s);
   ImFont* font = EditorStyles::GetFonts().h4_bold;
@@ -167,20 +177,20 @@ void InspectorPanel::RenderPreview(ImDrawList& draw_list) {
                     header_pos + ImVec2(18.0f, (button - font->FontSize) * 0.5f),
                     EditorColor::text, "Preview");
 
-  // Popped out, its buttons go with it
-  const ImVec2 right = header_pos + ImVec2(width - button, 0.0f);
-  ImGui::SetCursorScreenPos(right);
-  if (IMComponents::ToolButton(ICON_FA_UP_RIGHT_FROM_SQUARE, popped_out_,
-                               ImVec2(button, button)))
-    popped_out_ = !popped_out_;
-  if (ImGui::IsItemHovered())
-    ImGui::SetTooltip(popped_out_ ? "Back into the inspector"
-                                  : "Open in its own window");
-  if (!popped_out_)
-    preview_.RenderButtons(*inspected_, right - ImVec2(2.0f, 0.0f), button);
+  // Into its own window (in place of a pinned item), as a window's own
+  // control; its buttons are in its view
+  if (IMComponents::GlyphButton(
+          draw_list, "##maximize",
+          InViewer() ? ICON_FA_WINDOW_RESTORE : ICON_FA_WINDOW_MAXIMIZE,
+          header_pos + ImVec2(width - button, 0.0f), ImVec2(button, button),
+          EditorColor::text_dim,
+          InViewer() ? "Back into the inspector" : "Maximize")) {
+    popped_out_ = !InViewer();
+    pinned_.reset();
+  }
   ImGui::PopID();
 
-  if (!preview_open_ || popped_out_)
+  if (!preview_open_ || InViewer())
     return;
   ImGui::SetCursorScreenPos(ImVec2(top_bar_pos.x, header_pos.y + button + 4.0f));
   ImGui::PushID("##preview");
@@ -193,14 +203,14 @@ void InspectorPanel::RenderViewer() {
     GUIUtils::EndFloatingWindow();
     return;
   }
-  if (inspected_ && !inspected_->PreviewMeshes().empty()) {
-    const float button = ImGui::GetFrameHeight();
-    const ImVec2 at = ImGui::GetCursorScreenPos();
-    viewer_.RenderButtons(
-        *inspected_, at + ImVec2(ImGui::GetContentRegionAvail().x, 0.0f),
-        button);
-    ImGui::SetCursorScreenPos(at + ImVec2(0.0f, button + 4.0f));
-    viewer_.RenderView(*inspected_, ImGui::GetContentRegionAvail());
+  // A new item starts from the first view
+  InspectableBase* item = pinned_ ? pinned_.get() : inspected_.get();
+  if (item != viewed_) {
+    viewed_ = item;
+    viewer_.Reset();
+  }
+  if (item && !item->PreviewMeshes().empty()) {
+    viewer_.RenderView(*item, ImGui::GetContentRegionAvail());
   } else {
     ImGui::TextDisabled("Select something with meshes to view it here.");
   }

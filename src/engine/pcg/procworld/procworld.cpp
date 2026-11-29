@@ -788,6 +788,15 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       edits_changed = true;
     }
   }
+  // A reloaded archetype (its descriptor saved) reloads the planet's objects
+  auto& procmodels = EngineContext::PCG().GetProcModel();
+  if (!reload && state.draw_version != procmodels.DrawVersion()) {
+    static constexpr std::string_view prefix = "procmodel:";
+    for (const auto& [id, archetype] : state.archetypes)
+      reload |= archetype && archetype != procmodels.LoadedArchetype(
+                                              (root_ / id.substr(prefix.size()))
+                                                  .string());
+  }
   if (reload) {
     Clear(volume);
     generator.error.clear();
@@ -968,7 +977,6 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
   // The object kinds' imposters bake over the frames before the cells need
   // them. Draw-settings edits remake them: the cells are made again, each old
   // one going as its new one is made
-  auto& procmodels = EngineContext::PCG().GetProcModel();
   if (state.draw_version != procmodels.DrawVersion()) {
     if (state.draw_version != UINT64_MAX)
       for (auto& [key, cell] : state.placements) {

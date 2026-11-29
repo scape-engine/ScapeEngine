@@ -168,8 +168,9 @@ public:
   std::shared_ptr<const ModelImposter> Imposter(
       const std::string& descriptor_path, const Worldgen::TextureInput* planet);
 
-  // Counts the draw-settings edits that remade imposters and deformed meshes
-  // (ReloadDrawSettings), so what was made from them can be made again
+  // Counts the draw-settings edits and archetype reloads that remade
+  // imposters and deformed meshes (ReloadDrawSettings, ReloadArchetype), so
+  // what was made from them can be made again
   uint64_t DrawVersion() const { return draw_version_; }
 
   // The project root, which the models' LOD sources are relative to
@@ -177,6 +178,10 @@ public:
   // Applies a source model's draw settings again to the loaded archetypes
   // made from it (after they were edited)
   void ReloadDrawSettings(const std::filesystem::path& model);
+  // Reads a descriptor again (after it was saved): what Archetype and
+  // LoadedArchetype give for it is the new one, and DrawVersion counts it.
+  // One that no longer loads keeps the old one
+  void ReloadArchetype(const std::filesystem::path& descriptor);
 
 private:
   // The source model's draw settings (DrawSettings) on the graph's meshes:

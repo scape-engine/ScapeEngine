@@ -238,7 +238,7 @@ ProcModelPreview* ObjectAsset::ProcModel() {
     procmodel_.reset();
     if (object_.id.rfind(prefix, 0) == 0)
       procmodel_ = std::make_unique<ProcModelPreview>(
-          object_.id.substr(prefix.size()), 0);
+          object_.id.substr(prefix.size()));
   }
   return procmodel_.get();
 }
