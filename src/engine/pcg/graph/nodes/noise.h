@@ -97,9 +97,11 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
         double value, dx, dy;
         simplex->noise2_deriv(xs[s] * p.frequency, ys[s] * p.frequency, value,
                               dx, dy);
+        // Slopes in the noise's own units, as Uber FBM's: the same size
+        // whatever the frequency
         values[s] = static_cast<float>(value);
-        dxs[s] = static_cast<float>(dx) * p.frequency;
-        dys[s] = static_cast<float>(dy) * p.frequency;
+        dxs[s] = static_cast<float>(dx);
+        dys[s] = static_cast<float>(dy);
       }
     };
   }
