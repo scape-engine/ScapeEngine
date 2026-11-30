@@ -123,7 +123,7 @@ static_assert(SplatMaterial::kLayers == Sample::kLayers,
 
 GraphVolumes::BlockData GraphVolumes::Block(const GeneratorGraph& graph,
                                             Area area, uint16_t samples,
-                                            float skirt) {
+                                            float skirt, float edge_step) {
   if (!graph.IsCompiled())
     return {};
   BlockData block;
@@ -156,8 +156,6 @@ GraphVolumes::BlockData GraphVolumes::Block(const GeneratorGraph& graph,
 
   // The grid's vertices are the samples, row by row: normals from the
   // slopes across each (central differences)
-  // TODO: normals that match between levels: a coarse block's edge spans
-  // twice the fine one's spacing, so where they meet the slopes differ
   for (uint32_t y = 0; y < n; ++y)
     for (uint32_t x = 0; x < n; ++x) {
       const Sample* row = &samples_wide[size_t(y + 1) * w + (x + 1)];
@@ -166,6 +164,34 @@ GraphVolumes::BlockData GraphVolumes::Block(const GeneratorGraph& graph,
                        (2.0f * spacing.y);
       mesh.vertices[y * n + x].normal = glm::normalize(glm::vec3(-dx, 1, -dz));
     }
+  // Edge vertices: slopes `edge_step` wide, as every level's block sharing
+  // the vertex takes them
+  if (edge_step > 0.0f) {
+    std::vector<uint32_t> edges;
+    for (uint32_t y = 0; y < n; ++y)
+      for (uint32_t x = 0; x < n; ++x)
+        if (x == 0 || y == 0 || x == n - 1 || y == n - 1)
+          edges.push_back(y * n + x);
+    std::vector<glm::vec2> around;
+    around.reserve(edges.size() * 4);
+    for (const uint32_t i : edges) {
+      const glm::vec2 at(mesh.vertices[i].position.x,
+                         mesh.vertices[i].position.z);
+      around.push_back(at + glm::vec2(edge_step, 0.0f));
+      around.push_back(at - glm::vec2(edge_step, 0.0f));
+      around.push_back(at + glm::vec2(0.0f, edge_step));
+      around.push_back(at - glm::vec2(0.0f, edge_step));
+    }
+    std::vector<Sample> heights;
+    graph.GenerateSeries(around, heights);
+    for (size_t k = 0; k < edges.size(); ++k) {
+      const Sample* h = &heights[k * 4];
+      const float dx = (h[0].height - h[1].height) / (2.0f * edge_step);
+      const float dz = (h[2].height - h[3].height) / (2.0f * edge_step);
+      mesh.vertices[edges[k]].normal =
+          glm::normalize(glm::vec3(-dx, 1, -dz));
+    }
+  }
   if (graph.WeightLayers() != 0)
     for (uint32_t y = 0; y < n; ++y)
       for (uint32_t x = 0; x < n; ++x)
@@ -336,11 +362,13 @@ void GraphVolumes::Update(ECS& ecs) {
       ++in_flight;
       block->making_generation = terrain.generation;
       const float skirt = _Size(settings, block->key.level) * 0.25f;
+      const float edge_step = _Size(settings, 0) / (_Samples(settings) - 1);
       block->making = Jobs::Submit([graph = terrain.graph, area = block->area,
-                                    samples = _Samples(settings), skirt] {
+                                    samples = _Samples(settings), skirt,
+                                    edge_step] {
         if (Jobs::Stopping())
           return BlockData();
-        return Block(*graph, area, samples, skirt);
+        return Block(*graph, area, samples, skirt, edge_step);
       });
     }
 

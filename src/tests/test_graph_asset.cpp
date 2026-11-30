@@ -360,6 +360,38 @@ void TestGraphNodes() {
                          glm::normalize(glm::vec3(-8.0f, 1.0f, 0.0f))) <
              1e-6f);
     }
+    {
+      // Height x^3, where a slope 2 wide and one 1 wide differ: a coarse
+      // block (spacing 2) beside a fine one (spacing 1) agrees at the
+      // vertices they share once both edges take the finest step
+      PCG::GeneratorGraph cubic;
+      PCG::ProgramGraph& nodes = *cubic.GetGraph();
+      auto& at = _Add(nodes, ID::InputX);
+      auto& cube = _Add(nodes, ID::PowerInt);
+      auto& height = _Add(nodes, ID::OutputHeight);
+      cube.params[0] = 3;
+      nodes.Connect({at.id, 0}, {cube.id, 0});
+      nodes.Connect({cube.id, 0}, {height.id, 0});
+      assert(cubic.Compile().success);
+      const auto block = [&](PCG::GraphVolumes::Area area, float step) {
+        return PCG::GraphVolumes::Block(cubic, area, 5, 1.0f, step).mesh;
+      };
+      const PCG::GraphVolumes::Area coarse{{0.0f, 0.0f}, {8.0f, 8.0f}};
+      const PCG::GraphVolumes::Area fine{{8.0f, 0.0f}, {12.0f, 4.0f}};
+      // Coarse rows 0-2 (z 0, 2, 4) at x = 8 are fine rows 0, 2, 4 at x = 8
+      const auto agree = [](const Geometry::MeshData& a,
+                            const Geometry::MeshData& b) {
+        for (uint32_t row = 0; row < 3; ++row)
+          if (a.vertices[row * 5 + 4].normal != b.vertices[row * 10].normal)
+            return false;
+        return true;
+      };
+      assert(!agree(block(coarse, 0.0f), block(fine, 0.0f)));
+      assert(agree(block(coarse, 1.0f), block(fine, 1.0f)));
+      // Inside, a block keeps its own spacing's slopes
+      assert(block(coarse, 1.0f).vertices[6].normal ==
+             block(coarse, 0.0f).vertices[6].normal);
+    }
     // Nothing from a graph that doesn't compile
     PCG::GeneratorGraph empty;
     const PCG::GraphVolumes::Area unit{{0.0f, 0.0f}, {1.0f, 1.0f}};

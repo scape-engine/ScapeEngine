@@ -26,10 +26,10 @@ namespace PCG {
 // replaces it: no holes, no overlaps. Skirts round each block hide the
 // cracks between levels. A graph with Output Weight nodes draws with its
 // layers' materials (SplatMaterial), else with its one material. Normals
-// come from samples a ring past each edge, so blocks of a level meet
-// without a lighting seam
-// TODO: blocks around every viewer, not only the nearest; normals that
-// match between levels (a coarse block's edge sees coarser slopes)
+// come from samples a ring past each edge, and edge normals from slopes
+// the finest level's spacing wide, so blocks meet without a lighting seam,
+// whatever their levels
+// TODO: blocks around every viewer, not only the nearest
 class GraphVolumes {
 public:
   // An area of the volume's xz plane: its least and greatest corners
@@ -72,9 +72,12 @@ public:
 
   // `graph` sampled `samples` a side over the area, its heights up y, with
   // a skirt `skirt` deep down its four edges; empty when the graph doesn't
-  // compile
+  // compile. Edge normals take slopes `edge_step` either side (the finest
+  // level's spacing, so blocks of any level agree where they meet); 0: the
+  // block's own spacing
   static BlockData Block(const GeneratorGraph& graph, Area area,
-                         uint16_t samples, float skirt);
+                         uint16_t samples, float skirt,
+                         float edge_step = 0.0f);
 
   // A block splits while the viewer is nearer than this many of its sizes
   static constexpr float kSplit = 2.0f;
