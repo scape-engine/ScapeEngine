@@ -28,6 +28,22 @@
 
 enum DropType { NO_DROP, DROP_ITEM, MOVE_ITEM_UP, MOVE_ITEM_DOWN };
 
+// Under a hidden parent, at any depth
+static bool _HiddenAbove(const entt::registry& registry, Entity entity) {
+  for (Entity at = registry.get<TransformComponent>(entity).parent_;
+       at != entt::null && registry.valid(at);
+       at = registry.get<TransformComponent>(at).parent_)
+    if (registry.all_of<HiddenTag>(at))
+      return true;
+  return false;
+}
+
+// A hidden row's colour: half as opaque (Unity's and UE's greyed rows)
+static ImU32 _Faded(ImU32 color) {
+  const ImU32 alpha = (color >> IM_COL32_A_SHIFT) & 0xff;
+  return (color & ~IM_COL32_A_MASK) | ((alpha / 2) << IM_COL32_A_SHIFT);
+}
+
 //=============================================================================
 // HIERARCHY PANEL
 // includes:
@@ -328,9 +344,15 @@ void HierarchyPanel::RenderItem(ImDrawList& draw_list, HierarchyItem& item,
   if (row_color != 0)
     draw_list.AddRectFilled(rect_min, rect_max, row_color, 2.0f);
 
-  // FOREGROUND COLORS
+  // FOREGROUND COLORS (faded when it's hidden)
+  const auto& registry = ECS::Main().Reg();
+  const bool hidden = registry.all_of<HiddenTag>(entity) ||
+                      _HiddenAbove(registry, entity);
+  const auto shade = [&](ImU32 color) {
+    return hidden ? _Faded(color) : color;
+  };
   const ImU32 text_color =
-      selected ? EditorColor::accent_border : EditorColor::text;
+      shade(selected ? EditorColor::accent_border : EditorColor::text);
   const ImU32 chevron_color =
       selected ? EditorColor::accent_border : EditorColor::chevron;
 
@@ -368,7 +390,7 @@ void HierarchyPanel::RenderItem(ImDrawList& draw_list, HierarchyItem& item,
   // TYPE ICON + NAME
   DrawGlyph(draw_list, ImVec2(caret_min.x + caret_slot_, rect_min.y),
             ImVec2(icon_slot_, row_height_), EntityIcon(item),
-            EditorColor::accent_border);
+            shade(EditorColor::accent_border));
 
   const ImVec2 text_pos =
       ImVec2(caret_min.x + caret_slot_ + icon_slot_ + text_gap_,
@@ -487,16 +509,22 @@ bool HierarchyPanel::RenderItemIcons(ImDrawList& draw_list, HierarchyItem& item,
       registry.emplace<HiddenTag>(entity);
     any_clicked = true;
   }
-  const bool visible = !registry.all_of<HiddenTag>(entity);
+  // Hidden itself, or fainter under a hidden parent
+  const bool hidden = registry.all_of<HiddenTag>(entity);
+  const bool hidden_above = _HiddenAbove(registry, entity);
   DrawGlyph(draw_list, eye_min, ImVec2(icon_slot_, row_height_),
-            visible ? ICON_FA_EYE : ICON_FA_EYE_SLASH,
-            visible ? EditorColor::text : EditorColor::text_disabled);
+            hidden || hidden_above ? ICON_FA_EYE_SLASH : ICON_FA_EYE,
+            hidden         ? EditorColor::text_disabled
+            : hidden_above ? EditorColor::text_placeholder
+                           : EditorColor::text);
 
   // Data icon (component type, green) — non-interactive for now
   const char* data_icon = EntityDataIcon(item);
   if (data_icon)
     DrawGlyph(draw_list, slot_min(2), ImVec2(icon_slot_, row_height_),
-              data_icon, EditorColor::success);
+              data_icon,
+              hidden || hidden_above ? _Faded(EditorColor::success)
+                                     : EditorColor::success);
 
   return any_clicked;
 }

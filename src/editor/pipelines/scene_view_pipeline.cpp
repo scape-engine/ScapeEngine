@@ -542,8 +542,13 @@ void SceneViewPipeline::RenderSelectionOutlineNode(
   }
 
   // Render every selected entity and write to stencil first, so one mesh's
-  // outline never covers another selected mesh
-  for (auto selection : selected_entities_) {
+  // outline never covers another selected mesh. Hidden ones draw nothing
+  auto& world = ECS::Main();
+  std::vector<Entity> shown;
+  for (auto selection : selected_entities_)
+    if (FadeSystem::Visibility(world, selection) > 0.0f)
+      shown.push_back(selection);
+  for (auto selection : shown) {
     EntityContainer container(selection);
     RenderSelectedEntity(&container);
   }
@@ -553,7 +558,7 @@ void SceneViewPipeline::RenderSelectionOutlineNode(
     return;
 
   // Render outlines around the whole selection
-  for (auto selection : selected_entities_) {
+  for (auto selection : shown) {
     EntityContainer container(selection);
     RenderSelectedEntityOutline(&container);
   }
@@ -693,7 +698,8 @@ void SceneViewPipeline::RenderSelectedInstanceOutline() {
       selected_entities_.empty()
           ? nullptr
           : world.Reg().try_get<InstancedMeshComponent>(selected_entities_[0]);
-  if (!set || selected_instance_ >= static_cast<int>(set->worlds_.size()))
+  if (!set || selected_instance_ >= static_cast<int>(set->worlds_.size()) ||
+      FadeSystem::Visibility(world, selected_entities_[0]) <= 0.0f)
     return;
   const auto draws = set->ObjectOf(selected_instance_);
   // The stencil first, so one part's outline never covers another
