@@ -86,6 +86,35 @@ private:
   void OpenNodeInApplication(NodeRef node);
   void OpenNodeInExplorer(NodeRef node);
 
+  // ----- CREATE -----
+  // The menu (the + button, or right-click in the folder's contents):
+  // Rename and Delete over a node, and Create: a folder or any
+  // AssetTemplates kind, made in `folder`
+  void RenderContextMenu(const ProjectObserver::Folder& folder);
+  // A node just made or renamed (absolute), selected once the project scan
+  // shows it; renamed then too when rename_on_scan_
+  std::filesystem::path select_on_scan_;
+  bool rename_on_scan_ = false;
+  NodeRef hovered_;      // the node under the mouse this frame
+  NodeRef menu_target_;  // the node the menu opened over
+
+  // ----- DELETE -----
+  // Asks first (the menu, or the Delete key), then moves the node and its
+  // .meta to the Recycle Bin: restoring it brings the same asset back
+  void RenderDeleteModal();
+  NodeRef deleting_;
+  bool open_delete_ = false;
+
+  // ----- RENAME -----
+  // Inline, over a node's label (its name without the extension), as Unity
+  // and UE: right after it's made, from the menu, or F2. Enter or clicking
+  // away renames the file, Esc cancels
+  void StartRename(const NodeRef& node);
+  void RenderRename(ImVec2 position, ImVec2 size);
+  std::filesystem::path renaming_;  // absolute; empty: none
+  bool rename_focus_ = false;
+  char rename_buffer_[256] = {};
+
   // ----- DATA -----
   char filter_[128]{};  // search filter
 
@@ -104,6 +133,7 @@ static constexpr float tree_width_ = 200.0f;
 static constexpr float tree_row_height_ = 20.0f;
 static constexpr float tree_indent_ = 16.0f;
 static constexpr float content_rounding_ = 6.0f;
+static constexpr float create_width_ = 44.0f;  // [ + v ] button
 
 // Singleton accessor for EditorUI
 void AssetBrowser();

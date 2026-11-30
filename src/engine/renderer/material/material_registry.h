@@ -31,6 +31,10 @@ public:
   bgfx::ProgramHandle Bind(MaterialHandle handle, bool instanced = false,
                            bool skinned = false);
 
+  // The handle draws `material` from now on (a material asset edited):
+  // whatever holds it shows the change
+  void Replace(MaterialHandle handle, Material material);
+
   // Unregister a material by handle
   void Unregister(MaterialHandle handle);
 

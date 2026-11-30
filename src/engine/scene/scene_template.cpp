@@ -12,10 +12,12 @@
 #include "engine/transform/transform.h"
 
 void SceneTemplate::Create() {
+  Create(ECS::Main());
+}
+
+void SceneTemplate::Create(ECS& world) {
   Logger::getInstance().Log(LogLevel::Info, "[SceneTemplate] Create()");
   // Load test mesh, set up test light, etc.
-
-  auto& world = ECS::Main();
 
   // Sky light
   auto [sky_entity, sky_transform] = world.CreateEntity("SkyLight");

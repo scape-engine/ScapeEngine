@@ -77,6 +77,11 @@ const Material& MaterialRegistry::DefaultMaterial() {
   return *default_material_;
 }
 
+void MaterialRegistry::Replace(MaterialHandle handle, Material material) {
+  if (handle != INVALID_MATERIAL)
+    materials_[handle] = std::move(material);
+}
+
 void MaterialRegistry::Unregister(MaterialHandle handle) {
   auto it = materials_.find(handle);
   if (it != materials_.end()) {

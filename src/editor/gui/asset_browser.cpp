@@ -3,14 +3,19 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
+#include <utility>
 #include <vector>
 
 #include "editor/events.h"
 #include "editor/gui/icons/asset_icons.h"
 #include "editor/gui/utils/asset_drag.h"
 #include "editor/gui/inspectables/asset_inspectable.h"
+#include "editor/gui/modals/popup_menu.h"
 #include "editor/gui/modals/scene_modals.h"
+#include "editor/project/asset_templates.h"
+#include "editor/project/trash.h"
 #include "editor/runtime/runtime.h"
 #include "engine/core/logger.h"
 #include "engine/renderer/icons/icon_loader.h"
@@ -238,6 +243,12 @@ ImVec2 AssetBrowserPanel::RenderBreadcrumbBar(ImDrawList& draw_list,
   };
 
   float x = position.x + pad;
+  if (IMComponents::DropdownButton(draw_list, "##AssetCreate", ICON_MDI_PLUS,
+                                   ImVec2(x, y), control_h, true,
+                                   create_width_))
+    PopupMenu::Open(ImVec2(x, y + control_h + 2.0f));
+  IMComponents::Tooltip("Create an asset in this folder");
+  x += create_width_ + gap;
   if (arrow(x, ICON_FA_CHEVRON_LEFT, history_pos_ > 0))
     GoBack();
   x += arrow_w;
@@ -414,6 +425,7 @@ void AssetBrowserPanel::RenderNodes(ImDrawList& draw_list, ImVec2 position,
 
   // Cells must draw into the child's list to clip and scroll correctly
   ImDrawList& content_draw = *ImGui::GetWindowDrawList();
+  hovered_ = nullptr;
 
   // Setup grid layout
   const ImVec2 padding(12.0f, 12.0f);
@@ -478,7 +490,158 @@ void AssetBrowserPanel::RenderNodes(ImDrawList& draw_list, ImVec2 position,
     }
   }
 
+  RenderContextMenu(*folder);
+  RenderDeleteModal();
   ImGui::EndChild();
+}
+
+void AssetBrowserPanel::RenderContextMenu(
+    const ProjectObserver::Folder& folder) {
+  if (PopupMenu::Begin()) {
+    // Rename and Delete act on the node the menu opened over (none from +
+    // or empty space)
+    if (ImGui::IsWindowAppearing())
+      menu_target_ = hovered_;
+    if (menu_target_) {
+      if (PopupMenu::Item(ICON_FA_PENCIL, "Rename"))
+        StartRename(menu_target_);
+      if (PopupMenu::Item(ICON_FA_TRASH, "Delete")) {
+        deleting_ = menu_target_;
+        open_delete_ = true;
+      }
+      PopupMenu::Separator();
+    }
+    if (PopupMenu::Menu(ICON_FA_PLUS, "Create")) {
+      if (PopupMenu::Item(ICON_FA_FOLDER, "Folder")) {
+        std::filesystem::path path = folder.path_ / "New Folder";
+        for (int n = 2; std::filesystem::exists(path); ++n)
+          path = folder.path_ / ("New Folder " + std::to_string(n));
+        std::error_code ec;
+        if (std::filesystem::create_directory(path, ec)) {
+          select_on_scan_ = path.lexically_normal();
+          rename_on_scan_ = true;
+        }
+      }
+      PopupMenu::Separator();
+      for (const AssetTemplates::Template& kind : AssetTemplates::All())
+        if (PopupMenu::Item(kind.icon, kind.name)) {
+          const std::string made = AssetTemplates::Create(kind, folder.path_);
+          if (!made.empty()) {
+            select_on_scan_ =
+                Runtime::Project().AbsolutePath(made).lexically_normal();
+            rename_on_scan_ = true;
+          }
+        }
+      PopupMenu::EndMenu();
+    }
+    PopupMenu::End();
+  }
+  PopupMenu::Pop();
+}
+
+void AssetBrowserPanel::RenderDeleteModal() {
+  if (std::exchange(open_delete_, false))
+    ImGui::OpenPopup("Delete Asset");
+  if (!ImGui::BeginPopupModal("Delete Asset", nullptr,
+                              ImGuiWindowFlags_AlwaysAutoResize))
+    return;
+  const NodeRef node = deleting_;
+  ImGui::Text("Delete %s?", node ? node->name_.c_str() : "");
+  ImGui::TextUnformatted(node && node->IsFolder()
+                             ? "It goes to the Recycle Bin with everything "
+                               "in it."
+                             : "It goes to the Recycle Bin.");
+  bool close = ImGui::IsKeyPressed(ImGuiKey_Escape);
+  if (ImGui::Button("Delete") && node) {
+    close = true;
+    std::vector<std::filesystem::path> paths = {node->path_};
+    const std::filesystem::path meta = node->path_.string() + ".meta";
+    if (std::filesystem::exists(meta))
+      paths.push_back(meta);
+    std::string error;
+    if (MoveToTrash(paths, error)) {
+      // Its asset is gone: the Inspector shouldn't show it
+      if (!node->IsFolder()) {
+        auto file = std::static_pointer_cast<ProjectObserver::File>(node);
+        if (file->asset_id_ &&
+            Runtime::State().selected_asset == file->asset_id_)
+          Runtime::State().ClearSelection();
+      }
+      if (selected_node_id_ == node->id_)
+        selected_node_id_ = 0;
+    } else {
+      Logger::getInstance().Log(LogLevel::Warning,
+                                "Can't delete " + node->name_ + ": " + error);
+    }
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Cancel"))
+    close = true;
+  if (close) {
+    deleting_ = nullptr;
+    ImGui::CloseCurrentPopup();
+  }
+  ImGui::EndPopup();
+}
+
+void AssetBrowserPanel::StartRename(const NodeRef& node) {
+  renaming_ = node->path_.lexically_normal();
+  rename_focus_ = true;
+  const std::string name =
+      node->IsFolder() ? node->name_ : node->path_.stem().string();
+  std::snprintf(rename_buffer_, sizeof(rename_buffer_), "%s", name.c_str());
+}
+
+void AssetBrowserPanel::RenderRename(ImVec2 position, ImVec2 size) {
+  const ImVec2 cursor = ImGui::GetCursorScreenPos();
+  const float frame_height = ImGui::GetFontSize() + 2.0f;
+  ImGui::SetCursorScreenPos(
+      ImVec2(position.x, position.y + (size.y - frame_height) * 0.5f));
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, 1.0f));
+  ImGui::SetNextItemWidth(size.x);
+  if (rename_focus_) {
+    ImGui::SetKeyboardFocusHere();
+    rename_focus_ = false;
+  }
+  const bool entered = ImGui::InputText(
+      "##Rename", rename_buffer_, sizeof(rename_buffer_),
+      ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+  const bool done = entered || ImGui::IsItemDeactivated();
+  ImGui::PopStyleVar();
+  ImGui::SetCursorScreenPos(cursor);
+  if (!done)
+    return;
+
+  // The file keeps its extension; the project watcher sees the move and
+  // keeps its asset (and .meta)
+  // TODO: references to the old path (scenes, generators) aren't updated
+  const std::filesystem::path from = renaming_;
+  renaming_.clear();
+  const std::string name = rename_buffer_;
+  if (ImGui::IsKeyPressed(ImGuiKey_Escape) || name.empty() ||
+      name.find_first_of("/\\") != std::string::npos)
+    return;
+  std::filesystem::path to = from.parent_path() / name;
+  if (!std::filesystem::is_directory(from))
+    to += from.extension();
+  if (to == from)
+    return;
+  std::error_code ec;
+  if (std::filesystem::exists(to)) {
+    Logger::getInstance().Log(LogLevel::Warning,
+                              "Can't rename: " + to.filename().string() +
+                                  " already exists");
+    return;
+  }
+  std::filesystem::rename(from, to, ec);
+  if (ec) {
+    Logger::getInstance().Log(LogLevel::Warning,
+                              "Can't rename " + from.filename().string() +
+                                  ": " + ec.message());
+    return;
+  }
+  select_on_scan_ = to.lexically_normal();
+  rename_on_scan_ = false;
 }
 
 bool AssetBrowserPanel::RenderNode(ImDrawList& draw_list, NodeRef node,
@@ -493,6 +656,19 @@ bool AssetBrowserPanel::RenderNode(ImDrawList& draw_list, NodeRef node,
       return false;
   }
 
+  // Just made here: selected, as clicked
+  bool made = false;
+  if (!select_on_scan_.empty() &&
+      node->path_.lexically_normal() == select_on_scan_) {
+    select_on_scan_.clear();
+    made = true;
+    ImGui::SetScrollHereY();
+    if (rename_on_scan_)
+      StartRename(node);
+    rename_on_scan_ = false;
+  }
+  const bool renaming = renaming_ == node->path_.lexically_normal();
+
   // Interactive area bounds
   ImVec2 p0 = position;
   ImVec2 p1 = ImVec2(position.x + ui_data.total_size.x,
@@ -503,7 +679,9 @@ bool AssetBrowserPanel::RenderNode(ImDrawList& draw_list, NodeRef node,
                          ui_data.total_size);
 
   bool hovered = ImGui::IsItemHovered();
-  bool clicked = ImGui::IsItemClicked();
+  if (hovered)
+    hovered_ = node;
+  bool clicked = ImGui::IsItemClicked() || made;
   bool double_clicked =
       ImGui::IsItemClicked() && ImGui::GetIO().MouseDoubleClicked[0];
   bool selected = node->id_ == selected_node_id_;
@@ -587,9 +765,21 @@ bool AssetBrowserPanel::RenderNode(ImDrawList& draw_list, NodeRef node,
              text_bg_p0.y + (text_bg_height - ui_data.text_size.y) * 0.5f);
 
   // Pass wrap_width to AddText so it naturally splits the lines!
-  draw_list.AddText(ui_data.font, ui_data.font->FontSize, text_pos,
-                    IM_COL32(230, 230, 230, 255), ui_data.text.c_str(), nullptr,
-                    wrap_width);
+  if (renaming)
+    RenderRename(ImVec2(p0.x + 4.0f, text_bg_p0.y),
+                 ImVec2(ui_data.total_size.x - 8.0f, text_bg_height));
+  else
+    draw_list.AddText(ui_data.font, ui_data.font->FontSize, text_pos,
+                      IM_COL32(230, 230, 230, 255), ui_data.text.c_str(),
+                      nullptr, wrap_width);
+  if (selected && !renaming && ImGui::IsWindowFocused()) {
+    if (ImGui::IsKeyPressed(ImGuiKey_F2, false))
+      StartRename(node);
+    if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) {
+      deleting_ = node;
+      open_delete_ = true;
+    }
+  }
 
   // Handle interactions
   if (clicked) {
@@ -603,7 +793,7 @@ bool AssetBrowserPanel::RenderNode(ImDrawList& draw_list, NodeRef node,
     }
   }
 
-  if (double_clicked) {
+  if (double_clicked && !renaming) {
     if (node->IsFolder()) {
       // Enter folder
       SelectFolder(node->id_);

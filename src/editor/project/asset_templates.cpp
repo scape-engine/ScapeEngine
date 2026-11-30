@@ -1,0 +1,82 @@
+#include "asset_templates.h"
+
+#include <fstream>
+
+#include "content_json.h"
+#include "editor/runtime/runtime.h"
+#include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
+#include "engine/core/logger.h"
+#include "engine/ecs/world.h"
+#include "engine/pcg/graph/graph_serializer.h"
+#include "engine/renderer/material/material_library.h"
+#include "engine/scene/scene_serializer.h"
+#include "engine/scene/scene_template.h"
+
+namespace AssetTemplates {
+
+namespace {
+
+bool _WriteText(const std::filesystem::path& path, const std::string& text) {
+  std::ofstream file(path, std::ios::binary);
+  return file && (file << text);
+}
+
+}  // namespace
+
+const std::vector<Template>& All() {
+  static const std::vector<Template> templates = {
+      // The default scene (File > New Scene's), made in a world of its own:
+      // the open scene stays as it is
+      {"Scene", ICON_FA_CLAPPERBOARD, "New Scene.scene",
+       [](const std::filesystem::path& path) {
+         ECS world;
+         SceneTemplate().Create(world);
+         return _WriteText(
+             path, SceneSerializer::Serialize(
+                       world, Runtime::Project().GetProject().path_)
+                       .dump(2));
+       }},
+      {"Material", ICON_FA_CIRCLE_HALF_STROKE, "New Material.material",
+       [](const std::filesystem::path& path) {
+         return _WriteText(
+             path, MaterialFile::Write(Content::MaterialData{},
+                                       Runtime::Project().GetProject().path_)
+                       .dump(2));
+       }},
+      {"PCG Graph", ICON_FA_DIAGRAM_PROJECT, "New Graph.pcggraph",
+       [](const std::filesystem::path& path) {
+         return PCG::GraphSerializer::SaveToFile(PCG::ProgramGraph(),
+                                                 path.string());
+       }},
+      {"Object", ICON_FA_TREE, "New Object.object",
+       [](const std::filesystem::path& path) {
+         return _WriteText(path, Worldgen::Json::SaveRegionObject({}));
+       }},
+  };
+  return templates;
+}
+
+std::string Create(const Template& kind, const std::filesystem::path& folder) {
+  const std::filesystem::path file = kind.file;
+  std::filesystem::path path = folder / file;
+  for (int n = 2; std::filesystem::exists(path); ++n)
+    path = folder / (file.stem().string() + " " + std::to_string(n) +
+                     file.extension().string());
+  std::error_code ec;
+  std::filesystem::create_directories(folder, ec);
+  if (!kind.write(path)) {
+    Logger::getInstance().Log(LogLevel::Error,
+                              "Can't write " + path.string());
+    return {};
+  }
+  return Runtime::Project().RelativePath(path).generic_string();
+}
+
+const Template* Find(const std::string& name) {
+  for (const Template& kind : All())
+    if (name == kind.name)
+      return &kind;
+  return nullptr;
+}
+
+}  // namespace AssetTemplates

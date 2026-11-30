@@ -7,6 +7,7 @@
 #include "engine/ecs/components/fade_component.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/scene_serializer.h"
+#include "engine/scene/scene_template.h"
 
 namespace Tests {
 
@@ -55,6 +56,17 @@ void TestSceneSerializer() {
     }
   }
   assert(count == 3);
+
+  // The default scene made into a world of its own (a new scene asset)
+  // leaves the main one alone and saves its sky light and sun
+  {
+    ECS fresh;
+    SceneTemplate().Create(fresh);
+    const nlohmann::json made = SceneSerializer::Serialize(fresh, "/project");
+    assert(made.at("entities").size() == 2);
+    assert(made.at("entities").at(0).at("name") == "SkyLight");
+    assert(made.at("entities").at(1).at("name") == "Sun");
+  }
 
   // The editor camera is optional: old scenes leave it untouched
   TransformComponent camera;

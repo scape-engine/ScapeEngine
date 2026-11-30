@@ -10,9 +10,13 @@
 
 #include "scene.h"
 
+class ECS;
+
 class SceneTemplate : public Scene {
 public:
   void Create() override;
+  // Into `world` (e.g. one saved as a new scene file), not the main one
+  void Create(ECS& world);
   void Update(float dt) override;
 
 private:
