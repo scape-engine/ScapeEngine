@@ -17,7 +17,6 @@
 /*******************************************************************************
  * GENERATOR GRAPH
  * TODO:
- * - Output index extraction during compile (needs iteration over output nodes)
  * - Implement range analysis for optimization
  * - Create a Cache struct
  ******************************************************************************/
@@ -35,6 +34,35 @@ public:
 
   // Its graph asset (.pcggraph), project-relative; empty: none
   std::string graph_path;
+
+  // How a volume running it makes terrain (GraphVolumes), as godot_voxel's
+  // VoxelLodTerrain: blocks of `block_size` metres a side with
+  // `block_samples` samples a side at the finest level, each of the
+  // `levels` coarser ones twice the size, loaded within `view_distance` of
+  // the viewer. Endless: around the viewer everywhere, else only inside the
+  // volume's bounds. `material`: a .material asset (project-relative) the
+  // blocks draw with; empty: the default material. `layers`: when the
+  // graph has Output Weight nodes, the material each layer shows (as UE's
+  // landscape layers), blended by the weights; `tiling` metres per repeat
+  // of its textures
+  struct Layer {
+    std::string material;
+    float tiling = 4.0f;
+
+    bool operator==(const Layer&) const = default;
+  };
+  struct Terrain {
+    float block_size = 64.0f;
+    int block_samples = 33;
+    int levels = 6;
+    float view_distance = 4000.0f;
+    bool endless = false;
+    std::string material;
+    std::vector<Layer> layers;
+
+    bool operator==(const Terrain&) const = default;
+  };
+  Terrain terrain;
   // Reads the graph asset at `file` and compiles it; false (and an empty
   // graph) when it can't be read
   bool Load(const std::string& file);
@@ -50,6 +78,9 @@ public:
   //
   CompilationResult Compile();
   bool IsCompiled() const;
+  // The material layers its Output Weight nodes fill, a bit each; 0 when it
+  // has none (or doesn't compile)
+  uint32_t WeightLayers() const;
 
   //
   // Generation
@@ -86,13 +117,8 @@ private:
   };
   static Cache& GetTLSCache();
 
-  // Wrapper around GraphRuntime for metadata
   struct Runtime {
     GraphRuntime runtime;
-
-    // Output buffer indices
-    int height_output_index = -1;
-    int slope_output_index = -1;
   };
 
   ProgramGraph graph_;

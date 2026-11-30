@@ -240,7 +240,12 @@ CompilationResult GraphRuntime::Compile(const ProgramGraph& graph,
       }
 
       OutputInfo& out_info = program_.outputs[program_.outputs_count];
+      out_info = {};
       out_info.node_id = node_id;
+      out_info.type_id = node.type_id;
+      if (node.type_id == static_cast<uint32_t>(NodeTypeID::OutputWeight))
+        out_info.layer = std::clamp(std::get<int>(node.params.at(0)), 0,
+                                    Sample::kLayers - 1);
 
       // Output reads its first input: linked, or its default value
       assert(!node.inputs.empty());
@@ -331,6 +336,15 @@ int GraphRuntime::OutputAddress(uint32_t node_id, uint32_t port) const {
   return it != program_.debug_addresses.end() ? it->second : -1;
 }
 
+uint32_t GraphRuntime::WeightLayers() const {
+  uint32_t layers = 0;
+  for (unsigned int o = 0; o < program_.outputs_count; ++o)
+    if (program_.outputs[o].type_id ==
+        static_cast<uint32_t>(NodeTypeID::OutputWeight))
+      layers |= 1u << program_.outputs[o].layer;
+  return layers;
+}
+
 void GraphRuntime::GenerateSingle(State& state, glm::vec2 position,
                                   Sample& out_sample) const {
   GenerateSet(state, {&position, 1}, {&out_sample, 1});
@@ -372,13 +386,21 @@ void GraphRuntime::GenerateSet(State& state,
       }
     }
 
-    // Extract output from the first output node
-    if (program_.outputs_count > 0) {
-      const uint16_t output_addr = program_.outputs[0].buffer_address;
-      if (output_addr < state.buffers_.size()) {
-        const float* data = state.buffers_[output_addr].data;
-        for (uint32_t s = 0; s < count; ++s)
-          out_samples[first + s].height = data[s];
+    // Each output into its field of the samples
+    for (unsigned int o = 0; o < program_.outputs_count; ++o) {
+      const OutputInfo& output = program_.outputs[o];
+      if (output.buffer_address >= state.buffers_.size())
+        continue;
+      const float* data = state.buffers_[output.buffer_address].data;
+      const auto type = static_cast<NodeTypeID>(output.type_id);
+      for (uint32_t s = 0; s < count; ++s) {
+        Sample& sample = out_samples[first + s];
+        if (type == NodeTypeID::OutputHeight)
+          sample.height = data[s];
+        else if (type == NodeTypeID::OutputSlope)
+          sample.slope = data[s];
+        else if (type == NodeTypeID::OutputWeight)
+          sample.weights[output.layer] = data[s];
       }
     }
   }

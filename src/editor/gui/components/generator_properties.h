@@ -27,6 +27,9 @@ Entity AddGenerator(Entity world, PCG::GeneratorType type);
 // again, after it was saved
 void ReloadGraph(const std::string& graph);
 
+// Opens a graph volume's graph asset in the PCG Graph tab (selecting it does)
+void OpenGraph(Entity entity);
+
 }  // namespace GeneratorProperties
 
 #endif  // GENERATOR_PROPERTIES_H

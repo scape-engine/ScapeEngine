@@ -82,6 +82,7 @@ enum class NodeTypeID : uint32_t {
   // Outputs
   OutputHeight,
   OutputSlope,
+  OutputWeight,  // godot_voxel's OutputWeight: a material layer's weight
 
   // Math operations
   Add,
@@ -124,8 +125,8 @@ enum class NodeTypeID : uint32_t {
 
   // Filters - operators
   Ridge,    // Ridge::Blend
-  Terrace,  // Remap::Terrace
-  Plateau,  // Remap::Plateau
+  Terrace,  // steps a set height apart
+  Plateau,  // cut flat at a height
 
   // Erosion - erosion system
   SlopeErosion,

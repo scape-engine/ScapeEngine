@@ -10,6 +10,30 @@
 
 namespace ProcWorld {
 
+static nlohmann::json _WriteLayers(
+    const std::vector<PCG::GeneratorGraph::Layer>& layers) {
+  nlohmann::json out = nlohmann::json::array();
+  for (const auto& layer : layers)
+    out.push_back({{"material", layer.material}, {"tiling", layer.tiling}});
+  return out;
+}
+
+static std::vector<PCG::GeneratorGraph::Layer> _ReadLayers(
+    const nlohmann::json& in) {
+  std::vector<PCG::GeneratorGraph::Layer> layers;
+  if (!in.is_array())
+    return layers;
+  for (const auto& item : in) {
+    if (!item.is_object() || layers.size() == PCG::Sample::kLayers)
+      continue;
+    PCG::GeneratorGraph::Layer layer;
+    layer.material = item.value("material", layer.material);
+    layer.tiling = item.value("tiling", layer.tiling);
+    layers.push_back(layer);
+  }
+  return layers;
+}
+
 static nlohmann::json _WriteLook(const TerrainMaterialData& look) {
   nlohmann::json colours = nlohmann::json::array();
   for (const glm::vec3& colour : look.tile_colours)
@@ -229,10 +253,20 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
                {{"distance", spawner.activation_distance},
                 {"max_active", spawner.max_active}}}};
     }
-    case PCG::GeneratorType::Graph:
+    case PCG::GeneratorType::Graph: {
+      const auto& graph = static_cast<const PCG::GeneratorGraph&>(generator);
+      const PCG::GeneratorGraph::Terrain& terrain = graph.terrain;
       return {{"type", "Graph"},
-              {"graph",
-               static_cast<const PCG::GeneratorGraph&>(generator).graph_path}};
+              {"graph", graph.graph_path},
+              {"terrain",
+               {{"block_size", terrain.block_size},
+                {"block_samples", terrain.block_samples},
+                {"levels", terrain.levels},
+                {"view_distance", terrain.view_distance},
+                {"endless", terrain.endless},
+                {"material", terrain.material},
+                {"layers", _WriteLayers(terrain.layers)}}}};
+    }
     default:
       return nullptr;
   }
@@ -306,6 +340,19 @@ void ReadSettings(PCG::Generator& generator, const nlohmann::json& in) {
       // The asset itself is loaded by whoever knows the project (Load)
       auto* graph = static_cast<PCG::GeneratorGraph*>(&generator);
       graph->graph_path = in.value("graph", graph->graph_path);
+      if (auto it = in.find("terrain"); it != in.end() && it->is_object()) {
+        PCG::GeneratorGraph::Terrain& terrain = graph->terrain;
+        terrain.block_size = it->value("block_size", terrain.block_size);
+        terrain.block_samples =
+            it->value("block_samples", terrain.block_samples);
+        terrain.levels = it->value("levels", terrain.levels);
+        terrain.view_distance =
+            it->value("view_distance", terrain.view_distance);
+        terrain.endless = it->value("endless", terrain.endless);
+        terrain.material = it->value("material", terrain.material);
+        if (auto layers = it->find("layers"); layers != it->end())
+          terrain.layers = _ReadLayers(*layers);
+      }
       break;
     }
     default:

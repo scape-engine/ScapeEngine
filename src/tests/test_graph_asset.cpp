@@ -2,15 +2,19 @@
 #undef NDEBUG
 #include <cassert>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 
+#include "editor/gui/graph/edit_history.h"
 #include "engine/pcg/graph/generator_graph.h"
 #include "engine/pcg/graph/graph_volumes.h"
 #include "engine/pcg/graph/graph_serializer.h"
 #include "engine/pcg/graph/node_types.h"
 #include "engine/pcg/procworld/generator_settings.h"
+#include "engine/renderer/material/material_library.h"
 
 namespace Tests {
 
@@ -70,6 +74,7 @@ void TestGraphAsset() {
   }
   assert(generator.GetGraph()->GetNodesCount() == 2);
 
+  generator.terrain.layers = {{"materials/grass.material", 2.5f}, {}};
   const nlohmann::json settings = ProcWorld::WriteSettings(generator);
   assert(settings["type"] == "Graph" &&
          settings["graph"] == "graphs/test.pcggraph");
@@ -77,6 +82,9 @@ void TestGraphAsset() {
   assert(made && made->GetType() == PCG::GeneratorType::Graph);
   assert(static_cast<PCG::GeneratorGraph&>(*made).graph_path ==
          "graphs/test.pcggraph");
+  // Its terrain's material layers too
+  assert(static_cast<PCG::GeneratorGraph&>(*made).terrain.layers ==
+         generator.terrain.layers);
 
   assert(!generator.Load((file.string() + ".missing")));
   assert(generator.GetGraph()->GetNodesCount() == 0);
@@ -165,6 +173,85 @@ void TestGraphNodes() {
     assert(_Height(graph, {4.0f, 0.0f}) == 0.25f);
   }
   {
+    // The filters: x through each, then its params checked
+    using Params = decltype(PCG::ProgramGraph::Node::params);
+    const auto filtered = [](ID id, Params params, float x) {
+      PCG::ProgramGraph graph;
+      auto& in = _Add(graph, ID::InputX);
+      auto& filter = _Add(graph, id);
+      auto& out = _Add(graph, ID::OutputHeight);
+      filter.params = std::move(params);
+      graph.Connect({in.id, 0}, {filter.id, 0});
+      graph.Connect({filter.id, 0}, {out.id, 0});
+      return _Height(graph, {x, 0.0f});
+    };
+    assert(filtered(ID::Ridge, {-1.0f}, 0.25f) == 0.75f);
+    assert(filtered(ID::Ridge, {1.0f}, -0.25f) == 0.25f);
+    assert(filtered(ID::Terrace, {10.0f, 0.0f}, 27.0f) == 20.0f);
+    assert(filtered(ID::Terrace, {10.0f, 1.0f}, 25.0f) == 25.0f);
+    assert(std::isnan(filtered(ID::Terrace, {0.0f, 0.0f}, 1.0f)));
+    assert(filtered(ID::Plateau, {50.0f, 0.0f}, 60.0f) == 50.0f);
+    assert(filtered(ID::Plateau, {50.0f, 0.0f}, 40.0f) == 40.0f);
+    assert(filtered(ID::Plateau, {50.0f, 5.0f}, 47.5f) == 47.890625f);
+  }
+  {
+    // Each 2D noise runs, changes with position and repeats itself; the
+    // FastNoise2 kinds differ from each other
+    std::vector<float> values;
+    for (const ID id : {ID::FN2_Simplex2D, ID::FN2_Perlin2D, ID::FN2_Value2D,
+                        ID::FN2_Cellular2D, ID::OpenSimplex2}) {
+      PCG::ProgramGraph graph;
+      auto& x = _Add(graph, ID::InputX);
+      auto& y = _Add(graph, ID::InputY);
+      auto& noise = _Add(graph, id);
+      auto& out = _Add(graph, ID::OutputHeight);
+      graph.Connect({x.id, 0}, {noise.id, 0});
+      graph.Connect({y.id, 0}, {noise.id, 1});
+      graph.Connect({noise.id, 0}, {out.id, 0});
+      const float a = _Height(graph, {13.0f, 7.0f});
+      assert(!std::isnan(a) && a == _Height(graph, {13.0f, 7.0f}));
+      assert(a != _Height(graph, {113.0f, 57.0f}));
+      values.push_back(a);
+    }
+    for (size_t i = 0; i < 4; ++i)
+      for (size_t j = i + 1; j < 4; ++j)
+        assert(values[i] != values[j]);
+  }
+  {
+    // Domain warp: moved by up to its amplitude, not at all with none
+    PCG::ProgramGraph graph;
+    auto& x = _Add(graph, ID::InputX);
+    auto& y = _Add(graph, ID::InputY);
+    auto& warp = _Add(graph, ID::DomainWarp);
+    auto& out = _Add(graph, ID::OutputHeight);
+    graph.Connect({x.id, 0}, {warp.id, 0});
+    graph.Connect({y.id, 0}, {warp.id, 1});
+    graph.Connect({warp.id, 0}, {out.id, 0});
+    const float moved = _Height(graph, {13.0f, 7.0f});
+    assert(moved != 13.0f && std::abs(moved - 13.0f) <= 10.0f);
+    warp.params[2] = 0.0f;
+    assert(_Height(graph, {13.0f, 7.0f}) == 13.0f);
+  }
+  {
+    // Each output fills its own Sample field, whatever their order: a
+    // weight output first doesn't become the height
+    PCG::ProgramGraph graph;
+    auto& weight = _Add(graph, ID::OutputWeight);
+    auto& height = _Add(graph, ID::OutputHeight);
+    weight.default_inputs[0] = 0.25f;
+    weight.params[0] = 2;
+    height.default_inputs[0] = 7.0f;
+    PCG::GraphRuntime runtime;
+    assert(runtime.Compile(graph).success);
+    assert(runtime.WeightLayers() == 1u << 2);
+    PCG::GraphRuntime::State state;
+    runtime.PrepareState(state, 1);
+    PCG::Sample sample;
+    runtime.GenerateSingle(state, {}, sample);
+    assert(sample.height == 7.0f && sample.weights[2] == 0.25f);
+    assert(sample.weights[0] == 0.0f);
+  }
+  {
     // A graph volume's terrain: the height x + 2y over its bounds, up y
     PCG::GeneratorGraph generator;
     PCG::ProgramGraph& graph = *generator.GetGraph();
@@ -179,22 +266,106 @@ void TestGraphNodes() {
     graph.Connect({twice.id, 0}, {plus.id, 1});
     graph.Connect({plus.id, 0}, {out.id, 0});
     assert(generator.Compile().success);
-    const Geometry::MeshData mesh = PCG::GraphVolumes::Heightfield(
-        generator, {0.0f, 10.0f}, {4.0f, 14.0f}, 5);
-    assert(mesh.vertices.size() == 25 && mesh.indices.size() == 16 * 6);
+    // A block: 5 x 5 samples, then a skirt 3 deep of 5 down each edge
+    const Geometry::MeshData mesh = PCG::GraphVolumes::Block(
+        generator, {{0.0f, 10.0f}, {4.0f, 14.0f}}, 5, 3.0f).mesh;
+    assert(mesh.vertices.size() == 25 + 4 * 5);
+    assert(mesh.indices.size() == 16 * 6 + 4 * 4 * 12);
     assert(mesh.vertices[6].position == glm::vec3(1.0f, 23.0f, 11.0f));
-    assert(mesh.vertices.back().position == glm::vec3(4.0f, 32.0f, 14.0f));
-    for (const auto& vertex : mesh.vertices)
-      assert(vertex.normal.y > 0.0f);
+    assert(mesh.vertices[24].position == glm::vec3(4.0f, 32.0f, 14.0f));
+    assert(mesh.vertices[25].position == glm::vec3(0.0f, 17.0f, 10.0f));
+    for (size_t i = 0; i < 25; ++i)
+      assert(mesh.vertices[i].normal.y > 0.0f);
+    assert(PCG::GraphVolumes::Block(generator, {{0.0f, 10.0f}, {4.0f, 14.0f}},
+                                    5, 3.0f)
+               .weights.empty());
+    {
+      // Output Weight x on layer 3: a weight per vertex, its skirt's its
+      // edge vertex's
+      auto& weight = _Add(graph, ID::OutputWeight);
+      weight.params[0] = 3;
+      graph.Connect({x.id, 0}, {weight.id, 0});
+      assert(generator.Compile().success && generator.WeightLayers() == 8u);
+      const PCG::GraphVolumes::BlockData block = PCG::GraphVolumes::Block(
+          generator, {{0.0f, 10.0f}, {4.0f, 14.0f}}, 5, 3.0f);
+      assert(block.weights.size() == block.mesh.vertices.size());
+      assert(block.weights[6][3] == 1.0f && block.weights[24][3] == 4.0f);
+      assert(block.weights[30][3] == block.weights[20][3]);
+      assert(block.mesh.vertices[6].position.y == 23.0f);
+      graph.RemoveNode(weight.id);
+      assert(generator.Compile().success && generator.WeightLayers() == 0);
+    }
+    {
+      // Height x * x: a curve, so an edge normal from one block's samples
+      // alone would differ; neighbours' shared edge normals match
+      PCG::GeneratorGraph curve;
+      PCG::ProgramGraph& nodes = *curve.GetGraph();
+      auto& at = _Add(nodes, ID::InputX);
+      auto& square = _Add(nodes, ID::Multiply);
+      auto& height = _Add(nodes, ID::OutputHeight);
+      nodes.Connect({at.id, 0}, {square.id, 0});
+      nodes.Connect({at.id, 0}, {square.id, 1});
+      nodes.Connect({square.id, 0}, {height.id, 0});
+      assert(curve.Compile().success);
+      const Geometry::MeshData left = PCG::GraphVolumes::Block(
+          curve, {{0.0f, 0.0f}, {4.0f, 4.0f}}, 5, 1.0f).mesh;
+      const Geometry::MeshData right = PCG::GraphVolumes::Block(
+          curve, {{4.0f, 0.0f}, {8.0f, 4.0f}}, 5, 1.0f).mesh;
+      for (uint32_t row = 0; row < 5; ++row)
+        assert(left.vertices[row * 5 + 4].normal ==
+               right.vertices[row * 5].normal);
+      // Slope 2x at x = 4: (-8, 1, 0) normalised
+      assert(glm::length(left.vertices[4].normal -
+                         glm::normalize(glm::vec3(-8.0f, 1.0f, 0.0f))) <
+             1e-6f);
+    }
     // Nothing from a graph that doesn't compile
     PCG::GeneratorGraph empty;
-    assert(PCG::GraphVolumes::Heightfield(empty, {}, {1.0f, 1.0f}, 4)
-               .vertices.empty());
+    const PCG::GraphVolumes::Area unit{{0.0f, 0.0f}, {1.0f, 1.0f}};
+    assert(
+        PCG::GraphVolumes::Block(empty, unit, 4, 1.0f).mesh.vertices.empty());
     // Nor from one an edit broke, though it compiled before
     graph.RemoveNode(out.id);
     assert(!generator.Compile().success && !generator.IsCompiled());
-    assert(PCG::GraphVolumes::Heightfield(generator, {}, {1.0f, 1.0f}, 4)
-               .vertices.empty());
+    assert(PCG::GraphVolumes::Block(generator, unit, 4, 1.0f)
+               .mesh.vertices.empty());
+  }
+  {
+    // The blocks around a viewer: finest where it stands, never two over
+    // each other, and inside bounds they tile them whole
+    using Volumes = PCG::GraphVolumes;
+    PCG::GeneratorGraph::Terrain terrain;
+    terrain.block_size = 64.0f;
+    terrain.levels = 4;  // roots 512 m
+    terrain.view_distance = 1000.0f;
+    const auto overlap = [](const Volumes::Area& a, const Volumes::Area& b) {
+      return a.first.x < b.second.x && b.first.x < a.second.x &&
+             a.first.y < b.second.y && b.first.y < a.second.y;
+    };
+    const auto check = [&](glm::vec2 viewer,
+                           const std::optional<Volumes::Area>& bounds) {
+      const auto keys = Volumes::Select(terrain, viewer, bounds);
+      assert(!keys.empty());
+      const Volumes::BlockKey here{0, int(std::floor(viewer.x / 64.0f)),
+                                   int(std::floor(viewer.y / 64.0f))};
+      assert(std::find(keys.begin(), keys.end(), here) != keys.end());
+      float covered = 0.0f;
+      for (size_t i = 0; i < keys.size(); ++i) {
+        const Volumes::Area a = Volumes::BlockArea(terrain, keys[i], bounds);
+        covered += (a.second.x - a.first.x) * (a.second.y - a.first.y);
+        for (size_t j = i + 1; j < keys.size(); ++j)
+          assert(!overlap(a, Volumes::BlockArea(terrain, keys[j], bounds)));
+      }
+      return covered;
+    };
+    check({5000.0f, -3000.0f}, std::nullopt);
+    assert(check({10.0f, 10.0f}, Volumes::Area{{0.0f, 0.0f},
+                                               {512.0f, 512.0f}}) ==
+           512.0f * 512.0f);
+    // Out of reach of the bounds: nothing
+    assert(Volumes::Select(terrain, {5000.0f, 5000.0f},
+                           Volumes::Area{{0.0f, 0.0f}, {512.0f, 512.0f}})
+               .empty());
   }
   {
     // Batches give what single samples give, across a batch's end
@@ -251,6 +422,59 @@ void TestGraphNodes() {
     assert(value(twice.id, 0) == 6.0f && value(twin.id, 1) == 10.0f);
     assert(value(lone.id, 0) == 3.0f);
     assert(runtime.OutputAddress(lone.id, 1) == -1);
+  }
+  {
+    // Undo and redo step through a graph's states as its JSON; an edit
+    // after an undo drops what redo had, and a state goes back as it was
+    PCG::ProgramGraph graph;
+    EditHistory<nlohmann::json> history;
+    const nlohmann::json none = PCG::GraphSerializer::ToJson(graph);
+    history.Reset(none);
+    auto& x = _Add(graph, ID::InputX);
+    const nlohmann::json one = PCG::GraphSerializer::ToJson(graph);
+    history.Record(one);
+    history.Record(one);  // nothing changed: no step
+    auto& out = _Add(graph, ID::OutputHeight);
+    graph.Connect({x.id, 0}, {out.id, 0});
+    const nlohmann::json two = PCG::GraphSerializer::ToJson(graph);
+    history.Record(two);
+    assert(history.CanUndo() && !history.CanRedo());
+    assert(history.Undo() == one);
+    assert(history.Undo() == none);
+    assert(!history.CanUndo() && history.CanRedo());
+    assert(history.Redo() == one);
+    assert(history.Redo() == two);
+    assert(!history.CanRedo());
+    assert(history.Undo() == one);
+    history.Record(none);
+    assert(!history.CanRedo() && history.Undo() == one);
+    PCG::ProgramGraph restored;
+    assert(PCG::GraphSerializer::FromJson(two, restored));
+    assert(PCG::GraphSerializer::ToJson(restored) == two);
+  }
+
+  // A material asset: textures stored project-relative, read back absolute
+  {
+    const std::filesystem::path root = "C:/project";
+    Content::MaterialData data;
+    data.base_color = {0.2f, 0.4f, 0.6f, 0.5f};
+    data.roughness = 0.25f;
+    data.albedo_map = (root / "textures/rock.png").string();
+    data.blend = Content::MaterialBlend::Mask;
+    data.double_sided = true;
+    const nlohmann::json file = MaterialFile::Write(data, root);
+    assert(file["albedo_map"] == "textures/rock.png");
+    assert(file["blend"] == "Mask" && file["normal_map"] == "");
+    Content::MaterialData read;
+    assert(MaterialFile::Read(file, root, read));
+    assert(read.is_pbr && read.base_color == data.base_color);
+    assert(read.roughness == 0.25f && read.double_sided);
+    assert(read.blend == Content::MaterialBlend::Mask);
+    assert(std::filesystem::path(read.albedo_map) ==
+           std::filesystem::path(data.albedo_map));
+    assert(read.normal_map.empty());
+    assert(MaterialFile::Write(read, root) == file);
+    assert(!MaterialFile::Read(nlohmann::json::array(), root, read));
   }
 
   std::cout << "Graph node tests passed\n";

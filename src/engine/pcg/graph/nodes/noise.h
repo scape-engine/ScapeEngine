@@ -7,8 +7,51 @@
 #include "engine/math/noise/OpenSimplex2S.hpp"
 
 namespace PCG {
-// TODO: add domain warp, fastnoise gradient 2d, fastnoise 3d, fastnoise 2d,
-// noise 3d/2d
+// TODO: 3D noise (FN2_Simplex3D, FN2_Perlin3D), once graphs make volumes
+
+// Most noise nodes' params: the seed, and how many cycles per metre
+struct SeedFrequency {
+  int seed;
+  float frequency;
+};
+
+inline std::vector<NodeType::Param> _SeedFrequency() {
+  return {{"seed", NodeType::Param::Type::Int, 12345},
+          {"frequency", NodeType::Param::Type::Float, 0.01f, 0.001f, 1.0f,
+           true}};
+}
+
+inline void _CompileSeedFrequency(CompileContext& ctx) {
+  ctx.SetParams(SeedFrequency{std::get<int>(ctx.GetParam(0)),
+                              std::get<float>(ctx.GetParam(1))});
+}
+
+// A FastNoise2 generator's 2D noise as a node, its defaults otherwise; one
+// generator per thread (the seed goes in with each sample)
+template <typename Generator, NodeTypeID kId>
+void _RegisterFN2(std::span<NodeType> types, const char* name) {
+  NodeType& t = types[static_cast<size_t>(kId)];
+  t.name = name;
+  t.category = Category::NOISE;
+  t.inputs = {{"x", 0.0f}, {"y", 0.0f}};
+  t.outputs = {{"value"}};
+  t.params = _SeedFrequency();
+  t.compile_func = _CompileSeedFrequency;
+  t.process_buffer_func = [](GraphRuntime::ProcessContext& ctx) {
+    const SeedFrequency& p = ctx.GetParams<SeedFrequency>();
+    struct Holder {
+      FastNoise::SmartNode<Generator> node = FastNoise::New<Generator>();
+    };
+    auto* holder = ctx.GetOrCreateResource<Holder>(
+        "fn2 " + std::to_string(static_cast<int>(kId)));
+    const float* xs = ctx.Input(0);
+    const float* ys = ctx.Input(1);
+    float* values = ctx.Output(0);
+    for (uint32_t s = 0; s < ctx.Count(); ++s)
+      values[s] = holder->node->GenSingle2D(xs[s] * p.frequency,
+                                            ys[s] * p.frequency, p.seed);
+  };
+}
 
 inline void RegisterNoiseNodes(std::span<NodeType> types) {
 
@@ -61,47 +104,75 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
     };
   }
 
-  // FastNoise2 Simplex
+  // FastNoise2's 2D kinds, each in its own node
+  _RegisterFN2<FastNoise::Simplex, NodeTypeID::FN2_Simplex2D>(
+      types, "FN2 Simplex 2D");
+  _RegisterFN2<FastNoise::Perlin, NodeTypeID::FN2_Perlin2D>(types,
+                                                           "FN2 Perlin 2D");
+  _RegisterFN2<FastNoise::Value, NodeTypeID::FN2_Value2D>(types,
+                                                         "FN2 Value 2D");
+  // Distance to the nearest cell point
+  // TODO: the distance function, return type and jitter as params
+  _RegisterFN2<FastNoise::CellularDistance, NodeTypeID::FN2_Cellular2D>(
+      types, "FN2 Cellular 2D");
+
+  // OpenSimplex2S, the value alone
   {
-    NodeType& t = types[static_cast<size_t>(NodeTypeID::FN2_Simplex2D)];
-    t.name = "FN2 Simplex 2D";
+    NodeType& t = types[static_cast<size_t>(NodeTypeID::OpenSimplex2)];
+    t.name = "OpenSimplex2";
     t.category = Category::NOISE;
     t.inputs = {{"x", 0.0f}, {"y", 0.0f}};
     t.outputs = {{"value"}};
-    t.params = {
-        {"seed", NodeType::Param::Type::Int, 12345},
-        {"frequency", NodeType::Param::Type::Float, 0.01f, 0.001f, 1.0f, true}};
-
-    t.compile_func = [](CompileContext& ctx) {
-      struct Params {
-        int seed;
-        float frequency;
-      };
-      Params p;
-      p.seed = std::get<int>(ctx.GetParam(0));
-      p.frequency = std::get<float>(ctx.GetParam(1));
-      ctx.SetParams(p);
-    };
-
+    t.params = _SeedFrequency();
+    t.compile_func = _CompileSeedFrequency;
     t.process_buffer_func = [](GraphRuntime::ProcessContext& ctx) {
-      struct Params {
-        int seed;
-        float frequency;
-      };
-      const Params& p = ctx.GetParams<Params>();
-
-      struct SimplexHolder {
-        FastNoise::SmartNode<FastNoise::Simplex> node =
-            FastNoise::New<FastNoise::Simplex>();
-      };
-      auto* holder = ctx.GetOrCreateResource<SimplexHolder>("fn2_simplex");
-
+      const SeedFrequency& p = ctx.GetParams<SeedFrequency>();
+      auto* simplex = ctx.GetOrCreateResource<OpenSimplex2S>(
+          "simplex" + std::to_string(p.seed), p.seed);
       const float* xs = ctx.Input(0);
       const float* ys = ctx.Input(1);
       float* values = ctx.Output(0);
       for (uint32_t s = 0; s < ctx.Count(); ++s)
-        values[s] = holder->node->GenSingle2D(xs[s] * p.frequency,
-                                              ys[s] * p.frequency, p.seed);
+        values[s] = static_cast<float>(
+            simplex->noise2(xs[s] * p.frequency, ys[s] * p.frequency));
+    };
+  }
+
+  // The position moved by noise, up to `amplitude` each way: x and y read
+  // the same noise at two far apart places, so they move independently
+  // TODO: the fractal warp (DomainWarpFractal)
+  {
+    struct Params {
+      int seed;
+      float frequency;
+      float amplitude;
+    };
+    NodeType& t = types[static_cast<size_t>(NodeTypeID::DomainWarp)];
+    t.name = "Domain Warp";
+    t.category = Category::NOISE;
+    t.inputs = {{"x", 0.0f}, {"y", 0.0f}};
+    t.outputs = {{"x"}, {"y"}};
+    t.params = _SeedFrequency();
+    t.params.push_back({"amplitude", NodeType::Param::Type::Float, 10.0f});
+    t.compile_func = [](CompileContext& ctx) {
+      ctx.SetParams(Params{std::get<int>(ctx.GetParam(0)),
+                           std::get<float>(ctx.GetParam(1)),
+                           std::get<float>(ctx.GetParam(2))});
+    };
+    t.process_buffer_func = [](GraphRuntime::ProcessContext& ctx) {
+      const Params& p = ctx.GetParams<Params>();
+      auto* simplex = ctx.GetOrCreateResource<OpenSimplex2S>(
+          "simplex" + std::to_string(p.seed), p.seed);
+      const float* xs = ctx.Input(0);
+      const float* ys = ctx.Input(1);
+      float* out_x = ctx.Output(0);
+      float* out_y = ctx.Output(1);
+      for (uint32_t s = 0; s < ctx.Count(); ++s) {
+        const double x = xs[s] * p.frequency, y = ys[s] * p.frequency;
+        out_x[s] = xs[s] + p.amplitude * float(simplex->noise2(x, y));
+        out_y[s] = ys[s] + p.amplitude * float(simplex->noise2(x + 5.2,
+                                                               y + 1.3));
+      }
     };
   }
 

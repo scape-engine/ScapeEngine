@@ -2,11 +2,13 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <vector>
 
 #include "engine/content/loaders/image_loader.h"
 #include "engine/context/engine_context.h"
 #include "engine/renderer/graphics_renderer.h"
+#include "engine/renderer/texture/image_array.h"
 
 // As terrain_tiles.sh's TerrainRgbToHsv
 static glm::vec3 _RgbToHsv(const glm::vec3& rgb) {
@@ -21,27 +23,6 @@ static glm::vec3 _RgbToHsv(const glm::vec3& rgb) {
   if (h < 0.0f)
     h += 6.0f;
   return {h / 6.0f, delta / hi, hi};
-}
-
-// Half the size (at least 1), each texel the mean of up to 2 x 2
-static std::vector<uint8_t> _HalfSize(const std::vector<uint8_t>& texels,
-                                      int width, int height) {
-  const int w = std::max(width / 2, 1), h = std::max(height / 2, 1);
-  std::vector<uint8_t> out(static_cast<size_t>(w) * h * 4);
-  for (int y = 0; y < h; ++y) {
-    for (int x = 0; x < w; ++x) {
-      const int x0 = std::min(x * 2, width - 1), x1 = std::min(x * 2 + 1, width - 1);
-      const int y0 = std::min(y * 2, height - 1), y1 = std::min(y * 2 + 1, height - 1);
-      for (int c = 0; c < 4; ++c) {
-        auto at = [&](int xx, int yy) {
-          return texels[(static_cast<size_t>(yy) * width + xx) * 4 + c];
-        };
-        out[(static_cast<size_t>(y) * w + x) * 4 + c] = static_cast<uint8_t>(
-            (at(x0, y0) + at(x1, y0) + at(x0, y1) + at(x1, y1) + 2) / 4);
-      }
-    }
-  }
-  return out;
 }
 
 TerrainTileImages TerrainMaterial::LoadTileImages(
@@ -81,34 +62,13 @@ TerrainTileImages TerrainMaterial::LoadTileImages(
   if (width == 0)
     width = height = 4;
 
-  // Layer by layer, each with its mips; tiles without an image are white at
-  // mid height (the shader shows their flat colour)
-  int mips = 1;
-  while ((std::max(width, height) >> mips) > 0)
-    ++mips;
-  std::vector<uint8_t> texels;
-  for (int i = 0; i < count; ++i) {
-    std::vector<uint8_t> level =
-        images.loaded[i] ? std::move(layers[i].pixels)
-                         : std::vector<uint8_t>(size_t(width) * height * 4, 255);
-    if (!images.loaded[i])
-      for (size_t t = 3; t < level.size(); t += 4)
-        level[t] = 128;
-    int w = width, h = height;
-    for (int m = 0; m < mips; ++m) {
-      texels.insert(texels.end(), level.begin(), level.end());
-      if (m + 1 < mips) {
-        level = _HalfSize(level, w, h);
-        w = std::max(w / 2, 1);
-        h = std::max(h / 2, 1);
-      }
-    }
-  }
-  // Colours are read as stored: the shader recolours them in sRGB values
-  images.texture = bgfx::createTexture2D(
-      static_cast<uint16_t>(width), static_cast<uint16_t>(height), true, count,
-      bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_NONE,
-      bgfx::copy(texels.data(), static_cast<uint32_t>(texels.size())));
+  // Tiles without an image are white at mid height (the shader shows their
+  // flat colour); colours are read as stored: the shader recolours them in
+  // sRGB values
+  images.texture = CreateImageArray(
+      std::vector<Content::ImageData>(std::make_move_iterator(layers.begin()),
+                                      std::make_move_iterator(layers.end())),
+      width, height, glm::u8vec4(255, 255, 255, 128));
   return images;
 }
 

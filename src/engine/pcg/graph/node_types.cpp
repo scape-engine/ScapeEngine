@@ -1,6 +1,7 @@
 #include "node_types.h"
 
 #include "nodes/curves.h"
+#include "nodes/filters.h"
 #include "nodes/inputs.h"
 #include "nodes/math_funcs.h"
 #include "nodes/math_ops.h"
@@ -132,6 +133,7 @@ void NodeTypeDB::RegisterAllNodes() {
   RegisterMathOpsNodes(types);
   RegisterMathFuncsNodes(types);
   RegisterNoiseNodes(types);
+  RegisterFilterNodes(types);
   // RegisterSdfNodes();
 }
 

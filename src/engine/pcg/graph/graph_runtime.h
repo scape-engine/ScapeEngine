@@ -18,9 +18,8 @@
 /*******************************************************************************
  * GRAPH RUNTIME
  * Runs a compiled graph over samples in batches: each node once per batch,
- * over every sample of it (godot_voxel's buffer processing)
- * TODO:
- * - Add proper output tracking (currently assumes "last buffer")
+ * over every sample of it (godot_voxel's buffer processing), each output
+ * node into its Sample field
  ******************************************************************************/
 
 namespace PCG {
@@ -94,6 +93,8 @@ public:
     unsigned int buffer_address;
     unsigned int dependency_graph_node_index;
     unsigned int node_id;
+    uint32_t type_id = 0;  // which Sample field it fills
+    int layer = 0;         // Output Weight's
   };
 
   // Contains the data the program will modify while it runs
@@ -133,6 +134,8 @@ public:
   // node's port 0: what it outputs); -1 when the compile wasn't debug or
   // the node isn't in it
   int OutputAddress(uint32_t node_id, uint32_t port) const;
+  // The material layers its Output Weight nodes fill, a bit each
+  uint32_t WeightLayers() const;
 
   // Sizes the state's buffers for batches of up to `buffer_size` samples
   void PrepareState(State& state, unsigned int buffer_size) const;

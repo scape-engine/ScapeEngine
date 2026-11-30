@@ -15,6 +15,7 @@
 #include "editor/gui/components/inspectable_components.h"
 #include "editor/gui/components/instance_edits.h"
 #include "editor/gui/utils/asset_drag.h"
+#include "editor/project/asset_templates.h"
 #include "editor/runtime/runtime.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
 #include "engine/context/engine_context.h"
@@ -23,7 +24,6 @@
 #include "engine/pcg/generator_profile.h"
 #include "engine/pcg/generator_resource.h"
 #include "engine/pcg/graph/generator_graph.h"
-#include "engine/pcg/graph/graph_serializer.h"
 #include "engine/pcg/points/spawner_generator.h"
 #include "engine/pcg/procworld/generator_settings.h"
 #include "engine/pcg/procworld/craft_generator.h"
@@ -848,27 +848,101 @@ static void _DrawGraph(ResourceID id) {
   IMComponents::Tooltip("Open the graph in the PCG Graph tab");
   ImGui::SameLine();
   if (ImGui::Button(ICON_FA_PLUS " New")) {
-    // graphs/graph.pcggraph, else the first free graphs/graph_<n>.pcggraph
-    std::string path = "graphs/graph.pcggraph";
-    for (int n = 2;
-         std::filesystem::exists(Runtime::Project().AbsolutePath(path)); ++n)
-      path = "graphs/graph_" + std::to_string(n) + ".pcggraph";
-    const std::string file = Runtime::Project().AbsolutePath(path).string();
-    std::error_code ec;
-    std::filesystem::create_directories(
-        std::filesystem::path(file).parent_path(), ec);
-    if (PCG::GraphSerializer::SaveToFile(PCG::ProgramGraph(), file)) {
+    const std::string path = AssetTemplates::Create(
+        *AssetTemplates::Find("PCG Graph"),
+        Runtime::Project().AbsolutePath("graphs"));
+    if (!path.empty()) {
       generator.graph_path = path;
-      generator.Load(file);
+      generator.Load(Runtime::Project().AbsolutePath(path).string());
       _RequestRebuild(id);
       EditorEvents::open_pcg_graph(path);
-    } else {
-      Logger::getInstance().Log(LogLevel::Error, "Can't write " + path);
     }
   }
   IMComponents::Tooltip("An empty graph asset for this generator, in graphs/");
   if (!generator.graph_path.empty() && !generator.IsCompiled())
     IMComponents::Label("The graph doesn't compile", EditorColor::text_dim);
+
+  // How its terrain streams: sizes make the blocks again, reach doesn't
+  IMComponents::SectionTitle("Terrain");
+  PCG::GeneratorGraph::Terrain& terrain = generator.terrain;
+  bool remake = IMComponents::Drag(
+      "Block size", terrain.block_size, 1.0f, 1.0f, 100000.0f, "%.0f m",
+      "A finest block's side; each coarser level's is twice the one before");
+  remake |= IMComponents::Slider(
+      "Block samples", terrain.block_samples, 2, 129,
+      "Samples along a block's side, at every level: its detail");
+  remake |= IMComponents::Slider(
+      "Levels", terrain.levels, 1, 12,
+      "How many sizes of block, the coarsest the block size times "
+      "2^(levels - 1); far blocks are coarser");
+  bool moved = IMComponents::Drag(
+      "View distance", terrain.view_distance, 10.0f, 0.0f, 1000000.0f,
+      "%.0f m", "How far from the viewer blocks load");
+  moved |= IMComponents::Input(
+      "Endless", terrain.endless,
+      "Blocks everywhere around the viewer, as godot_voxel's "
+      "VoxelLodTerrain; off: only inside the volume's bounds");
+  static const IMComponents::AssetKind material = {
+      "Material", ICON_FA_CIRCLE_HALF_STROKE, {".material", ".mat"}};
+  moved |= IMComponents::AssetField(
+      "Material", terrain.material, material,
+      [] { return Runtime::Project().Files(material.extensions); },
+      "The material asset its blocks draw with; drop a .material from the "
+      "asset browser, or pick one. None: the default material");
+  if (ImGui::Button(ICON_FA_PLUS " New material")) {
+    const std::string path = AssetTemplates::Create(
+        *AssetTemplates::Find("Material"),
+        Runtime::Project().AbsolutePath("materials"));
+    if (!path.empty()) {
+      terrain.material = path;
+      moved = true;
+    }
+  }
+  IMComponents::Tooltip(
+      "A new material asset for its blocks, in materials/; select it in the "
+      "asset browser to edit it");
+
+  // Material layers, blended by the graph's Output Weight nodes: shown as
+  // set, nothing made again
+  IMComponents::SectionTitle("Layers");
+  const bool weighted = generator.WeightLayers() != 0;
+  if (!terrain.layers.empty() && !weighted)
+    IMComponents::Label("The graph has no Output Weight node: its blocks "
+                        "draw with the material above",
+                        EditorColor::text_dim);
+  for (size_t i = 0; i < terrain.layers.size(); ++i) {
+    PCG::GeneratorGraph::Layer& layer = terrain.layers[i];
+    ImGui::PushID(static_cast<int>(i));
+    const std::string number = std::to_string(i);
+    moved |= IMComponents::AssetField(
+        "Layer " + number, layer.material, material,
+        [] { return Runtime::Project().Files(material.extensions); },
+        ("Shows where Output Weight nodes with layer " + number +
+         " weigh most; its base colour, metallic, roughness and albedo map")
+            .c_str());
+    moved |= IMComponents::Drag(
+        "Tiling", layer.tiling, 0.1f, 0.01f, 10000.0f, "%.1f m",
+        "Metres per repeat of its albedo map, projected from three sides");
+    if (ImGui::Button(ICON_FA_TRASH " Remove")) {
+      terrain.layers.erase(terrain.layers.begin() + i);
+      moved = true;
+      ImGui::PopID();
+      break;
+    }
+    ImGui::PopID();
+  }
+  ImGui::BeginDisabled(terrain.layers.size() >= PCG::Sample::kLayers);
+  if (ImGui::Button(ICON_FA_PLUS " Add layer")) {
+    terrain.layers.emplace_back();
+    moved = true;
+  }
+  ImGui::EndDisabled();
+  IMComponents::Tooltip("Layer n shows where the graph's Output Weight nodes "
+                        "with layer n weigh most (UE's landscape layers)");
+  if (remake)
+    _RequestRebuild(id);
+  else if (moved)
+    Runtime::Project().MarkSceneDirty();
 }
 
 void ReloadGraph(const std::string& graph) {
@@ -885,6 +959,21 @@ void ReloadGraph(const std::string& graph) {
     generator.Load(Runtime::Project().AbsolutePath(graph).string());
     volume.dirty = true;
   }
+}
+
+void OpenGraph(Entity entity) {
+  const auto* volume = ECS::Main().Reg().try_get<VolumeComponent>(entity);
+  if (!volume)
+    return;
+  auto resource =
+      EngineContext::resourceManager().GetResourceAs<PCG::GeneratorResource>(
+          volume->generator_id);
+  if (!resource || !resource->Get() ||
+      resource->GetGeneratorType() != PCG::GeneratorType::Graph)
+    return;
+  const auto& generator = static_cast<PCG::GeneratorGraph&>(*resource->Get());
+  if (!generator.graph_path.empty())
+    EditorEvents::open_pcg_graph(generator.graph_path);
 }
 
 void Draw(ResourceID id) {

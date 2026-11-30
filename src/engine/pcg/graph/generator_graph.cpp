@@ -44,11 +44,6 @@ CompilationResult GeneratorGraph::Compile() {
     return result;
   }
 
-  // TODO: Extract output indices from compiled runtime
-  // This requires iterating output nodes and mapping to buffer addresses
-  // ! For now, we assume first output as height
-  new_runtime->height_output_index = 0;
-
   std::unique_lock lock(runtime_mutex_);
   runtime_ = new_runtime;
 
@@ -58,6 +53,11 @@ CompilationResult GeneratorGraph::Compile() {
 bool GeneratorGraph::IsCompiled() const {
   std::shared_lock lock(runtime_mutex_);
   return runtime_ != nullptr;
+}
+
+uint32_t GeneratorGraph::WeightLayers() const {
+  std::shared_lock lock(runtime_mutex_);
+  return runtime_ ? runtime_->runtime.WeightLayers() : 0;
 }
 
 Sample GeneratorGraph::GenerateSingle(glm::vec2 position) const {
@@ -132,6 +132,7 @@ Sample GeneratorGraph::Eval(float x, float y) const {
 std::unique_ptr<Generator> GeneratorGraph::Clone() const {
   auto clone = std::make_unique<GeneratorGraph>();
   clone->graph_path = graph_path;
+  clone->terrain = terrain;
 
   // A deep copy: the graph owns its nodes
   clone->graph_.CopyFrom(graph_);
