@@ -53,4 +53,9 @@ void OutputPin(ed::PinId id, const char* label, bool linked);
 
 }  // namespace GraphNode
 
+// A graph toolbar's undo and redo buttons, with Ctrl+Z and Ctrl+Y (or
+// Ctrl+Shift+Z) while `focused` and no text field takes the keys: -1 undo,
+// 1 redo, 0 neither
+int HistoryButtons(bool focused, bool can_undo, bool can_redo);
+
 #endif  // GRAPH_CANVAS_H

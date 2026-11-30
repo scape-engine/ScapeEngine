@@ -20,6 +20,26 @@ InspectorPanel::InspectorPanel() {
           popped_out_ = item != nullptr;
         pinned_ = std::move(item);
       });
+  item_ = EditorEvents::inspect_item.connect(
+      [this](std::shared_ptr<InspectableBase> item) {
+        if (!item && !item_shown_)
+          return;
+        item_shown_ = item != nullptr;
+        inspected_ = std::move(item);
+        // Gone, the selection shows again
+        last_inspected_entity_ = entt::null;
+        last_inspected_asset_ = 0;
+      });
+  // A selection replaces a panel's item, even the one already selected
+  const auto selected = [this] {
+    item_shown_ = false;
+    last_inspected_entity_ = entt::null;
+    last_inspected_asset_ = 0;
+  };
+  entity_selected_ = EditorEvents::entity_selected.connect(
+      [selected](Entity) { selected(); });
+  asset_selected_ = EditorEvents::asset_selected.connect(
+      [selected](AssetSID) { selected(); });
 }
 
 void InspectorPanel::Render() {
@@ -34,7 +54,9 @@ void InspectorPanel::Render() {
     auto& world = ECS::Main();
     Entity selection = state.selected_entity;
 
-    if (selection != entt::null && world.Reg().valid(selection)) {
+    if (item_shown_) {
+      // A panel's item stays until something is selected
+    } else if (selection != entt::null && world.Reg().valid(selection)) {
       // Only re-inspect if selection changed
       if (selection != last_inspected_entity_) {
         last_inspected_entity_ = selection;
@@ -101,7 +123,8 @@ void InspectorPanel::Render() {
     // Any widget of this window edited this frame
     // Catches asset inspectables
     const ImGuiContext& g = *GImGui;
-    if (g.ActiveIdHasBeenEditedThisFrame && g.ActiveIdWindow &&
+    if (!item_shown_ && g.ActiveIdHasBeenEditedThisFrame &&
+        g.ActiveIdWindow &&
         g.ActiveIdWindow->RootWindow == ImGui::GetCurrentWindow()->RootWindow)
       Runtime::Project().MarkSceneDirty();
   }

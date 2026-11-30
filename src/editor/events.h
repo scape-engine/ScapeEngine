@@ -30,6 +30,10 @@ inline boost::signals2::signal<void(const std::string&)> open_asset_graph;
 // until the viewer closes; null: unpins it, closing it if pinned
 inline boost::signals2::signal<void(std::shared_ptr<InspectableBase>)>
     view_asset;
+// An item a panel has selected (a graph's node) to show in the Inspector,
+// until an entity or asset is selected; null: the panel's item is gone
+inline boost::signals2::signal<void(std::shared_ptr<InspectableBase>)>
+    inspect_item;
 
 inline boost::signals2::signal<void(Entity)> entity_selected;
 inline boost::signals2::signal<void()> selection_cleared;

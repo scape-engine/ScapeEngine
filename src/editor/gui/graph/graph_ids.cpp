@@ -1,9 +1,11 @@
 #include "graph_ids.h"
 
 ed::PinId PinID::Encode(uint32_t node_id, uint32_t port_index, bool is_input) {
-  // Pack: [is_input:1][port_index:15][node_id:16]
-  uint32_t packed = (is_input ? 0x80000000 : 0) |
-                    ((port_index & 0x7FFF) << 16) | (node_id & 0xFFFF);
+  // Pack: [is_input:1][pin:1][port_index:14][node_id:16]. The pin bit keeps
+  // it from ever equalling a node id: the node editor names its hit boxes
+  // after the raw value, so node 3 and its output 0 would share an ImGui id
+  uint32_t packed = (is_input ? 0x80000000 : 0) | 0x40000000 |
+                    ((port_index & 0x3FFF) << 16) | (node_id & 0xFFFF);
 
   return ed::PinId(packed);
 }
@@ -12,7 +14,7 @@ PinID PinID::Decode(ed::PinId id) {
   uint32_t packed = static_cast<uint32_t>(id.Get());
   PinID result;
   result.is_input = (packed & 0x80000000) != 0;
-  result.port_index = (packed >> 16) & 0x7FFF;
+  result.port_index = (packed >> 16) & 0x3FFF;
   result.node_id = packed & 0xFFFF;
 
   return result;

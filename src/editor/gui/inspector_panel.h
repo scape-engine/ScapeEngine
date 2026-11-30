@@ -27,14 +27,19 @@ public:
                   "be inspected!");
 
     // Instantiate new inspectable
-    inspected_ = std::make_unique<T>(std::forward<Args>(args)...);
+    inspected_ = std::make_shared<T>(std::forward<Args>(args)...);
   }
 
   // void InspectVolume(Entity entity);
 
 private:
   // Current inspected object
-  static inline std::unique_ptr<InspectableBase> inspected_;
+  static inline std::shared_ptr<InspectableBase> inspected_;
+  // It is a panel's item (EditorEvents::inspect_item), not the selection's
+  bool item_shown_ = false;
+  boost::signals2::scoped_connection item_;
+  boost::signals2::scoped_connection entity_selected_;
+  boost::signals2::scoped_connection asset_selected_;
 
   Entity last_inspected_entity_ = entt::null;
   AssetSID last_inspected_asset_ = 0;

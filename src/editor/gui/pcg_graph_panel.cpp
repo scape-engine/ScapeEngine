@@ -1,6 +1,7 @@
 #include "pcg_graph_panel.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cfloat>
 #include <cmath>
 #include <vector>
@@ -9,6 +10,7 @@
 #include "editor/gui/components/generator_properties.h"
 #include "editor/gui/components/im_components.h"
 #include "editor/gui/graph/graph_ids.h"
+#include "editor/gui/inspectables/callback_inspectable.h"
 #include "editor/gui/modals/popup_menu.h"
 #include "editor/runtime/runtime.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
@@ -22,6 +24,12 @@ namespace {
 constexpr float node_width = 220.0f;
 constexpr float label_width = 84.0f;  // a parameter's name, before its field
 constexpr uint16_t preview_size = 64;  // a node preview's pixels a side
+
+std::string _Lower(std::string text) {
+  for (char& c : text)
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  return text;
+}
 
 const char* _CategoryName(PCG::Category category) {
   switch (category) {
@@ -66,6 +74,8 @@ ImU32 _Header(PCG::Category category) {
 PCGGraphPanel::PCGGraphPanel() {
   opened_ = EditorEvents::open_pcg_graph.connect(
       [this](const std::string& graph) { Open(graph); });
+  selected_ = EditorEvents::entity_selected.connect(
+      [](Entity entity) { GeneratorProperties::OpenGraph(entity); });
 }
 
 void PCGGraphPanel::Open(const std::string& graph) {
@@ -90,9 +100,11 @@ void PCGGraphPanel::Open(const std::string& graph) {
   graph_.CopyFrom(loaded);
   previews_.clear();
   dirty_ = close_asked_ = false;
-  place_ = true;
+  place_ = frame_ = true;
   Edited();
-  dirty_ = false;
+  dirty_ = unrecorded_ = false;
+  history_.Reset(PCG::GraphSerializer::ToJson(graph_));
+  ShowDetails(0);
 }
 
 void PCGGraphPanel::Close() {
@@ -104,6 +116,9 @@ void PCGGraphPanel::Close() {
   graph_.Clear();
   error_.clear();
   previews_.clear();
+  history_.Reset({});
+  unrecorded_ = false;
+  ShowDetails(0);
 }
 
 bool PCGGraphPanel::Save() {
@@ -124,6 +139,15 @@ void PCGGraphPanel::Edited() {
   const PCG::CompilationResult result = runtime.Compile(graph_);
   error_ = result.success ? "" : result.message;
   previews_stale_ = true;
+  unrecorded_ = true;
+}
+
+void PCGGraphPanel::Restore(const nlohmann::json& state) {
+  graph_.Clear();
+  PCG::GraphSerializer::FromJson(state, graph_);
+  place_ = true;
+  Edited();
+  unrecorded_ = false;  // it is the history's own
 }
 
 void PCGGraphPanel::UpdatePreviews() {
@@ -175,6 +199,12 @@ void PCGGraphPanel::UpdatePreviews() {
 }
 
 void PCGGraphPanel::Render() {
+  // Edits (here or in the Inspector) go in as one step once no mouse button
+  // is down: a whole drag
+  if (unrecorded_ && !ImGui::IsAnyMouseDown()) {
+    history_.Record(PCG::GraphSerializer::ToJson(graph_));
+    unrecorded_ = false;
+  }
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
   const bool visible = ImGui::Begin("PCG Graph", nullptr);
   ImGui::PopStyleVar();
@@ -192,7 +222,9 @@ void PCGGraphPanel::Render() {
                             ImVec2(node.gui_position.x, node.gui_position.y));
       });
       place_ = false;
-      canvas_.FrameContent();
+      if (frame_)
+        canvas_.FrameContent();
+      frame_ = false;
     }
     std::vector<uint32_t> ids;
     graph_.GetNodeIds(ids);
@@ -202,6 +234,16 @@ void PCGGraphPanel::Render() {
     HandleCreate();
     HandleDelete();
     HandleMenus();
+    // The node selected alone in the Inspector; clicked again, it shows
+    // there again after something else was selected
+    ed::NodeId selected[2];
+    const int count = ed::GetSelectedNodes(selected, 2);
+    const uint32_t node =
+        count == 1 ? static_cast<uint32_t>(selected[0].Get()) : 0;
+    if (node != details_node_ ||
+        (node != 0 && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+         ed::GetHoveredNode() == selected[0]))
+      ShowDetails(node);
     canvas_.End();
   }
   DrawClosePrompt();
@@ -224,16 +266,23 @@ void PCGGraphPanel::DrawToolbar() {
   IMComponents::Tooltip(
       "Write the graph (Ctrl+S); generators using it reload it");
   ImGui::SameLine();
+  const int step =
+      HistoryButtons(focused, history_.CanUndo(), history_.CanRedo());
+  if (step != 0)
+    Restore(step < 0 ? history_.Undo() : history_.Redo());
+  ImGui::SameLine();
   if (ImGui::Button(ICON_FA_EXPAND " Frame"))
     canvas_.FrameContent();
   IMComponents::Tooltip("Show the whole graph");
   ImGui::SameLine();
-  ImGui::SetNextItemWidth(90.0f);
+  ImGui::SetNextItemWidth(150.0f);
   if (ImGui::DragFloat("##area", &preview_area_, 1.0f, 1.0f, 100000.0f,
-                       ICON_FA_EYE " %.0f m"))
+                       ICON_FA_EYE " Preview area %.0f m"))
     previews_stale_ = true;
   IMComponents::Tooltip(
-      "The node previews' square about the origin, a side in metres");
+      "How wide the node previews are: the eye on a node shows its output "
+      "over a square this many metres a side, about the origin. Drag to "
+      "change it");
 
   ImGui::SameLine();
   ImGui::AlignTextToFramePadding();
@@ -323,7 +372,7 @@ void PCGGraphPanel::DrawNode(PCG::ProgramGraph::Node& node) {
   const ImVec2 at = ed::GetNodePosition(node.id);
   if (!place_ && (at.x != node.gui_position.x || at.y != node.gui_position.y)) {
     node.gui_position = glm::vec2(at.x, at.y);
-    dirty_ = true;
+    dirty_ = unrecorded_ = true;
   }
 }
 
@@ -456,8 +505,39 @@ void PCGGraphPanel::HandleMenus() {
   }
   if (PopupMenu::Begin()) {
     switch (menu_) {
-      case Menu::AddNode:
-        // A submenu per category, as Unreal's palette
+      case Menu::AddNode: {
+        // Typing finds a node by name (Enter adds the first found); else a
+        // submenu per category, as Unreal's palette
+        if (ImGui::IsWindowAppearing()) {
+          search_[0] = '\0';
+          ImGui::SetKeyboardFocusHere();
+        }
+        IMComponents::SearchField(
+            *ImGui::GetWindowDrawList(), "##add_search", search_,
+            sizeof(search_), ImGui::GetCursorScreenPos(),
+            ImVec2(220.0f, ImGui::GetFrameHeight()), "Search nodes...");
+        const std::string query = _Lower(search_);
+        if (!query.empty()) {
+          const bool enter = ImGui::IsKeyPressed(ImGuiKey_Enter) ||
+                             ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
+          bool none = true;
+          PCG::NodeTypeDB::Instance().ForEachType(
+              [&](uint32_t id, const PCG::NodeType& type) {
+                if (_Lower(type.name).find(query) == std::string::npos)
+                  return;
+                if (PopupMenu::ItemLight(type.name)) {
+                  AddNode(id);
+                } else if (none && enter) {
+                  AddNode(id);
+                  ImGui::CloseCurrentPopup();
+                }
+                none = false;
+              });
+          if (none)
+            IMComponents::Label("No node is called that",
+                                EditorColor::text_dim);
+          break;
+        }
         for (int category = 0;
              category < static_cast<int>(PCG::Category::COUNT); ++category) {
           const auto kind = static_cast<PCG::Category>(category);
@@ -476,6 +556,7 @@ void PCGGraphPanel::HandleMenus() {
           PopupMenu::EndMenu();
         }
         break;
+      }
       case Menu::Node:
         if (PopupMenu::Item(ICON_FA_TRASH, "Delete Node"))
           ed::DeleteNode(menu_node_);
@@ -498,6 +579,163 @@ void PCGGraphPanel::HandleMenus() {
   }
   PopupMenu::Pop();
   ed::Resume();
+}
+
+void PCGGraphPanel::ShowDetails(uint32_t node_id) {
+  const bool shown = details_node_ != 0;
+  details_node_ = node_id;
+  const PCG::ProgramGraph::Node* node = graph_.TryGetNode(node_id);
+  if (!node) {
+    details_node_ = 0;
+    if (shown)
+      EditorEvents::inspect_item(nullptr);
+    return;
+  }
+  const PCG::NodeType& type = PCG::NodeTypeDB::Instance().Get(node->type_id);
+  EditorEvents::inspect_item(std::make_shared<CallbackInspectable>(
+      type.name, std::string(_CategoryName(type.category)) + " node in " + path_,
+      [this, node_id] { DrawDetails(node_id); }));
+}
+
+void PCGGraphPanel::DrawDetails(uint32_t node_id) {
+  PCG::ProgramGraph::Node* node = graph_.TryGetNode(node_id);
+  if (!node) {
+    IMComponents::Label("The node is no longer in the graph",
+                        EditorColor::text_dim);
+    return;
+  }
+  const PCG::NodeType& type = PCG::NodeTypeDB::Instance().Get(node->type_id);
+  // The name of the node a port comes from, as its header shows it
+  const auto node_name = [&](uint32_t id) {
+    const PCG::ProgramGraph::Node* from = graph_.TryGetNode(id);
+    if (!from)
+      return std::string("?");
+    return from->name.empty()
+               ? PCG::NodeTypeDB::Instance().Get(from->type_id).name
+               : from->name;
+  };
+
+  IMComponents::SectionTitle("Node", 0.0f);
+  std::string name = node->name;
+  if (IMComponents::InputText("Name", name, type.name.c_str(),
+                              "Shown beside its type on the node")) {
+    node->name = name;
+    Edited();
+  }
+
+  if (!type.inputs.empty()) {
+    IMComponents::SectionTitle("Inputs");
+    for (size_t i = 0; i < type.inputs.size(); ++i) {
+      ImGui::PushID(static_cast<int>(i));
+      const auto& links = node->inputs[i].connections;
+      if (!links.empty()) {
+        const auto& from = links.front();
+        const auto* source = graph_.TryGetNode(from.node_id);
+        const std::string port =
+            source ? PCG::NodeTypeDB::Instance()
+                         .Get(source->type_id)
+                         .outputs[from.port_index]
+                         .name
+                   : "";
+        IMComponents::KeyValue(type.inputs[i].name.c_str(),
+                               node_name(from.node_id) + " (" + port + ")",
+                               EditorColor::text_dim);
+      } else if (IMComponents::Drag(type.inputs[i].name,
+                                    node->default_inputs[i], 0.01f, 0.0f,
+                                    0.0f, "%.3f",
+                                    "Its value while nothing is linked")) {
+        Edited();
+      }
+      ImGui::PopID();
+    }
+  }
+
+  if (!type.params.empty()) {
+    IMComponents::SectionTitle("Parameters");
+    using Type = PCG::NodeType::Param::Type;
+    for (size_t i = 0; i < type.params.size(); ++i) {
+      const auto& param = type.params[i];
+      auto& value = node->params[i];
+      ImGui::PushID(static_cast<int>(i));
+      const bool changed = IMComponents::Row(param.name, [&] {
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        switch (param.type) {
+          case Type::Float: {
+            float v = std::get<float>(value);
+            const bool edited =
+                param.has_range
+                    ? ImGui::SliderFloat("##value", &v, param.min_value,
+                                         param.max_value)
+                    : ImGui::DragFloat("##value", &v, 0.01f);
+            if (edited)
+              value = v;
+            return edited;
+          }
+          case Type::Int: {
+            int v = std::get<int>(value);
+            const bool edited =
+                param.has_range
+                    ? ImGui::SliderInt("##value", &v,
+                                       static_cast<int>(param.min_value),
+                                       static_cast<int>(param.max_value))
+                    : ImGui::DragInt("##value", &v);
+            if (edited)
+              value = v;
+            return edited;
+          }
+          case Type::Bool: {
+            bool v = std::get<bool>(value);
+            const bool edited = IMComponents::Checkbox("##value", &v);
+            if (edited)
+              value = v;
+            return edited;
+          }
+          case Type::Enum: {
+            bool edited = false;
+            const std::string& now = std::get<std::string>(value);
+            if (ImGui::BeginCombo("##value", now.c_str())) {
+              for (const std::string& item : param.enum_items)
+                if (ImGui::Selectable(item.c_str(), item == now)) {
+                  value = item;
+                  edited = true;
+                }
+              ImGui::EndCombo();
+            }
+            return edited;
+          }
+        }
+        return false;
+      });
+      if (changed)
+        Edited();
+      ImGui::PopID();
+    }
+  }
+
+  if (!type.outputs.empty()) {
+    IMComponents::SectionTitle("Outputs");
+    for (size_t i = 0; i < type.outputs.size(); ++i) {
+      const auto& links = node->outputs[i].connections;
+      std::string to = links.empty() ? "Not linked" : "";
+      for (const auto& link : links)
+        to += (to.empty() ? "" : ", ") + node_name(link.node_id);
+      IMComponents::KeyValue(type.outputs[i].name.c_str(), to,
+                             EditorColor::text_dim);
+    }
+  }
+
+  // Its preview, larger, while the node shows one
+  if (const auto it = previews_.find(node_id);
+      it != previews_.end() && it->second->shown &&
+      it->second->image.Valid()) {
+    IMComponents::SectionTitle("Preview");
+    const float side = ImGui::GetContentRegionAvail().x;
+    ImGui::Image(it->second->image.Id(), ImVec2(side, side));
+    char range[64];
+    std::snprintf(range, sizeof(range), "%.3g to %.3g over %.0f m",
+                  it->second->min, it->second->max, preview_area_);
+    IMComponents::Label(range, EditorColor::text_dim);
+  }
 }
 
 void PCGGraphPanel::AddNode(uint32_t type_id) {

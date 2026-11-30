@@ -3,7 +3,9 @@
 #include <cmath>
 #include <string>
 
+#include "editor/gui/components/im_components.h"
 #include "editor/gui/styles/editor_styles.h"
+#include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
 
 GraphCanvas::GraphCanvas() {
   ed::Config config;
@@ -153,3 +155,25 @@ void OutputPin(ed::PinId id, const char* label, bool linked) {
 }
 
 }  // namespace GraphNode
+
+int HistoryButtons(bool focused, bool can_undo, bool can_redo) {
+  // Text fields keep Ctrl+Z for themselves
+  const bool keys = focused && !ImGui::GetIO().WantTextInput;
+  int step = 0;
+  ImGui::BeginDisabled(!can_undo);
+  if (ImGui::Button(ICON_FA_ROTATE_LEFT) ||
+      (keys && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)))
+    step = can_undo ? -1 : 0;
+  ImGui::EndDisabled();
+  IMComponents::Tooltip("Undo (Ctrl+Z)");
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!can_redo);
+  if (ImGui::Button(ICON_FA_ROTATE_RIGHT) ||
+      (keys && (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y) ||
+                ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift |
+                                         ImGuiKey_Z))))
+    step = can_redo ? 1 : step;
+  ImGui::EndDisabled();
+  IMComponents::Tooltip("Redo (Ctrl+Y)");
+  return step;
+}

@@ -13,7 +13,9 @@
 #include <vector>
 
 #include "editor/events.h"
+#include "editor/gui/components/json_fields.h"
 #include "editor/gui/graph/graph_ids.h"
+#include "editor/gui/inspectables/callback_inspectable.h"
 #include "editor/gui/inspectables/procmodel_inspectable.h"
 #include "engine/context/engine_context.h"
 #include "engine/core/logger.h"
@@ -102,6 +104,8 @@ void AssetGraphPanel::Open(const std::string& descriptor) {
   dirty_ = close_asked_ = false;
   node_previews_.clear();
   Edited(false, true);
+  history_.Reset(doc_);
+  ShowDetails(kNoDetails);
   // The saved model beside it
   model_ = std::make_shared<ProcModelInspectable>(descriptor);
   EditorEvents::view_asset(model_);
@@ -115,6 +119,8 @@ void AssetGraphPanel::Close() {
   path_.clear();
   doc_ = Document();
   error_.clear();
+  history_.Reset(doc_);
+  ShowDetails(kNoDetails);
   if (model_)
     EditorEvents::view_asset(nullptr);
   model_.reset();
@@ -138,6 +144,7 @@ bool AssetGraphPanel::Save() {
 
 void AssetGraphPanel::Edited(bool changed, bool relayout) {
   dirty_ |= changed;
+  unrecorded_ |= changed;
   if (relayout)
     layout_in_ = 2;
   // The engine's own parser says whether the model still loads
@@ -146,6 +153,79 @@ void AssetGraphPanel::Edited(bool changed, bool relayout) {
                nlohmann::json::parse(doc_.dump()), parsed)
                ? ""
                : "The descriptor doesn't load as it is";
+}
+
+void AssetGraphPanel::Restore(const Document& state) {
+  // Groups coming or going move the others' nodes: laid out again
+  const bool relayout = _List(state, "selection_groups").size() !=
+                        _List(doc_, "selection_groups").size();
+  doc_ = state;
+  Edited(true, relayout);
+  unrecorded_ = false;  // it is the history's own
+}
+
+void AssetGraphPanel::ShowDetails(int details) {
+  const bool shown = details_ != kNoDetails;
+  details_ = details;
+  const auto& groups = _List(doc_, "selection_groups");
+  if (details == kModelDetails) {
+    EditorEvents::inspect_item(std::make_shared<CallbackInspectable>(
+        std::filesystem::path(path_).stem().string(), "Model in " + path_,
+        [this] { DrawModelDetails(); }));
+  } else if (details >= 0 && static_cast<size_t>(details) < groups.size()) {
+    EditorEvents::inspect_item(std::make_shared<CallbackInspectable>(
+        groups[details].value("group_id", "Group"), "Group in " + path_,
+        [this, details] { DrawGroupDetails(static_cast<size_t>(details)); }));
+  } else {
+    details_ = kNoDetails;
+    if (shown)
+      EditorEvents::inspect_item(nullptr);
+  }
+}
+
+void AssetGraphPanel::DrawGroupDetails(size_t group) {
+  if (!doc_.contains("selection_groups") ||
+      group >= doc_["selection_groups"].size()) {
+    IMComponents::Label("The group is no longer in the model",
+                        EditorColor::text_dim);
+    return;
+  }
+  Document& node = doc_["selection_groups"][group];
+  IMComponents::SectionTitle("Group", 0.0f);
+  // Ids are what links name: renamed through the edits that keep them
+  std::string id = node.value("group_id", "");
+  if (IMComponents::InputText("Id", id, "", "What the model calls the group"))
+    Edited(Edits::RenameGroup(doc_, group, id));
+  if (IMComponents::JsonFields(node, {"group_id", "parts"}))
+    Edited(true);
+
+  IMComponents::SectionTitle("Parts");
+  Document& parts = node["parts"];
+  for (size_t part = 0; part < parts.size(); ++part) {
+    ImGui::PushID(static_cast<int>(part));
+    const std::string part_id = parts[part].value("id", "");
+    if (IMComponents::Foldout((part_id + "###part").c_str(), true)) {
+      ImGui::Indent();
+      std::string renamed = part_id;
+      if (IMComponents::InputText("Id", renamed, "",
+                                  "The model's part (its scene's node)"))
+        Edited(Edits::SetPart(doc_, group, part, renamed));
+      float weight = parts[part].value("weight", 1.0f);
+      if (IMComponents::Drag("Weight", weight, 0.01f, 0.0f, 100.0f, "%.2f",
+                             "Its chance against the group's other parts"))
+        Edited(Edits::SetWeight(doc_, group, part, weight));
+      if (IMComponents::JsonFields(parts[part], {"id", "weight"}))
+        Edited(true);
+      ImGui::Unindent();
+    }
+    ImGui::PopID();
+  }
+}
+
+void AssetGraphPanel::DrawModelDetails() {
+  IMComponents::SectionTitle("Model", 0.0f);
+  if (IMComponents::JsonFields(doc_, {"selection_groups"}))
+    Edited(true);
 }
 
 bool AssetGraphPanel::Activates(const std::string& part_id) const {
@@ -160,6 +240,12 @@ bool AssetGraphPanel::Activates(const std::string& part_id) const {
 }
 
 void AssetGraphPanel::Render() {
+  // Edits (here or in the Inspector) go in as one step once no mouse button
+  // is down: a whole drag
+  if (unrecorded_ && !ImGui::IsAnyMouseDown()) {
+    history_.Record(doc_);
+    unrecorded_ = false;
+  }
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
   const bool visible = ImGui::Begin("Asset Graph", nullptr);
   ImGui::PopStyleVar();
@@ -177,6 +263,20 @@ void AssetGraphPanel::Render() {
     HandleCreate();
     HandleDelete();
     HandleMenus();
+    // A group selected alone in the Inspector, the model after a click on
+    // the background until a group is; clicked again, it shows there again
+    // after something else was selected
+    ed::NodeId selected[2];
+    const int count = ed::GetSelectedNodes(selected, 2);
+    int details = count == 1 ? static_cast<int>(selected[0].Get()) - 1
+                             : kNoDetails;
+    if (ed::IsBackgroundClicked() ||
+        (details == kNoDetails && details_ == kModelDetails))
+      details = kModelDetails;
+    if (details != details_ ||
+        (count == 1 && ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+         ed::GetHoveredNode() == selected[0]))
+      ShowDetails(details);
     if (layout_in_ > 0 && --layout_in_ == 0) {
       Layout();
       canvas_.FrameContent();
@@ -201,6 +301,11 @@ void AssetGraphPanel::DrawToolbar() {
     Save();
   ImGui::EndDisabled();
   IMComponents::Tooltip("Write the descriptor (Ctrl+S)");
+  ImGui::SameLine();
+  const int step =
+      HistoryButtons(focused, history_.CanUndo(), history_.CanRedo());
+  if (step != 0)
+    Restore(step < 0 ? history_.Undo() : history_.Redo());
   ImGui::SameLine();
   if (ImGui::Button(ICON_FA_PLUS " Group")) {
     const std::string id = Edits::UniqueGroupId(doc_, "group");
