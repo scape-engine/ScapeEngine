@@ -45,6 +45,15 @@ float _Distance(glm::vec2 point, const GraphVolumes::Area& area) {
   return glm::length(out);
 }
 
+// From the nearest of the points to the area
+float _Distance(std::span<const glm::vec2> points,
+                const GraphVolumes::Area& area) {
+  float nearest = INFINITY;
+  for (const glm::vec2 point : points)
+    nearest = std::min(nearest, _Distance(point, area));
+  return nearest;
+}
+
 int _Levels(const GeneratorGraph::Terrain& terrain) {
   return std::clamp(terrain.levels, 1, 16);
 }
@@ -66,18 +75,10 @@ uint64_t GraphVolumes::BlockKey::Pack() const {
 }
 
 std::vector<GraphVolumes::BlockKey> GraphVolumes::Select(
-    const GeneratorGraph::Terrain& terrain, glm::vec2 viewer,
-    const std::optional<Area>& bounds) {
+    const GeneratorGraph::Terrain& terrain,
+    std::span<const glm::vec2> viewers, const std::optional<Area>& bounds) {
   std::vector<BlockKey> leaves;
   const float distance = std::max(terrain.view_distance, 0.0f);
-  // What the view distance reaches, within the bounds
-  Area region{viewer - distance, viewer + distance};
-  if (bounds) {
-    region.first = glm::max(region.first, bounds->first);
-    region.second = glm::min(region.second, bounds->second);
-    if (region.first.x >= region.second.x || region.first.y >= region.second.y)
-      return leaves;
-  }
   const int top = _Levels(terrain) - 1;
   const std::function<void(BlockKey)> visit = [&](BlockKey key) {
     const float size = _Size(terrain, key.level);
@@ -85,7 +86,7 @@ std::vector<GraphVolumes::BlockKey> GraphVolumes::Select(
                     glm::vec2(key.x + 1, key.z + 1) * size};
     if (bounds && !_Overlap(area, *bounds))
       return;
-    const float away = _Distance(viewer, area);
+    const float away = _Distance(viewers, area);
     if (away > distance)
       return;
     if (key.level == 0 || away >= size * kSplit) {
@@ -96,12 +97,27 @@ std::vector<GraphVolumes::BlockKey> GraphVolumes::Select(
       for (int dx = 0; dx < 2; ++dx)
         visit({key.level - 1, key.x * 2 + dx, key.z * 2 + dz});
   };
+  // The roots each viewer's view distance reaches, within the bounds, each
+  // visited once: one quadtree split by the nearest viewer, so the viewers'
+  // blocks never overlap
   const float root = _Size(terrain, top);
-  const glm::ivec2 first(glm::floor(region.first / root));
-  const glm::ivec2 last(glm::floor(region.second / root));
-  for (int z = first.y; z <= last.y; ++z)
-    for (int x = first.x; x <= last.x; ++x)
-      visit({top, x, z});
+  std::unordered_set<uint64_t> visited;
+  for (const glm::vec2 viewer : viewers) {
+    Area region{viewer - distance, viewer + distance};
+    if (bounds) {
+      region.first = glm::max(region.first, bounds->first);
+      region.second = glm::min(region.second, bounds->second);
+      if (region.first.x >= region.second.x ||
+          region.first.y >= region.second.y)
+        continue;
+    }
+    const glm::ivec2 first(glm::floor(region.first / root));
+    const glm::ivec2 last(glm::floor(region.second / root));
+    for (int z = first.y; z <= last.y; ++z)
+      for (int x = first.x; x <= last.x; ++x)
+        if (const BlockKey key{top, x, z}; visited.insert(key.Pack()).second)
+          visit(key);
+  }
   return leaves;
 }
 
@@ -292,14 +308,21 @@ void GraphVolumes::Update(ECS& ecs) {
         EngineContext::PCG().GetProcWorld().Root(), graph->terrain.material);
     if (terrain.graph->WeightLayers() != 0)
       UpdateSplat(terrain, graph->terrain.layers);
-    const glm::mat4& model = ecs.Get<TransformComponent>(entity).model_;
-    const glm::vec4 local =
-        glm::inverse(model) *
-        glm::vec4(Viewers::Nearest(glm::vec3(model[3])), 1.0f);
-    const glm::vec2 viewer(local.x, local.z);
+    // Every viewer, volume space; the origin when there is none
+    const glm::mat4 to_local =
+        glm::inverse(ecs.Get<TransformComponent>(entity).model_);
+    std::vector<glm::vec2> viewers;
+    for (const glm::vec3& position : Viewers::Positions()) {
+      const glm::vec4 local = to_local * glm::vec4(position, 1.0f);
+      viewers.emplace_back(local.x, local.z);
+    }
+    if (viewers.empty()) {
+      const glm::vec4 local = to_local * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+      viewers.emplace_back(local.x, local.z);
+    }
 
     std::unordered_set<uint64_t> wanted;
-    for (const BlockKey& key : Select(settings, viewer, bounds)) {
+    for (const BlockKey& key : Select(settings, viewers, bounds)) {
       wanted.insert(key.Pack());
       BlockState& block = terrain.blocks[key.Pack()];
       block.key = key;
@@ -354,7 +377,7 @@ void GraphVolumes::Update(ECS& ecs) {
         due.push_back(&block);
     }
     std::sort(due.begin(), due.end(), [&](BlockState* a, BlockState* b) {
-      return _Distance(viewer, a->area) < _Distance(viewer, b->area);
+      return _Distance(viewers, a->area) < _Distance(viewers, b->area);
     });
     for (BlockState* block : due) {
       if (in_flight >= kInFlight)

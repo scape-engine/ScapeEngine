@@ -5,6 +5,7 @@
 #include <future>
 #include <memory>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -20,7 +21,7 @@ namespace PCG {
 // Graph generators' volumes (VolumeComponent): each one's graph evaluated
 // into heightfield blocks around the viewer, Input X and Input Y its x and
 // z (volume space), as godot_voxel's VoxelLodTerrain: a quadtree of blocks
-// per GeneratorGraph::Terrain, finer near the viewer, each made on the
+// per GeneratorGraph::Terrain, finer near each viewer, each made on the
 // workers and shown as a "Block" child of the volume. A block in a coarser
 // one's place waits, hidden, until all of that one's place is made, then
 // replaces it: no holes, no overlaps. Skirts round each block hide the
@@ -29,7 +30,6 @@ namespace PCG {
 // come from samples a ring past each edge, and edge normals from slopes
 // the finest level's spacing wide, so blocks meet without a lighting seam,
 // whatever their levels
-// TODO: blocks around every viewer, not only the nearest
 class GraphVolumes {
 public:
   // An area of the volume's xz plane: its least and greatest corners
@@ -51,12 +51,12 @@ public:
 
   void Shutdown();
 
-  // The blocks to show for a viewer at `viewer` (volume space, xz): the
-  // quadtree's leaves within the view distance, a block split while the
-  // viewer is nearer than kSplit of its size. `bounds`: the volume's when
-  // it isn't endless; blocks outside them are left out
+  // The blocks to show for viewers at `viewers` (volume space, xz): the
+  // quadtree's leaves within the view distance of any, a block split while
+  // the nearest viewer is nearer than kSplit of its size. `bounds`: the
+  // volume's when it isn't endless; blocks outside them are left out
   static std::vector<BlockKey> Select(const GeneratorGraph::Terrain& terrain,
-                                      glm::vec2 viewer,
+                                      std::span<const glm::vec2> viewers,
                                       const std::optional<Area>& bounds);
 
   // A block's area, cut to the bounds

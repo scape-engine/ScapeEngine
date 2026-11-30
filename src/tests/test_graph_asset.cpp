@@ -442,7 +442,8 @@ void TestGraphNodes() {
     };
     const auto check = [&](glm::vec2 viewer,
                            const std::optional<Volumes::Area>& bounds) {
-      const auto keys = Volumes::Select(terrain, viewer, bounds);
+      const auto keys =
+          Volumes::Select(terrain, std::span(&viewer, 1), bounds);
       assert(!keys.empty());
       const Volumes::BlockKey here{0, int(std::floor(viewer.x / 64.0f)),
                                    int(std::floor(viewer.y / 64.0f))};
@@ -461,9 +462,26 @@ void TestGraphNodes() {
                                                {512.0f, 512.0f}}) ==
            512.0f * 512.0f);
     // Out of reach of the bounds: nothing
-    assert(Volumes::Select(terrain, {5000.0f, 5000.0f},
+    const glm::vec2 far(5000.0f, 5000.0f);
+    assert(Volumes::Select(terrain, std::span(&far, 1),
                            Volumes::Area{{0.0f, 0.0f}, {512.0f, 512.0f}})
                .empty());
+    // Two viewers: finest where each stands, still never two over each
+    // other, and as many blocks as either alone when they stand together
+    const glm::vec2 apart[] = {{10.0f, 10.0f}, {3000.0f, -2000.0f}};
+    const auto both = Volumes::Select(terrain, apart, std::nullopt);
+    for (const glm::vec2 viewer : apart)
+      assert(std::find(both.begin(), both.end(),
+                       Volumes::BlockKey{
+                           0, int(std::floor(viewer.x / 64.0f)),
+                           int(std::floor(viewer.y / 64.0f))}) != both.end());
+    for (size_t i = 0; i < both.size(); ++i)
+      for (size_t j = i + 1; j < both.size(); ++j)
+        assert(!overlap(Volumes::BlockArea(terrain, both[i], std::nullopt),
+                        Volumes::BlockArea(terrain, both[j], std::nullopt)));
+    const glm::vec2 together[] = {apart[0], apart[0]};
+    assert(Volumes::Select(terrain, together, std::nullopt).size() ==
+           Volumes::Select(terrain, std::span(apart, 1), std::nullopt).size());
   }
   {
     // Batches give what single samples give, across a batch's end
