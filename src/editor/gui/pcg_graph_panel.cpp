@@ -70,6 +70,16 @@ ImU32 _Header(PCG::Category category) {
   }
 }
 
+// A float parameter's slider: logarithmic when its range spans a hundredfold
+// or more from above 0 (frequencies), so its small values can be set
+bool _SliderFloat(const PCG::NodeType::Param& param, float& value) {
+  const bool wide =
+      param.min_value > 0.0f && param.max_value >= param.min_value * 100.0f;
+  return ImGui::SliderFloat("##value", &value, param.min_value,
+                            param.max_value, wide ? "%.4g" : "%.3f",
+                            wide ? ImGuiSliderFlags_Logarithmic : 0);
+}
+
 }  // namespace
 
 PCGGraphPanel::PCGGraphPanel() {
@@ -392,8 +402,7 @@ void PCGGraphPanel::DrawParams(PCG::ProgramGraph::Node& node) {
       case Type::Float: {
         float value = std::get<float>(node.params[i]);
         changed = param.has_range
-                      ? ImGui::SliderFloat("##value", &value, param.min_value,
-                                           param.max_value)
+                      ? _SliderFloat(param, value)
                       : ImGui::DragFloat("##value", &value, 0.01f);
         if (changed)
           node.params[i] = value;
@@ -682,8 +691,7 @@ void PCGGraphPanel::DrawDetails(uint32_t node_id) {
             float v = std::get<float>(value);
             const bool edited =
                 param.has_range
-                    ? ImGui::SliderFloat("##value", &v, param.min_value,
-                                         param.max_value)
+                    ? _SliderFloat(param, v)
                     : ImGui::DragFloat("##value", &v, 0.01f);
             if (edited)
               value = v;

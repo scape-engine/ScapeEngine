@@ -195,6 +195,31 @@ void TestGraphNodes() {
     assert(filtered(ID::Plateau, {50.0f, 5.0f}, 47.5f) == 47.890625f);
   }
   {
+    // The erosions, their inputs as given (unlinked)
+    const auto eroded = [](ID id, std::vector<float> inputs,
+                           std::vector<float> params) {
+      PCG::ProgramGraph graph;
+      auto& erosion = _Add(graph, id);
+      auto& out = _Add(graph, ID::OutputHeight);
+      for (size_t i = 0; i < inputs.size(); ++i)
+        erosion.default_inputs[i] = inputs[i];
+      for (size_t i = 0; i < params.size(); ++i)
+        erosion.params[i] = params[i];
+      graph.Connect({erosion.id, 0}, {out.id, 0});
+      return _Height(graph, {});
+    };
+    // A slope of 5 (3, 4)
+    assert(eroded(ID::SlopeErosion, {2.0f, 3.0f, 4.0f}, {1.0f}) == 2.0f / 6);
+    assert(eroded(ID::SlopeErosion, {2.0f, 3.0f, 4.0f}, {0.0f}) == 2.0f);
+    assert(eroded(ID::RidgeErosion, {0.25f, 3.0f, 4.0f}, {0.1f}) == 0.5f);
+    assert(eroded(ID::RidgeErosion, {0.25f, 3.0f, 4.0f}, {1.0f}) == 0.75f);
+    // Full detail at max, half at min with strength 0.5
+    assert(eroded(ID::AltitudeErosion, {100.0f, 10.0f}, {}) == 110.0f);
+    assert(eroded(ID::AltitudeErosion, {0.0f, 10.0f}, {}) == 5.0f);
+    assert(std::isnan(
+        eroded(ID::AltitudeErosion, {0.0f, 10.0f}, {0.5f, 1.0f, 1.0f})));
+  }
+  {
     // Each 2D noise runs, changes with position and repeats itself; the
     // FastNoise2 kinds differ from each other
     std::vector<float> values;
