@@ -113,10 +113,93 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
                                                            "FN2 Perlin 2D");
   _RegisterFN2<FastNoise::Value, NodeTypeID::FN2_Value2D>(types,
                                                          "FN2 Value 2D");
-  // Distance to the nearest cell point
-  // TODO: the distance function, return type and jitter as params
-  _RegisterFN2<FastNoise::CellularDistance, NodeTypeID::FN2_Cellular2D>(
-      types, "FN2 Cellular 2D");
+  // Distances to the cell points, by a distance function: the nearest, the
+  // second nearest or the two combined; jitter moves the points off their
+  // grid (0: a regular grid)
+  {
+    using Type = NodeType::Param::Type;
+    using Return = FastNoise::CellularDistance::ReturnType;
+    static const std::vector<std::string> kDistances = {
+        "Euclidean Squared", "Euclidean", "Manhattan", "Hybrid"};
+    // Each with FastNoise2's return type and distance indices
+    struct Kind {
+      const char* name;
+      Return combine;
+      int first;
+      int second;
+    };
+    static const Kind kKinds[] = {{"Nearest", Return::Index0, 0, 1},
+                                  {"Second", Return::Index0, 1, 0},
+                                  {"Sum", Return::Index0Add1, 0, 1},
+                                  {"Difference", Return::Index0Sub1, 1, 0},
+                                  {"Product", Return::Index0Mul1, 0, 1},
+                                  {"Ratio", Return::Index0Div1, 0, 1}};
+    struct Params {
+      SeedFrequency seed_frequency;
+      int distance;
+      int kind;
+      float jitter;
+    };
+    NodeType& t = types[static_cast<size_t>(NodeTypeID::FN2_Cellular2D)];
+    t.name = "FN2 Cellular 2D";
+    t.category = Category::NOISE;
+    t.inputs = {{"x", 0.0f}, {"y", 0.0f}};
+    t.outputs = {{"value"}};
+    t.params = _SeedFrequency();
+    t.params.push_back({"distance", Type::Enum, kDistances[0]});
+    t.params.back().enum_items = kDistances;
+    t.params.push_back({"return", Type::Enum, std::string(kKinds[0].name)});
+    for (const Kind& kind : kKinds)
+      t.params.back().enum_items.push_back(kind.name);
+    t.params.push_back({"jitter", Type::Float, 1.0f, 0.0f, 1.0f, true});
+    t.compile_func = [](CompileContext& ctx) {
+      const auto index = [&](uint32_t param, const auto& names) {
+        const std::string& value = std::get<std::string>(ctx.GetParam(param));
+        int i = 0;
+        for (const auto& name : names) {
+          if (value == std::string_view(name))
+            return i;
+          ++i;
+        }
+        return 0;
+      };
+      std::vector<const char*> kind_names;
+      for (const Kind& kind : kKinds)
+        kind_names.push_back(kind.name);
+      ctx.SetParams(Params{{std::get<int>(ctx.GetParam(0)),
+                            std::get<float>(ctx.GetParam(1))},
+                           index(2, kDistances), index(3, kind_names),
+                           std::get<float>(ctx.GetParam(4))});
+    };
+    t.process_buffer_func = [](GraphRuntime::ProcessContext& ctx) {
+      const Params& p = ctx.GetParams<Params>();
+      struct Holder {
+        FastNoise::SmartNode<FastNoise::CellularDistance> node =
+            FastNoise::New<FastNoise::CellularDistance>();
+      };
+      // One per thread, set to this node's settings before each batch
+      auto* holder = ctx.GetOrCreateResource<Holder>("fn2 cellular");
+      const Kind& kind = kKinds[p.kind];
+      static constexpr FastNoise::DistanceFunction kFunctions[] = {
+          FastNoise::DistanceFunction::EuclideanSquared,
+          FastNoise::DistanceFunction::Euclidean,
+          FastNoise::DistanceFunction::Manhattan,
+          FastNoise::DistanceFunction::Hybrid};
+      holder->node->SetDistanceFunction(kFunctions[p.distance]);
+      holder->node->SetReturnType(kind.combine);
+      holder->node->SetDistanceIndex0(kind.first);
+      holder->node->SetDistanceIndex1(kind.second);
+      holder->node->SetGridJitter(p.jitter);
+      const float frequency = p.seed_frequency.frequency;
+      const float* xs = ctx.Input(0);
+      const float* ys = ctx.Input(1);
+      float* values = ctx.Output(0);
+      for (uint32_t s = 0; s < ctx.Count(); ++s)
+        values[s] = holder->node->GenSingle2D(xs[s] * frequency,
+                                              ys[s] * frequency,
+                                              p.seed_frequency.seed);
+    };
+  }
 
   // OpenSimplex2S, the value alone
   {

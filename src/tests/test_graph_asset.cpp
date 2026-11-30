@@ -220,6 +220,28 @@ void TestGraphNodes() {
         eroded(ID::AltitudeErosion, {0.0f, 10.0f}, {0.5f, 1.0f, 1.0f})));
   }
   {
+    // Cellular's return kinds: two nodes in one graph keep their own (they
+    // share a generator per thread), the second nearest point further off
+    for (const float x : {0.3f, 17.0f, -42.5f}) {
+      PCG::ProgramGraph graph;
+      const auto cellular = [&](const char* kind) -> PCG::ProgramGraph::Node& {
+        auto& node = _Add(graph, ID::FN2_Cellular2D);
+        node.default_inputs[0] = x;
+        node.default_inputs[1] = x * 0.7f;
+        node.params[3] = std::string(kind);
+        return node;
+      };
+      auto& second = cellular("Second");
+      auto& nearest = cellular("Nearest");
+      auto& minus = _Add(graph, ID::Subtract);
+      auto& out = _Add(graph, ID::OutputHeight);
+      graph.Connect({second.id, 0}, {minus.id, 0});
+      graph.Connect({nearest.id, 0}, {minus.id, 1});
+      graph.Connect({minus.id, 0}, {out.id, 0});
+      assert(_Height(graph, {}) > 0.0f);
+    }
+  }
+  {
     // Each 2D noise runs, changes with position and repeats itself; the
     // FastNoise2 kinds differ from each other
     std::vector<float> values;
