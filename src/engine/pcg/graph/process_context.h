@@ -9,6 +9,8 @@
 
 #include <glm/glm.hpp>
 
+#include "program_graph.h"
+
 namespace PCG {
 
 struct ProcessContext {
@@ -20,7 +22,7 @@ struct ProcessContext {
   std::vector<float*> outputs_;
 
   // Node parameters
-  const std::vector<std::variant<float, int, bool, std::string>>* params_;
+  const std::vector<ParamValue>* params_;
 
   // Resource cache (for noise instances, etc.)
   // ! MOVE TO GRAPH GENERATOR

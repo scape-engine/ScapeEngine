@@ -134,6 +134,7 @@ void NodeTypeDB::RegisterAllNodes() {
   RegisterMathFuncsNodes(types);
   RegisterNoiseNodes(types);
   RegisterFilterNodes(types);
+  RegisterCurveNodes(types);
   // RegisterSdfNodes();
 }
 

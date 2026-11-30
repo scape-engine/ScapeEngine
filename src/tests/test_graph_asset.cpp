@@ -233,6 +233,47 @@ void TestGraphNodes() {
     assert(_Height(graph, {13.0f, 7.0f}) == 13.0f);
   }
   {
+    // A curve: through its points, level past its ends, and never above
+    // or below two points between them
+    const auto near = [](float a, float b) { return std::abs(a - b) < 1e-5f; };
+    const Math::CurveSampler line(Math::Curve{{{0.0f, 0.0f}, {1.0f, 1.0f}}});
+    assert(near(line.Sample(0.25f), 0.25f) && line.Sample(-5.0f) == 0.0f &&
+           line.Sample(9.0f) == 1.0f);
+    // Given out of order, sorted
+    const Math::CurveSampler bend(
+        Math::Curve{{{2.0f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}}});
+    assert(bend.Sample(1.0f) == 1.0f && bend.Sample(1.5f) == 1.0f);
+    for (float x = 0.0f; x <= 1.0f; x += 0.01f)
+      // (within float rounding of the cubic's terms)
+      assert(bend.Sample(x) >= 0.0f && bend.Sample(x) <= 1.0f + 1e-6f);
+    assert(Math::CurveSampler(Math::Curve{}).Sample(3.0f) == 0.0f);
+
+    // As a node: x through it, then folded with x unlinked
+    PCG::ProgramGraph graph;
+    auto& x = _Add(graph, ID::InputX);
+    auto& curve = _Add(graph, ID::Curve);
+    auto& out = _Add(graph, ID::OutputHeight);
+    curve.params[0] = Math::Curve{{{0.0f, 0.0f}, {10.0f, 100.0f}}};
+    graph.Connect({x.id, 0}, {curve.id, 0});
+    graph.Connect({curve.id, 0}, {out.id, 0});
+    assert(near(_Height(graph, {5.0f, 0.0f}), 50.0f));
+    assert(_Height(graph, {20.0f, 0.0f}) == 100.0f);
+    // Saved and read back with its points
+    PCG::ProgramGraph restored;
+    assert(PCG::GraphSerializer::FromJson(
+        PCG::GraphSerializer::ToJson(graph), restored));
+    assert(std::get<Math::Curve>(restored.GetNode(curve.id).params[0]) ==
+           std::get<Math::Curve>(curve.params[0]));
+    graph.Disconnect({x.id, 0}, {curve.id, 0});
+    curve.default_inputs[0] = 2.5f;
+    assert(near(_Height(graph, {}), 25.0f));
+    // No points: a compile error on the node
+    curve.params[0] = Math::Curve{};
+    PCG::GraphRuntime runtime;
+    const PCG::CompilationResult result = runtime.Compile(graph);
+    assert(!result.success && result.node_id == static_cast<int>(curve.id));
+  }
+  {
     // Each output fills its own Sample field, whatever their order: a
     // weight output first doesn't become the height
     PCG::ProgramGraph graph;

@@ -8,6 +8,7 @@
 
 #include "editor/events.h"
 #include "editor/gui/components/generator_properties.h"
+#include "editor/gui/components/curve_field.h"
 #include "editor/gui/components/im_components.h"
 #include "editor/gui/graph/graph_ids.h"
 #include "editor/gui/inspectables/callback_inspectable.h"
@@ -426,6 +427,13 @@ void PCGGraphPanel::DrawParams(PCG::ProgramGraph::Node& node) {
           PopupMenu::Open();
         }
         break;
+      case Type::Curve:
+        // Edited in the node's details: the canvas only shows it
+        CurveField::Draw("##value", std::get<Math::Curve>(node.params[i]),
+                         ImVec2(node_width - label_width, 40.0f), false);
+        IMComponents::Tooltip("Select the node to edit its curve in the "
+                              "Inspector");
+        break;
     }
     if (changed)
       Edited();
@@ -593,7 +601,8 @@ void PCGGraphPanel::ShowDetails(uint32_t node_id) {
   }
   const PCG::NodeType& type = PCG::NodeTypeDB::Instance().Get(node->type_id);
   EditorEvents::inspect_item(std::make_shared<CallbackInspectable>(
-      type.name, std::string(_CategoryName(type.category)) + " node in " + path_,
+      type.name,
+      std::string(_CategoryName(type.category)) + " node in " + path_,
       [this, node_id] { DrawDetails(node_id); }));
 }
 
@@ -657,6 +666,15 @@ void PCGGraphPanel::DrawDetails(uint32_t node_id) {
       const auto& param = type.params[i];
       auto& value = node->params[i];
       ImGui::PushID(static_cast<int>(i));
+      // A curve takes the whole width, under its name
+      if (param.type == Type::Curve) {
+        IMComponents::Label(param.name);
+        if (CurveField::Draw("##value", std::get<Math::Curve>(value),
+                             ImVec2(0.0f, 160.0f)))
+          Edited();
+        ImGui::PopID();
+        continue;
+      }
       const bool changed = IMComponents::Row(param.name, [&] {
         ImGui::SetNextItemWidth(-FLT_MIN);
         switch (param.type) {
@@ -690,6 +708,8 @@ void PCGGraphPanel::DrawDetails(uint32_t node_id) {
               value = v;
             return edited;
           }
+          case Type::Curve:
+            return false;  // drawn above
           case Type::Enum: {
             bool edited = false;
             const std::string& now = std::get<std::string>(value);

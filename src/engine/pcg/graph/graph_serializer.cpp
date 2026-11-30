@@ -144,6 +144,9 @@ bool GraphSerializer::FromJson(const nlohmann::json& j,
               case NodeType::Param::Type::Enum:
                 node->params[i] = val.get<std::string>();
                 break;
+              case NodeType::Param::Type::Curve:
+                node->params[i] = val.get<Math::Curve>();
+                break;
             }
           }
         }

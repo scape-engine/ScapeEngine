@@ -40,10 +40,10 @@ struct NodeType {
   };
 
   struct Param {
-    enum class Type { Float, Int, Enum, Bool };
+    enum class Type { Float, Int, Enum, Bool, Curve };
     std::string name;
     Type type;
-    std::variant<float, int, bool, std::string> default_value;
+    ParamValue default_value;
     float min_value = 0.0f;
     float max_value = 1.0f;
     bool has_range = false;
@@ -105,6 +105,7 @@ enum class NodeTypeID : uint32_t {
   ClampConstant,  // godot_voxel's ClampC: bounds as params
   Remap,
   Smoothstep,
+  Curve,  // godot_voxel's Curve: x through a Math::Curve
 
   // Noise generators
   OpenSimplex2,        // OpenSimplex2S

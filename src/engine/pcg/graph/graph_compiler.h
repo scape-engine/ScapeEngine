@@ -58,10 +58,10 @@ public:
   CompileContext(
       std::vector<uint16_t>& program,
       std::vector<GraphRuntime::HeapResource>& heap_resources,
-      const std::vector<std::variant<float, int, bool, std::string>>& params)
+      const std::vector<ParamValue>& params)
       : program_(program), heap_resources_(heap_resources), params_(params) {}
 
-  const std::variant<float, int, bool, std::string>& GetParam(size_t i) const {
+  const ParamValue& GetParam(size_t i) const {
     assert(i < params_.size());
     return params_[i];
   }
@@ -127,7 +127,7 @@ private:
   }
 
   std::vector<uint16_t>& program_;
-  const std::vector<std::variant<float, int, bool, std::string>>& params_;
+  const std::vector<ParamValue>& params_;
   std::vector<GraphRuntime::HeapResource>& heap_resources_;
   std::string error_message_;
   size_t params_size_in_words_ = 0;

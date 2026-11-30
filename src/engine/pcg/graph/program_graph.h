@@ -10,7 +10,12 @@
 #include <variant>
 #include <vector>
 
+#include "engine/math/curve.h"
+
 namespace PCG {
+
+// A node parameter's value (NodeType::Param::Type)
+using ParamValue = std::variant<float, int, bool, std::string, Math::Curve>;
 
 // Core data structure
 class ProgramGraph {
@@ -48,7 +53,7 @@ public:
     glm::vec2 gui_size;  // For resizable nodes
     std::vector<Port> inputs;
     std::vector<Port> outputs;
-    std::vector<std::variant<float, int, bool, std::string>> params;
+    std::vector<ParamValue> params;
     std::vector<float> default_inputs;
     bool autoconnect_default_inputs = false;
 
