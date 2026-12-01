@@ -5,6 +5,7 @@
 #include <limits>
 
 #include <bx/math.h>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include "engine/core/logger.h"
 #include "engine/core/view_ids.h"
@@ -66,7 +67,12 @@ void VolumetricCloudPass::Create() {
       shaders.LoadProgram("volumetric_cloud_composite",
                           "vs_volumetric_cloud.bin",
                           "fs_volumetric_cloud_composite.bin");
-  if (!bgfx::isValid(march_program_) || !bgfx::isValid(composite_program_)) {
+  temporal_program_ =
+      shaders.LoadProgram("volumetric_cloud_temporal",
+                          "vs_volumetric_cloud.bin",
+                          "fs_volumetric_cloud_temporal.bin");
+  if (!bgfx::isValid(march_program_) || !bgfx::isValid(composite_program_) ||
+      !bgfx::isValid(temporal_program_)) {
     Logger::getInstance().Log(LogLevel::Error,
                               "VolumetricCloudPass: Failed to load shaders");
   }
@@ -100,6 +106,10 @@ void VolumetricCloudPass::Create() {
   detail_sampler_ = sampler("s_cloudDetail");
   ambient_sampler_ = sampler("s_cloudAmbient");
   cloud_sampler_ = sampler("s_cloud");
+  distance_sampler_ = sampler("s_cloudDistance");
+  history_sampler_ = sampler("s_cloudHistory");
+  temporal_ = vec4("u_cloudTemporal");
+  reproject_ = bgfx::createUniform("u_cloudReproject", bgfx::UniformType::Mat4);
   atmosphere_.Create();
 }
 
@@ -111,25 +121,39 @@ void VolumetricCloudPass::Destroy() {
   };
   destroy(march_program_);
   destroy(composite_program_);
+  destroy(temporal_program_);
   destroy(shape_);
   destroy(detail_);
   destroy(sky_ambient_);
   destroy(target_);
+  destroy(history_[0]);
+  destroy(history_[1]);
   for (bgfx::UniformHandle* handle :
        {&layer_, &shape_params_, &wind_, &albedo_, &phase_, &camera_, &basis_,
         &screen_, &profile_, &depth_sampler_, &shape_sampler_, &detail_sampler_,
-        &ambient_sampler_, &cloud_sampler_})
+        &ambient_sampler_, &cloud_sampler_, &distance_sampler_,
+        &history_sampler_, &temporal_, &reproject_})
     destroy(*handle);
   atmosphere_.Destroy();
   target_width_ = target_height_ = 0;
 }
 
 void VolumetricCloudPass::CreateTarget(uint16_t width, uint16_t height) {
-  if (bgfx::isValid(target_))
-    bgfx::destroy(target_);
-  target_ = bgfx::createFrameBuffer(
-      width, height, bgfx::TextureFormat::RGBA16F,
-      BGFX_TEXTURE_RT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+  for (bgfx::FrameBufferHandle* handle : {&target_, &history_[0], &history_[1]})
+    if (bgfx::isValid(*handle))
+      bgfx::destroy(*handle);
+  constexpr uint64_t flags =
+      BGFX_TEXTURE_RT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
+  bgfx::TextureHandle march[2] = {
+      bgfx::createTexture2D(width, height, false, 1,
+                            bgfx::TextureFormat::RGBA16F, flags),
+      bgfx::createTexture2D(width, height, false, 1, bgfx::TextureFormat::R32F,
+                            flags)};
+  target_ = bgfx::createFrameBuffer(2, march, true);
+  for (bgfx::FrameBufferHandle& history : history_)
+    history = bgfx::createFrameBuffer(width, height,
+                                      bgfx::TextureFormat::RGBA16F, flags);
+  history_valid_ = false;
   target_width_ = width;
   target_height_ = height;
 }
@@ -143,7 +167,8 @@ void VolumetricCloudPass::Render(const CloudLayerView& layer,
                                  uint16_t target_height,
                                  bgfx::FrameBufferHandle scene) {
   if (!layer.enabled || !bgfx::isValid(march_program_) ||
-      !bgfx::isValid(composite_program_) || !bgfx::isValid(depth) ||
+      !bgfx::isValid(composite_program_) ||
+      !bgfx::isValid(temporal_program_) || !bgfx::isValid(depth) ||
       !bgfx::isValid(scene) || width == 0 || height == 0)
     return;
 
@@ -209,9 +234,11 @@ void VolumetricCloudPass::Render(const CloudLayerView& layer,
   const uint32_t point_clamp =
       BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP;
 
-  // Ray march into the half size target
-  bgfx::setViewRect(ViewID::CLOUDS, 0, 0, uint16_t((width + 1) / 2),
-                    uint16_t((height + 1) / 2));
+  // Ray march into the half size target, its jitter moved on each frame
+  // (by the golden ratio, so frames fill in between each other)
+  const uint16_t rect_width = uint16_t((width + 1) / 2);
+  const uint16_t rect_height = uint16_t((height + 1) / 2);
+  bgfx::setViewRect(ViewID::CLOUDS, 0, 0, rect_width, rect_height);
   bgfx::setViewFrameBuffer(ViewID::CLOUDS, target_);
   AtmosphereView air = sky;
   if (layer.atmosphere) {
@@ -246,18 +273,54 @@ void VolumetricCloudPass::Render(const CloudLayerView& layer,
   bgfx::setUniform(basis_, basis, 4);
   bgfx::setUniform(screen_, screen);
   bgfx::setUniform(profile_, &clouds.height_profile_.x);
+  frame_ = (frame_ + 1) % 1024;
+  const float march_temporal[4] = {
+      std::fmod(float(frame_) * 0.618034f, 1.0f), 0.0f, 0.0f, 0.0f};
+  bgfx::setUniform(temporal_, march_temporal);
   bgfx::setTexture(0, depth_sampler_, depth, point_clamp);
   bgfx::setTexture(1, shape_sampler_, shape_);
   bgfx::setTexture(2, detail_sampler_, detail_);
   bgfx::setTexture(3, ambient_sampler_, sky_ambient_);
   GlobalQuad::Submit(ViewID::CLOUDS, march_program_);
 
+  // Blended with the last frames' result where this frame's cloud was then
+  // (its texture coordinates per NDC unit: half the view's share of the
+  // target, y flipped where the origin is the top)
+  const int read = history_index_;
+  const int write = 1 - history_index_;
+  const float flip = bgfx::getCaps()->originBottomLeft ? 1.0f : -1.0f;
+  const float temporal[4] = {
+      history_valid_ ? 0.9f : 0.0f, 0.0f,
+      0.5f * float(rect_width) / float(target_width_),
+      0.5f * flip * float(rect_height) / float(target_height_)};
+  const float texel[4] = {1.0f / float(target_width_),
+                          1.0f / float(target_height_), 0.0f, 0.0f};
+  // From this frame's camera-relative position to last frame's clip space
+  const glm::mat4 reproject =
+      last_view_projection_ * glm::translate(glm::mat4(1.0f), viewpoint);
+  bgfx::setViewRect(ViewID::CLOUD_TEMPORAL, 0, 0, rect_width, rect_height);
+  bgfx::setViewFrameBuffer(ViewID::CLOUD_TEMPORAL, history_[write]);
+  bgfx::setUniform(temporal_, temporal);
+  bgfx::setUniform(screen_, texel);
+  bgfx::setUniform(basis_, basis, 4);
+  bgfx::setUniform(reproject_, &reproject[0][0]);
+  bgfx::setTexture(0, cloud_sampler_, bgfx::getTexture(target_, 0),
+                   point_clamp);
+  bgfx::setTexture(1, distance_sampler_, bgfx::getTexture(target_, 1),
+                   point_clamp);
+  bgfx::setTexture(2, history_sampler_, bgfx::getTexture(history_[read]),
+                   BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+  GlobalQuad::Submit(ViewID::CLOUD_TEMPORAL, temporal_program_);
+  history_index_ = write;
+  history_valid_ = true;
+  last_view_projection_ = projection * view;
+
   // Over the scene: its colour times the cloud's transmittance, plus the
   // cloud's light
   bgfx::setViewRect(ViewID::CLOUD_COMPOSITE, 0, 0, width, height);
   bgfx::setViewFrameBuffer(ViewID::CLOUD_COMPOSITE, scene);
   bgfx::setUniform(screen_, screen);
-  bgfx::setTexture(0, cloud_sampler_, bgfx::getTexture(target_),
+  bgfx::setTexture(0, cloud_sampler_, bgfx::getTexture(history_[write]),
                    point_clamp);
   // Which surface each cloud texel was marched against
   bgfx::setTexture(1, depth_sampler_, depth, point_clamp);

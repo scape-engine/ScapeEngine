@@ -36,14 +36,15 @@ constexpr uint8_t COMPUTE = 49;
 
 // For preview thumbnails
 constexpr uint8_t PREVIEW_PASS_BASE = 50;
-constexpr uint8_t PREVIEW_PASS_MAX = 148;
+constexpr uint8_t PREVIEW_PASS_MAX = 147;
 
 // After the opaque scene: water reads its depth and colour
-constexpr uint8_t WATER_PASS = 149;
+constexpr uint8_t WATER_PASS = 148;
 
-// Clouds: ray-marched (offscreen), then blended over the scene and its
-// water
-constexpr uint8_t CLOUDS = 150;
+// Clouds: ray-marched and accumulated over frames (offscreen), then
+// blended over the scene and its water
+constexpr uint8_t CLOUDS = 149;
+constexpr uint8_t CLOUD_TEMPORAL = 150;
 constexpr uint8_t CLOUD_COMPOSITE = 151;
 // Editor selection, grid and gizmos, on top of everything in the scene
 constexpr uint8_t SCENE_OVERLAY = 152;

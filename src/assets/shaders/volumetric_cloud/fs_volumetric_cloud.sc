@@ -5,8 +5,10 @@ $input v_ndc
 // A cloud layer round a planet (VolumetricCloudPass), ray-marched through
 // tiled noise volumes (Schneider 2015) and lit by the sun through the air
 // and the cloud, with multiple scattering octaves (Hillaire 2016), and by
-// the air's sky light at each point. Writes the light (with the sky's exposure) and what is
-// left of the scene behind (transmittance) at half resolution
+// the air's sky light at each point. Writes the light (with the sky's
+// exposure) and what is left of the scene behind (transmittance) at half
+// resolution, and how far along the ray the cloud is (for
+// fs_volumetric_cloud_temporal)
 
 SAMPLER2D(s_cloudDepth, 0);   // linear view depth, 0 = background
 SAMPLER3D(s_cloudShape, 1);
@@ -25,6 +27,7 @@ uniform vec4 u_cloudBasis[4]; // right / P00, up / P11, forward (w = MS
                               // eccentricity), detail offset (w = samples)
 uniform vec4 u_cloudScreen;   // xy = depth texels per pixel
 uniform vec4 u_cloudProfile;  // density over the height: rises x..y, falls z..w
+uniform vec4 u_cloudTemporal; // x = this frame's jitter offset
 
 #define MAX_SAMPLES 128
 #define LIGHT_SAMPLES 6
@@ -138,7 +141,8 @@ void main() {
         end = min(end, depth / max(dot(dir, u_cloudBasis[2].xyz), 1e-4));
 
     if (end <= start) {
-        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        gl_FragData[0] = vec4(0.0, 0.0, 0.0, 1.0);
+        gl_FragData[1] = vec4_splat(1.0e6);
         return;
     }
 
@@ -159,10 +163,13 @@ void main() {
                           u_cloudBasis[3].w);
     float stride = (end - start) / samples;
     float lightStride = (top - bottom) / float(LIGHT_SAMPLES * 2);
-    // Per pixel offset (interleaved gradient noise) breaks up banding
-    float jitter = frac(52.9829189 * frac(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    // Per pixel offset (interleaved gradient noise) breaks up banding, moved
+    // on each frame
+    float jitter = frac(52.9829189 * frac(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) +
+                        u_cloudTemporal.x);
     vec3 light = vec3_splat(0.0);
     float transmittance = 1.0;
+    float cloudDistance = 0.0;  // along the ray, weighted by the light it stops
     for (int i = 0; i < MAX_SAMPLES; ++i) {
         if (float(i) >= samples || transmittance < 0.01)
             break;
@@ -222,8 +229,11 @@ void main() {
         // Energy conserving over the step (Hillaire 2015)
         float stepTransmittance = exp(-extinction * stride);
         light += transmittance * scattered * (1.0 - stepTransmittance) / extinction;
+        cloudDistance += (start + t) * transmittance * (1.0 - stepTransmittance);
         transmittance *= stepTransmittance;
     }
 
-    gl_FragColor = vec4(light * u_cloudCamera.w, transmittance);
+    float cover = 1.0 - transmittance;
+    gl_FragData[0] = vec4(light * u_cloudCamera.w, transmittance);
+    gl_FragData[1] = vec4_splat(cover > 1e-3 ? cloudDistance / cover : end);
 }

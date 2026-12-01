@@ -5,7 +5,8 @@ $input v_ndc
 // SRC_ALPHA keeps the scene times the transmittance, plus the cloud's light,
 // tone mapped as the sky is
 
-SAMPLER2D(s_cloud, 0);       // rgb = light (exposed), a = transmittance
+SAMPLER2D(s_cloud, 0);       // rgb = light (exposed), a = transmittance,
+                             // accumulated (fs_volumetric_cloud_temporal)
 SAMPLER2D(s_cloudDepth, 1);  // linear view depth, 0 = background
 
 uniform vec4 u_cloudScreen;  // zw = cloud texels per pixel
@@ -24,8 +25,6 @@ void main() {
     // the march's per pixel jitter; each counts only where the depth it was
     // marched against is this pixel's surface, so clouds don't bleed over
     // the edges of the ground (joint bilateral upsampling)
-    // TODO: temporal accumulation (jitter per frame, reprojected history)
-    // for sharper clouds
     vec2 size = vec2_splat(0.5) / u_cloudScreen.zw;  // the cloud target's
     vec2 at = gl_FragCoord.xy * u_cloudScreen.zw * size - 0.5;
     vec2 base = floor(at);

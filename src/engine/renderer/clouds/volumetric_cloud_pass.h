@@ -32,9 +32,10 @@ CloudLayerView Gather(ECS& ecs, const glm::vec3& viewpoint);
 // Draws a cloud layer over the scene, as UE's Volumetric Cloud: ray-marched
 // at half resolution against the pre-pass depth, lit by the atmosphere's sun
 // (through the air and the cloud, with multiple scattering octaves) and the
-// sky light, then blended over the scene framebuffer
-// TODO: temporal reprojection (UE's reconstruction), depth-aware upsampling,
-// clouds in sky light captures, aerial perspective, several layers
+// sky light, its jitter changing each frame and blended with the last
+// frames' (reprojected to where the cloud was, clamped to this frame's
+// neighbours), then blended over the scene framebuffer
+// TODO: clouds in sky light captures, aerial perspective, several layers
 class VolumetricCloudPass {
 public:
   void Create();
@@ -58,13 +59,23 @@ private:
 
   bgfx::ProgramHandle march_program_ = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle composite_program_ = BGFX_INVALID_HANDLE;
+  bgfx::ProgramHandle temporal_program_ = BGFX_INVALID_HANDLE;
   bgfx::TextureHandle shape_ = BGFX_INVALID_HANDLE;
   bgfx::TextureHandle detail_ = BGFX_INVALID_HANDLE;
   // The air's sky light (Atmosphere::IrradianceTable), remade when the
   // layer's air changes
   bgfx::TextureHandle sky_ambient_ = BGFX_INVALID_HANDLE;
   SkyAtmosphereComponent sky_ambient_air_;
+  // This frame's march: light and transmittance, and the distance to the
+  // cloud along each ray (where its light comes from, for reprojection)
   bgfx::FrameBufferHandle target_ = BGFX_INVALID_HANDLE;
+  // The accumulated result, read last frame and written this one
+  bgfx::FrameBufferHandle history_[2] = {BGFX_INVALID_HANDLE,
+                                         BGFX_INVALID_HANDLE};
+  int history_index_ = 0;
+  bool history_valid_ = false;
+  glm::mat4 last_view_projection_ = glm::mat4(1.0f);
+  uint32_t frame_ = 0;
   uint16_t target_width_ = 0;
   uint16_t target_height_ = 0;
 
@@ -82,6 +93,10 @@ private:
   bgfx::UniformHandle detail_sampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle ambient_sampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle cloud_sampler_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle distance_sampler_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle history_sampler_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle temporal_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle reproject_ = BGFX_INVALID_HANDLE;
   Atmosphere::Uniforms atmosphere_;
 };
 
