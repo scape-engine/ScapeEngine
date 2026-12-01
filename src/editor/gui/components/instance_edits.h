@@ -2,9 +2,11 @@
 #define INSTANCE_EDITS_H
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include <glm/glm.hpp>
+#include <nlohmann/json.hpp>
 
 #include "engine/ecs/ecs_collection.h"
 #include "engine/pcg/generator_resource.h"
@@ -45,6 +47,20 @@ void DrawLayer(PCG::GeneratorResource& resource, size_t orphans);
 
 // Once per frame: an edited instance, made again, is selected again
 void Update();
+
+// A generated entity whose components take overrides (a planet's sky,
+// SkyStage): its components' settings as JSON, read before the Inspector
+// draws them; none: it takes none
+std::optional<nlohmann::json> Settings(Entity entity);
+
+// After the Inspector drew its components: the fields changed since
+// `before` become overrides in its generator's edit layer, applied over
+// its stage's settings
+void Override(Entity entity, const nlohmann::json& before);
+
+// Its overrides: how many, and Revert All back to its stage's settings
+// TODO: overridden fields marked, each with its own Revert
+void DrawSettingsOverrides(Entity entity);
 
 }  // namespace InstanceEdits
 

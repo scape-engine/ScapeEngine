@@ -129,15 +129,18 @@ void SceneViewPipeline::RegisterNodes() {
   // broken: reflect[5] must be -1.0f (it's identity now), and
   // Skybox::Submit needs inverse view/proj, not the raw matrices.
 
-  // Node 2: Pre-pass, geometry for screen space effects
-  frame_graph.AddNode(Node{.name = "pre_pass",
-                           .reads = {},
-                           .writes = {"scene_normals", "scene_linear_depth"},
-                           .execute = [this](const Node::Context& context) {
-                             if (ambient_occlusion_.enabled) {
-                               RenderPrePassNode(context);
-                             }
-                           }});
+  // Node 2: Pre-pass, geometry for screen space effects and clouds
+  frame_graph.AddNode(Node{
+      .name = "pre_pass",
+      .reads = {},
+      .writes = {"scene_normals", "scene_linear_depth"},
+      .execute = [this](const Node::Context& context) {
+        clouds_ = VolumetricClouds::Gather(
+            ECS::Main(), std::get<0>(god_camera_).position_);
+        if (ambient_occlusion_.enabled || clouds_.enabled) {
+          RenderPrePassNode(context);
+        }
+      }});
 
   // Node 3: Screen space ambient occlusion
   frame_graph.AddNode(Node{.name = "ssao",
@@ -163,6 +166,16 @@ void SceneViewPipeline::RegisterNodes() {
                            .writes = {"scene_color", "scene_depth"},
                            .execute = [this](const Node::Context& context) {
                              RenderForwardNode(context);
+                           }});
+
+  // Node 5b: Clouds, over the opaque scene and the sky
+  frame_graph.AddNode(Node{.name = "volumetric_clouds",
+                           .reads = {"scene_linear_depth"},
+                           .writes = {"scene_color"},
+                           .execute = [this](const Node::Context& context) {
+                             if (show_skybox_ && clouds_.enabled) {
+                               RenderCloudsNode(context);
+                             }
                            }});
 
   // Node 6: Water, after the opaque scene
@@ -386,6 +399,32 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
   }
   warned_sky_lights = ignored_sky_lights > 0;
 
+  // The sky: the atmosphere nearest the camera, lit by its sun light
+  const glm::vec3 viewpoint = camera_transform.position_;
+  const AtmosphereView sky = Atmosphere::Gather(world, viewpoint);
+  sky_ = sky;
+  if (context.globals.skybox)
+    context.globals.skybox->SetView(sky, viewpoint);
+
+  // A changed sky is captured again, as UE recaptures on atmosphere edits:
+  // its settings, its sun, or the camera's height in it
+  const auto height = [](const AtmosphereView& view, glm::vec3 point) {
+    return glm::length(point - view.centre) - view.settings.ground_radius_;
+  };
+  const bool sky_changed =
+      !captured_sky_ || captured_sky_->settings != sky.settings ||
+      captured_sky_->centre != sky.centre ||
+      captured_sky_->sun_radiance != sky.sun_radiance ||
+      glm::dot(captured_sky_->sun_direction, sky.sun_direction) < 0.99999f ||
+      std::abs(height(sky, viewpoint) -
+               height(*captured_sky_, captured_viewpoint_)) >
+          10.0f + 0.01f * std::abs(height(sky, viewpoint));
+  if (sky_changed && sky_light) {
+    sky_light->recapture_ = true;
+    captured_sky_ = sky;
+    captured_viewpoint_ = viewpoint;
+  }
+
   if (sky_light && context.globals.skybox) {
     SkyLight::Update(*context.globals.skybox, *sky_light);
   } else {
@@ -403,6 +442,19 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
     glm::vec3 amb = light.color_ * 0.1f;
     glm::vec3 diff = light.color_ * light.intensity_;
     glm::vec3 spec = glm::vec3(1.0f) * light.intensity_;
+    // The sky's sun reaches the camera through the air: reddened low down,
+    // gone below the horizon. Above the air (in space) it is the sun's own:
+    // the planet's day side stays lit from its night side
+    // TODO: the transmittance per pixel (lit.sh), so a planet's day and
+    // night sides both show from within its air
+    if (e == sky.sun_light &&
+        height(sky, viewpoint) < sky.settings.atmosphere_height_) {
+      const glm::vec3 through = Atmosphere::Transmittance(
+          sky.settings, viewpoint - sky.centre, sky.sun_direction);
+      amb *= through;
+      diff *= through;
+      spec *= through;
+    }
 
     Light::SetDirectionalLight(dir_count++, dir, amb, diff, spec);
   }
@@ -509,6 +561,21 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
   viewMatrix,
     //         projMatrix, camPos);
   }*/
+}
+
+void SceneViewPipeline::RenderCloudsNode(const Node::Context& context) {
+  auto* renderer = static_cast<GraphicsRenderer*>(Runtime::Renderer());
+  if (!context.globals.skybox)
+    return;
+
+  // TODO: blended meshes draw before the clouds (same view as the opaque
+  // ones), so clouds show over them
+  cloud_pass_.Render(clouds_, sky_,
+                     context.globals.skybox->GetParams().exposure, view_,
+                     projection_, pre_pass_.GetDepthOutput(), canvasViewportW,
+                     canvasViewportH, renderer->GetFramebufferWidth(),
+                     renderer->GetFramebufferHeight(),
+                     renderer->GetSceneFramebuffer());
 }
 
 void SceneViewPipeline::RenderWaterNode(const Node::Context& context) {
@@ -1066,12 +1133,14 @@ for (const auto& item : render_queue) {
 void SceneViewPipeline::CreatePasses() {
   pre_pass_.Create();
   ssao_pass_.Create();
+  cloud_pass_.Create();
   pick_pass_.Create();
 }
 
 void SceneViewPipeline::DestroyPasses() {
   pre_pass_.Destroy();
   ssao_pass_.Destroy();
+  cloud_pass_.Destroy();
   pick_pass_.Destroy();
 }
 

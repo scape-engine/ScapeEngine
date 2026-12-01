@@ -142,6 +142,14 @@ void Create() {
       "Skylight", InspectableComponents::DrawSkylightComponent, std::nullopt,
       true);
 
+  RegisterComponent<SkyAtmosphereComponent>(
+      "Sky Atmosphere", InspectableComponents::DrawSkyAtmosphereComponent,
+      std::nullopt, true);
+
+  RegisterComponent<VolumetricCloudComponent>(
+      "Volumetric Cloud", InspectableComponents::DrawVolumetricCloudComponent,
+      std::nullopt, true);
+
   RegisterComponent<VolumeComponent>(
       "Volume", InspectableComponents::DrawVolumeComponent, std::nullopt, true);
 
@@ -163,6 +171,9 @@ void Create() {
   RegisterComponent<ActivationComponent>(
       "Activation", InspectableComponents::DrawActivationComponent,
       std::nullopt, false);
+
+  RegisterComponent<HlodComponent>(
+      "HLOD", InspectableComponents::DrawHlodComponent, std::nullopt, false);
 
   RegisterComponent<ProceduralInstanceComponent>(
       "Generated", InspectableComponents::DrawProceduralInstanceComponent,

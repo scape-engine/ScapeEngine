@@ -17,8 +17,10 @@ void Draw(ResourceID id);
 // One stage of the generator (its name in the settings), open, as in Draw
 void DrawStage(ResourceID id, const std::string& stage);
 
-// Gives the volume a new generator of the type, named after it
-void Create(VolumeComponent& volume, PCG::GeneratorType type);
+// Gives the entity's volume a new generator of the type, named after it. A
+// planet also gets an Activation (out to its terrain's generation radius)
+// and an HLOD, so past that radius its stand-in shows, not nothing
+void Create(Entity entity, PCG::GeneratorType type);
 
 // A child of the PCG world: a volume with a new generator of the type
 Entity AddGenerator(Entity world, PCG::GeneratorType type);

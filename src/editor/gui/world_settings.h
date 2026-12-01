@@ -5,6 +5,7 @@
 #include "editor/runtime/runtime.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
 #include "engine/renderer/skybox/skybox.h"
+#include "engine/renderer/skybox/time_of_day.h"
 #include "engine/time/time.h"
 
 namespace Panels {
@@ -13,7 +14,7 @@ inline void WorldSettings() {
   ImGui::BeginChild("WorldSettings", ImVec2(0, 0), false);
 
   // The world clock that time-driven systems (weather events, water) read
-  // TODO: the sky's day cycle follows it too
+  // TODO: the day cycle (TimeOfDay) reads its time from it too
   if (ImGui::CollapsingHeader("World Clock", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Indent();
     ImGui::Text("%.0f s", Time::World());
@@ -43,67 +44,65 @@ inline void WorldSettings() {
   // ═══════════════════════════════════════════════════════════
   //  SKY & ATMOSPHERE
   // ═══════════════════════════════════════════════════════════
+  // The sky follows the scene's Sky Atmosphere and its sun light; the day
+  // cycle only turns that light
   if (ImGui::CollapsingHeader("Sky & Atmosphere",
                               ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Indent();
+    ECS& world = ECS::Main();
 
     ImGui::SeparatorText("Time of Day");
-    ImGui::Text("Current Time: %s", skybox->GetTimeString().c_str());
+    ImGui::Text("Current Time: %s",
+                TimeOfDay::Text(TimeOfDay::Get()).c_str());
 
-    float hours = skybox->GetTimeOfDay() * 24.0f;
+    float hours = TimeOfDay::Get() * 24.0f;
     if (ImGui::SliderFloat("##TimeSlider", &hours, 0.0f, 24.0f, "%.1f h"))
-      skybox->SetTimeOfDay(hours / 24.0f);
+      TimeOfDay::Set(world, hours / 24.0f);
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("Turns the atmosphere sun light");
 
     ImGui::Spacing();
 
-    bool paused = skybox->IsCyclePaused();
+    bool paused = TimeOfDay::Paused();
     if (IMComponents::Checkbox("Pause Cycle", &paused))
-      skybox->SetCyclePaused(paused);
+      TimeOfDay::SetPaused(paused);
 
     if (!paused) {
-      float speed = skybox->GetCycleSpeed();
+      float speed = TimeOfDay::Speed();
       if (ImGui::SliderFloat("Cycle Speed", &speed, 0.0f, 1.0f, "%.3f"))
-        skybox->SetCycleSpeed(speed);
+        TimeOfDay::SetSpeed(speed);
       ImGui::SameLine();
       if (ImGui::Button(ICON_FA_ROTATE_LEFT "##Speed"))
-        skybox->SetCycleSpeed(0.05f);
+        TimeOfDay::SetSpeed(0.05f);
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Reset Speed");
     }
 
     ImGui::Spacing();
     ImGui::Text("Presets:");
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Dawn"))
-      skybox->SetTimeOfDay(0.25f);
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Noon"))
-      skybox->SetTimeOfDay(0.5f);
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Dusk"))
-      skybox->SetTimeOfDay(0.75f);
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Midnight"))
-      skybox->SetTimeOfDay(0.0f);
+    for (const auto& [label, time] :
+         {std::pair{"Dawn", 0.25f}, std::pair{"Noon", 0.5f},
+          std::pair{"Dusk", 0.75f}, std::pair{"Midnight", 0.0f}}) {
+      ImGui::SameLine();
+      if (ImGui::SmallButton(label))
+        TimeOfDay::Set(world, time);
+    }
 
     ImGui::Separator();
 
     if (ImGui::TreeNode("Advanced Sky Parameters")) {
-      const auto& params = skybox->GetParams();
-      float sunRadius = params._parametersArray[0];
-      float bloom = params._parametersArray[1];
-      float exposure = params._parametersArray[2];
-
+      SkyboxParams params = skybox->GetParams();
       bool changed = false;
-      changed |= ImGui::SliderFloat("Sun Angular Radius", &sunRadius, 0.001f,
-                                    0.05f, "%.4f");
-      changed |= ImGui::SliderFloat("Bloom", &bloom, 0.0f, 5.0f);
-      changed |= ImGui::SliderFloat("Exposure", &exposure, 0.01f, 2.0f);
+      changed |= ImGui::SliderFloat("Sun Angular Radius",
+                                    &params.sun_angular_radius, 0.001f, 0.05f,
+                                    "%.4f");
+      changed |= ImGui::SliderFloat("Bloom", &params.bloom, 0.0f, 5.0f);
+      changed |= ImGui::SliderFloat("Exposure", &params.exposure, 0.01f, 2.0f);
       if (changed)
-        skybox->SetParams(sunRadius, bloom, exposure);
+        skybox->SetParams(params);
 
       if (ImGui::Button(ICON_FA_ROTATE_LEFT " Reset Defaults"))
-        skybox->SetParams(0.0465f, 1.0f, 0.25f);  // matches Skybox::Create
+        skybox->SetParams(SkyboxParams());
 
       ImGui::TreePop();
     }
@@ -116,18 +115,19 @@ inline void WorldSettings() {
   // ═══════════════════════════════════════════════════════════
   if (ImGui::CollapsingHeader(ICON_FA_LIGHTBULB " Lighting")) {
     ImGui::Indent();
-    const auto& params = skybox->GetParams();
-    ImGui::Text("Sun Direction: (%.2f, %.2f, %.2f)", params.sunDirShader[0],
-                params.sunDirShader[1], params.sunDirShader[2]);
-    ImGui::ColorEdit3(
-        "Sun Color", (float*)params._sunColorArray,
-        ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_NoInputs);
-    ImGui::Text("Sun Intensity: %.2f", params._sunColorArray[3]);
-    ImGui::Spacing();
-    ImGui::ColorEdit3(
-        "Ambient Color", (float*)params._skyAmbientArray,
-        ImGuiColorEditFlags_DisplayRGB | ImGuiColorEditFlags_NoInputs);
-    ImGui::TextDisabled("(Computed from time of day)");
+    const AtmosphereView& sky = skybox->GetView();
+    if (sky.sun_light == entt::null) {
+      ImGui::TextDisabled("No sun: add a directional light");
+    } else {
+      ImGui::Text("Sun Direction: (%.2f, %.2f, %.2f)", sky.sun_direction.x,
+                  sky.sun_direction.y, sky.sun_direction.z);
+      glm::vec3 radiance = sky.sun_radiance;
+      ImGui::ColorEdit3("Sun Color", &radiance.x,
+                        ImGuiColorEditFlags_DisplayRGB |
+                            ImGuiColorEditFlags_NoInputs |
+                            ImGuiColorEditFlags_HDR);
+      ImGui::TextDisabled("(From the atmosphere sun light)");
+    }
     ImGui::Unindent();
   }
 

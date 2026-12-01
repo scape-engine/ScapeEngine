@@ -11,6 +11,8 @@ SpawnerGenerator::SpawnerGenerator(const SpawnerGenerator& other)
       edits_folder(other.edits_folder),
       activation_distance(other.activation_distance),
       max_active(other.max_active),
+      hlod(other.hlod),
+      hlod_source(other.hlod_source),
       error(other.error),
       points(other.points),
       spawned(other.spawned),

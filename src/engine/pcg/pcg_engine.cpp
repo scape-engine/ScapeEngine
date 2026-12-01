@@ -6,6 +6,7 @@
 #include "engine/ecs/components/volume_component.h"
 #include "engine/ecs/world.h"
 #include "engine/paging/activation.h"
+#include "engine/paging/hlod.h"
 
 #include "generator_resource.h"
 
@@ -33,6 +34,8 @@ void PCGEngine::ProcessQueued() {
   graph_volumes_.Update(ecs);
   // Water surfaces, some made by the planets above
   water_.Update(ecs);
+  // Stand-ins of the inactive ones, coloured by their systems above
+  Hlod::Update(ecs, procworld_.Root());
 
   // Process all dirty volumes
   ecs.View<VolumeComponent, MeshRendererComponent>().each(

@@ -80,6 +80,16 @@ void TestEditLayer() {
   // Saved and read back the same; a missing file is an empty layer
   PCG::EditLayer layer;
   layer.Cell("objects", (uint64_t{3} << 60) | 17) = edits;
+  // A setting changed by hand: only it is overridden, saved with the rest
+  const nlohmann::json before = {
+      {"clouds", {{"coverage", 0.5}, {"wind", {1, 0, 0}}}},
+      {"atmosphere", {{"height", 3000}}}};
+  nlohmann::json after = before;
+  after["clouds"]["coverage"] = 0.2;
+  const nlohmann::json patch = PCG::SettingsPatch(before, after);
+  assert(patch == nlohmann::json({{"clouds", {{"coverage", 0.2}}}}));
+  layer.settings_["sky"] = patch;
+  assert(layer.Count() == edits.edits.size() + edits.additions.size() + 1);
   assert((layer.Objects("objects") ==
           std::vector<std::string>{"bush.object"}));
   assert(layer.Objects("buildings").empty());

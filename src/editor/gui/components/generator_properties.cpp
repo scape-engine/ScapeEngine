@@ -14,12 +14,15 @@
 #include "editor/gui/components/im_components.h"
 #include "editor/gui/components/inspectable_components.h"
 #include "editor/gui/components/instance_edits.h"
+#include "editor/gui/icons/asset_icons.h"
 #include "editor/gui/utils/asset_drag.h"
 #include "editor/project/asset_templates.h"
 #include "editor/runtime/runtime.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
 #include "engine/context/engine_context.h"
 #include "engine/core/logger.h"
+#include "engine/ecs/components/activation_component.h"
+#include "engine/ecs/components/hlod_component.h"
 #include "engine/ecs/world.h"
 #include "engine/pcg/generator_profile.h"
 #include "engine/pcg/generator_resource.h"
@@ -365,12 +368,25 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                            planet.water_blend * 100.0f)) +
                        "%)");
   }
+
+  if (_BeginStage(planet.sky, "sky", only, titled, nullptr, 0, 0, nullptr,
+                  false, changed)) {
+    // Applied to the sky as it is edited
+    ProcWorld::SkyStage& sky = planet.sky;
+    IMComponents::Input("Content Cover", sky.content_cover,
+                        "The planet content's cloud cover, when it has "
+                        "cloud ranges, over the layer's Coverage");
+    if (IMComponents::Foldout("Atmosphere"))
+      InspectableComponents::DrawSkyAtmosphereSettings(sky.atmosphere, false);
+    if (IMComponents::Foldout("Clouds", &sky.clouds.enabled_))
+      InspectableComponents::DrawVolumetricCloudSettings(sky.clouds, false);
+  }
 }
 
 // The planet's stages, grouped by type
 static void _DrawStages(ProcWorld::PlanetGenerator& planet, bool& changed) {
   static constexpr const char* ids[] = {"terrain", "buildings", "objects",
-                                        "herds", "sea"};
+                                        "herds", "sea", "sky"};
   ImGui::Indent(12.0f);
   for (const PCG::StageType type :
        {PCG::StageType::Surface, PCG::StageType::InstanceSpawner,
@@ -801,6 +817,18 @@ static void _DrawSpawner(ResourceID id) {
       },
       "At most this many active at once, the nearest; 0: no cap");
   spawner.max_active = static_cast<uint32_t>(std::max(max_active, 0));
+  activation |= IMComponents::Checkbox("HLOD", &spawner.hlod);
+  if (spawner.hlod) {
+    static const IMComponents::AssetKind model = {
+        "Sphere", ICON_FA_CUBE,
+        EditorIcons::GetAssetExtensions(EditorIcons::AssetKind::Model)};
+    activation |= IMComponents::AssetField(
+        "HLOD Model", spawner.hlod_source, model,
+        [] { return Runtime::Project().Files(model.extensions); },
+        "What stands in for each inactive one, at its extent (a model of "
+        "radius 1 covers a planet), in the colour its system gives it; "
+        "none: a sphere");
+  }
   if (activation)
     Runtime::Project().MarkSceneDirty();
   changed |= ImGui::Button("Regenerate");
@@ -1011,7 +1039,9 @@ void Draw(ResourceID id) {
   ImGui::PopID();
 }
 
-void Create(VolumeComponent& volume, PCG::GeneratorType type) {
+void Create(Entity entity, PCG::GeneratorType type) {
+  auto& ecs = ECS::Main();
+  VolumeComponent& volume = ecs.Get<VolumeComponent>(entity);
   auto [id, resource] =
       EngineContext::resourceManager().Create<PCG::GeneratorResource>(
           PCG::GetGeneratorTypeName(type));
@@ -1022,9 +1052,16 @@ void Create(VolumeComponent& volume, PCG::GeneratorType type) {
     case PCG::GeneratorType::Craft:
       resource->SetGenerator(std::make_unique<ProcWorld::CraftGenerator>());
       break;
-    case PCG::GeneratorType::Planet:
-      resource->SetGenerator(std::make_unique<ProcWorld::PlanetGenerator>());
+    case PCG::GeneratorType::Planet: {
+      auto planet = std::make_unique<ProcWorld::PlanetGenerator>();
+      if (!ecs.Has<ActivationComponent>(entity))
+        ecs.Add<ActivationComponent>(entity).distance =
+            planet->terrain.generation_radius;
+      if (!ecs.Has<HlodComponent>(entity))
+        ecs.Add<HlodComponent>(entity);
+      resource->SetGenerator(std::move(planet));
       break;
+    }
     case PCG::GeneratorType::Spawner:
       resource->SetGenerator(std::make_unique<PCG::SpawnerGenerator>());
       break;
@@ -1040,7 +1077,8 @@ Entity AddGenerator(Entity world, PCG::GeneratorType type) {
   auto& ecs = ECS::Main();
   const Entity entity =
       std::get<0>(ecs.CreateEntity(PCG::GetGeneratorTypeName(type), world));
-  Create(ecs.Add<VolumeComponent>(entity), type);
+  ecs.Add<VolumeComponent>(entity);
+  Create(entity, type);
   return entity;
 }
 

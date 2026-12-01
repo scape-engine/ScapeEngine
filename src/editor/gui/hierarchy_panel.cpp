@@ -584,8 +584,10 @@ const char* HierarchyPanel::EntityDataIcon(const HierarchyItem& item) const {
   if (e.Has<CameraComponent>())
     return ICON_FA_CAMERA_RETRO;
   if (e.Has<PointLightComponent>() || e.Has<DirectionalLightComponent>() ||
-      e.Has<SkyLightComponent>())
+      e.Has<SkyLightComponent>() || e.Has<SkyAtmosphereComponent>())
     return ICON_FA_SUN;
+  if (e.Has<VolumetricCloudComponent>())
+    return ICON_FA_CLOUD;
   if (e.Has<MeshRendererComponent>())
     return ICON_FA_DRAW_POLYGON;
   return nullptr;
@@ -699,6 +701,14 @@ void HierarchyPanel::RenderPopupMenu() {
       if (PopupMenu::ItemLight("Spotlight"))
         CreateEntity("Spotlight",
                      [](Entity e) { ECS::Main().Add<SpotlightComponent>(e); });
+      if (PopupMenu::ItemLight("Sky Atmosphere"))
+        CreateEntity("Sky Atmosphere", [](Entity e) {
+          ECS::Main().Add<SkyAtmosphereComponent>(e);
+        });
+      if (PopupMenu::ItemLight("Volumetric Cloud"))
+        CreateEntity("Volumetric Cloud", [](Entity e) {
+          ECS::Main().Add<VolumetricCloudComponent>(e);
+        });
 
       PopupMenu::EndMenu();
     }

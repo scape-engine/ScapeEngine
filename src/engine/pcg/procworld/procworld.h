@@ -173,6 +173,11 @@ private:
     // entity: no sea
     std::shared_ptr<const Worldgen::WaterWaveSettings> water_waves;
     Entity sea = entt::null;
+    // Its sky (SkyStage), on the sphere of sky_radius; the content's cloud
+    // cover, < 0: none. Null entity: no sky
+    Entity sky = entt::null;
+    float sky_radius = 0.0f;
+    float sky_cover = -1.0f;
     // Its weather events: the schedule and kinds it was built with, the
     // events around the world clock, and the kind picked for the event that
     // warned at `picked_warning`
@@ -184,10 +189,8 @@ private:
     int picked_kind = -1;
     float picked_intensity = 0.0f;
     // Whether it streams (its ActivationComponent's, true without one);
-    // inactive, it keeps its content and shows a stand-in sphere
+    // inactive, it keeps its content and its HLOD shows
     bool active = true;
-    Entity proxy = entt::null;
-    MaterialHandle proxy_material = INVALID_MATERIAL;
   };
 
   // A craft volume's fleet: picked on a worker, then made a few craft per
@@ -215,9 +218,8 @@ private:
               bool reload, std::shared_ptr<const PCG::EditLayer> edits);
   // The weather event at `now` (seconds on the world clock)
   void Weather(PlanetGenerator& generator, PlanetState& state, double now);
-  // An inactive planet's stand-in: a sphere of its radius in its tile
-  // colours
-  void Proxy(Entity volume, PlanetState& state);
+  // Its HLOD's colour, when it takes the system's: its tile colours' mean
+  void HlodColour(Entity volume, const PlanetState& state);
   // The water's state at `now`, blending into a new one; the sea's waves
   // move towards it
   void Water(PlanetGenerator& generator, const PlanetState& state, double now);

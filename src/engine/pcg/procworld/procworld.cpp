@@ -14,9 +14,12 @@
 #include "engine/core/logger.h"
 #include "engine/ecs/components/activation_component.h"
 #include "engine/ecs/components/fade_component.h"
+#include "engine/ecs/components/hlod_component.h"
 #include "engine/ecs/components/mesh_renderer_component.h"
 #include "engine/ecs/components/procedural_instance_component.h"
+#include "engine/ecs/components/sky_atmosphere_component.h"
 #include "engine/ecs/components/volume_component.h"
+#include "engine/ecs/components/volumetric_cloud_component.h"
 #include "engine/ecs/components/wave_field_component.h"
 #include "engine/paging/cell_jobs.h"
 #include "engine/paging/frame_budget.h"
@@ -24,6 +27,7 @@
 #include "engine/paging/viewers.h"
 #include "engine/renderer/material/material_registry.h"
 #include "engine/scene/model_entity_factory.h"
+#include "engine/scene/sky_json.h"
 #include "engine/pcg/generator_resource.h"
 #include "engine/time/time.h"
 
@@ -85,6 +89,35 @@ static bool _LoadContent(const std::filesystem::path& root,
     return false;
   }
   return true;
+}
+
+// The planet's sky entity's components: its stage's settings, the
+// content's cloud cover (< 0: none, the stage's), then the hand overrides
+// (null: none) on the "atmosphere" and "clouds" fields, on the planet of
+// `radius` at the entity
+// TODO: the planet's sky colour tables (SkyColourIndices) for the scattering
+// colours; the three cloud layers (coverage2, coverage3, offsets) as layers;
+// rate_of_change as cover changing over time
+static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
+                    float radius, float cover,
+                    const nlohmann::json* overrides) {
+  auto& atmosphere = ecs.Get<SkyAtmosphereComponent>(sky);
+  auto& clouds = ecs.Get<VolumetricCloudComponent>(sky);
+  atmosphere = stage.atmosphere;
+  clouds = stage.clouds;
+  if (stage.content_cover && cover >= 0.0f)
+    clouds.coverage_ = cover;
+  if (overrides) {
+    nlohmann::json settings = {{"atmosphere", atmosphere},
+                               {"clouds", clouds}};
+    settings.merge_patch(*overrides);
+    atmosphere = settings["atmosphere"].get<SkyAtmosphereComponent>();
+    clouds = settings["clouds"].get<VolumetricCloudComponent>();
+  }
+  atmosphere.transform_mode_ =
+      AtmosphereTransformMode::PlanetCenterAtComponentTransform;
+  atmosphere.ground_radius_ = radius;
+  clouds.planet_radius_ = radius;
 }
 
 static uint64_t _CellKey(const Worldgen::PlanetCell& cell) {
@@ -312,7 +345,6 @@ void Subsystem::Update() {
       return false;
     if (ecs.Reg().valid(volume))
       Clear(volume);
-    MaterialRegistry::Instance().Unregister(entry.second.proxy_material);
     return true;
   });
 
@@ -355,9 +387,8 @@ void Subsystem::Update() {
       if (active) {
         Weather(planet, state, now);
         Water(planet, state, now);
-      } else {
-        Proxy(entity, state);
       }
+      HlodColour(entity, state);
       volume.dirty = false;
     } else if (is_type(generator, PCG::GeneratorType::Craft)) {
       auto& craft = static_cast<CraftGenerator&>(*generator);
@@ -464,9 +495,9 @@ void Subsystem::Water(PlanetGenerator& generator, const PlanetState& state,
                             field.state < 0 ? 0.0f : rules.blend_time);
 }
 
-void Subsystem::Proxy(Entity volume, PlanetState& state) {
-  auto& ecs = ECS::Main();
-  if (ecs.Reg().valid(state.proxy) || !state.content)
+void Subsystem::HlodColour(Entity volume, const PlanetState& state) {
+  auto* hlod = ECS::Main().Reg().try_get<HlodComponent>(volume);
+  if (!hlod || !hlod->system_colour_ || !state.content)
     return;
   // The mean of its tile colours (sRGB), grey when it has none
   glm::vec3 sum(0.0f);
@@ -476,21 +507,8 @@ void Subsystem::Proxy(Entity volume, PlanetState& state) {
       sum += glm::pow(glm::vec3(colour), glm::vec3(2.2f));
       ++count;
     }
-  Content::MaterialData material;
-  material.is_pbr = true;
-  material.roughness = 0.9f;
-  material.base_color =
+  hlod->colour_ =
       glm::vec4(count ? sum / static_cast<float>(count) : glm::vec3(0.5f), 1);
-  auto& registry = MaterialRegistry::Instance();
-  registry.Unregister(state.proxy_material);
-  state.proxy_material = registry.Register(material);
-
-  auto [proxy, transform] = ecs.CreateEntity("Proxy", volume);
-  ecs.Add<ProceduralInstanceComponent>(proxy, volume, "proxy");
-  transform.scale_ = glm::vec3(state.content->radius);
-  ModelEntityFactory::AttachPrimitive(ecs, proxy, "sphere");
-  ecs.Get<MeshRendererComponent>(proxy).material_ = state.proxy_material;
-  state.proxy = proxy;
 }
 
 void Subsystem::Clear(Entity volume) {
@@ -811,6 +829,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     state.water_states = nullptr;
     state.water_waves = nullptr;
     state.sea = entt::null;  // destroyed by Clear
+    state.sky = entt::null;
     generator.water_state = generator.water_state_from = -1;
     state.weather_events = {.never = true};
     state.weather_event_kinds = {};
@@ -871,6 +890,19 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
             content->radius + content->terrain.sea_level,
             generator.sea.water);
         state.sea = sea;
+      }
+      // Its sky; the content's cloud cover when it has cloud ranges
+      if (state.active && content->radius > 0.0f) {
+        auto [sky, transform] = ecs.CreateEntity("Sky", volume);
+        ecs.Add<ProceduralInstanceComponent>(sky, volume, "sky");
+        ecs.Add<SkyAtmosphereComponent>(sky);
+        ecs.Add<VolumetricCloudComponent>(sky);
+        state.sky = sky;
+        state.sky_radius = content->radius;
+        state.sky_cover =
+            planet.clouds_max == Worldgen::Clouds{}
+                ? -1.0f
+                : std::clamp(built.clouds.coverage1, 0.0f, 1.0f);
       }
       if (planet.buildings.active) {
         content->buildings = built.buildings;
@@ -1570,6 +1602,16 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
   // A stage that is off shows nothing of what it keeps
   const float fade = generator.fade_time;
   _ShowStage(ecs, state.sea, generator.sea.enabled, fade);
+  _ShowStage(ecs, state.sky, generator.sky.enabled, fade);
+  if (ecs.Reg().valid(state.sky)) {
+    const nlohmann::json* overrides = nullptr;
+    if (state.edits)
+      if (const auto it = state.edits->settings_.find("sky");
+          it != state.edits->settings_.end())
+        overrides = &it->second;
+    _SetSky(ecs, state.sky, generator.sky, state.sky_radius, state.sky_cover,
+            overrides);
+  }
   for (const auto& entry : state.herds)
     _ShowStage(ecs, entry.second.entity, herds.enabled, fade);
   for (const auto& entry : state.placements)

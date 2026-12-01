@@ -9,10 +9,12 @@
 #include "engine/core/view_ids.h"
 #include "engine/ecs/ecs_collection.h"
 #include "engine/renderer/draw_list.h"
+#include "engine/renderer/clouds/volumetric_cloud_pass.h"
 #include "engine/renderer/frame_graph.h"
 #include "engine/renderer/passes/pick_pass.h"
 #include "engine/renderer/passes/pre_pass.h"
 #include "engine/renderer/passes/ssao_pass.h"
+#include "engine/renderer/skybox/atmosphere.h"
 #include "engine/transform/transform_system.h"
 
 // Reference grid appearance (world units)
@@ -116,6 +118,7 @@ private:
   void RenderPrePassNode(const Node::Context& context);
   void RenderSSAONode(const Node::Context& context);
   void RenderForwardNode(const Node::Context& context);
+  void RenderCloudsNode(const Node::Context& context);
   void RenderWaterNode(const Node::Context& context);
   void RenderSelectionOutlineNode(const Node::Context& context);
   void RenderGizmosNode(const Node::Context& context);
@@ -196,6 +199,16 @@ private:
   std::optional<glm::vec2> pick_pixel_;
   SSAOPass ssao_pass_;
   AmbientOcclusionSettings ambient_occlusion_;
+
+  // The sky the sky light last captured; a new capture once it changes
+  std::optional<AtmosphereView> captured_sky_;
+  glm::vec3 captured_viewpoint_ = glm::vec3(0.0f);
+
+  // This frame's sky and cloud layer (gathered in the pre-pass and forward
+  // nodes), drawn by the clouds node
+  AtmosphereView sky_;
+  CloudLayerView clouds_;
+  VolumetricCloudPass cloud_pass_;
 };
 
 #endif  // SCENE_VIEW_PIPELINE_H

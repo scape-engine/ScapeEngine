@@ -5,6 +5,7 @@
 
 #include "engine/context/engine_context.h"
 #include "engine/ecs/components/activation_component.h"
+#include "engine/ecs/components/hlod_component.h"
 #include "engine/ecs/components/procedural_instance_component.h"
 #include "engine/pcg/generator_profile.h"
 #include "engine/pcg/generator_resource.h"
@@ -88,6 +89,11 @@ void SpawnerSystem::Update() {
         auto& activation = ecs.Get<ActivationComponent>(spawned.entity);
         activation.distance = spawner->activation_distance;
         activation.max_active = spawner->max_active;
+        if (!spawner->hlod)
+          ecs.Reg().remove<HlodComponent>(spawned.entity);
+        else
+          ecs.Reg().get_or_emplace<HlodComponent>(spawned.entity).source_ =
+              spawner->hlod_source;
       }
   }
 }

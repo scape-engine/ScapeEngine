@@ -3,6 +3,7 @@
 // Include after common.sh
 
 #include "../includes/sky_light.sh"
+#include "../includes/sky_irradiance.sh"
 
 //
 // LIGHT LIMITS (check light.cpp to match constants)
@@ -25,7 +26,6 @@ uniform vec4 u_viewPos;  // xyz = camera position
 uniform vec4 u_skyLight;        // rgb = color * intensity, w = 1 if enabled
 uniform vec4 u_skyLightParams;  // x = last prefiltered mip
 
-SAMPLER2D(s_skySH, 5);
 SAMPLERCUBE(s_skyPrefilter, 6);
 
 // Ambient occlusion of the sky light (screen space)
@@ -112,6 +112,10 @@ vec3 DirectLight(vec3 N, vec3 V, vec3 L, vec3 light, vec3 diffuseColor,
     // Light values are display-referred: a white diffuse surface facing a
     // light of intensity 1 reflects its color, hence the * PI
     // TODO: physical light units (lux, candela) with camera exposure
+    // TODO: the scene has no exposure or tone mapping (each shader writes
+    // display values, brighter clips; only the sky has exposure and ACES):
+    // an HDR scene target, then one exposure and tone mapping pass for the
+    // scene and the sky (UE's post process)
     return (diffuse + specular) * light * NoL * PI;
 }
 
@@ -167,19 +171,6 @@ vec3 CalcSpotLight(int idx, vec3 fragPos, vec3 N, vec3 V, vec3 diffuseColor,
 //
 // SKY LIGHT
 //
-
-// Diffuse sky radiance for a normal, from the projected SH
-vec3 SkyIrradiance(vec3 normal)
-{
-    vec3 irradiance = vec3_splat(0.0);
-    for (int i = 0; i < 9; ++i)
-    {
-        vec2 uv = vec2((float(i) + 0.5) / 9.0, 0.5);
-        vec3 coefficient = texture2DLod(s_skySH, uv, 0.0).rgb;
-        irradiance += coefficient * ShCosineLobe(i) * ShBasis(i, normal);
-    }
-    return max(irradiance, vec3_splat(0.0));
-}
 
 // Split sum environment BRDF, analytic fit (Karis, mobile)
 vec3 EnvBRDFApprox(vec3 specularColor, float roughness, float NoV)

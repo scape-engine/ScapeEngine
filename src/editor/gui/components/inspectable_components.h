@@ -19,12 +19,17 @@ void DrawDirectionalLightComponent(
 void DrawPointLightComponent(Entity entity, PointLightComponent& point_light);
 void DrawSpotlightComponent(Entity entity, SpotlightComponent& spotlight);
 void DrawSkylightComponent(Entity entity, SkyLightComponent& skylight);
+void DrawSkyAtmosphereComponent(Entity entity,
+                                SkyAtmosphereComponent& atmosphere);
+void DrawVolumetricCloudComponent(Entity entity,
+                                  VolumetricCloudComponent& clouds);
 void DrawPCGWorldComponent(Entity entity, PCGWorldComponent& world);
 void DrawVolumeComponent(Entity entity, VolumeComponent& volume);
 void DrawAnimatorComponent(Entity entity, AnimatorComponent& animator);
 void DrawFadeComponent(Entity entity, FadeComponent& fade);
 void DrawViewerComponent(Entity entity, ViewerComponent& viewer);
 void DrawActivationComponent(Entity entity, ActivationComponent& activation);
+void DrawHlodComponent(Entity entity, HlodComponent& hlod);
 void DrawProceduralInstanceComponent(Entity entity,
                                      ProceduralInstanceComponent& instance);
 
@@ -60,6 +65,12 @@ void Headline(const std::string& label);
 
 // Sampling and foot planting settings, also drawn for a planet's creatures
 void DrawAnimatorSettings(AnimatorSettings& settings);
+// A sky's settings, as their components show them; `placement`: with where
+// the planet is (off where the planet's generator places it)
+void DrawSkyAtmosphereSettings(SkyAtmosphereComponent& atmosphere,
+                               bool placement);
+void DrawVolumetricCloudSettings(VolumetricCloudComponent& clouds,
+                                 bool placement);
 // TODO: velocity component, box collider, sphere collider, rigidbody, audio
 // listener, audio source
 

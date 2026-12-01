@@ -126,6 +126,10 @@ void EntityInspectable::RenderDynamicContent(ImDrawList& draw_list) {
       InspectableComponents::FindOrigin(item.entity.Handle()).volume !=
       entt::null;
   InspectableComponents::AllowRemoving(!generated);
+  // A planet's sky: its components' edits become overrides
+  const std::optional<nlohmann::json> settings =
+      generated ? InstanceEdits::Settings(item.entity.Handle())
+                : std::nullopt;
   for (const auto& key : keys_ordered) {
     auto it = registry.find(key);
     if (it != registry.end()) {
@@ -139,6 +143,8 @@ void EntityInspectable::RenderDynamicContent(ImDrawList& draw_list) {
       ImGui::EndDisabled();
     }
   }
+  if (settings)
+    InstanceEdits::Override(item.entity.Handle(), *settings);
   InspectableComponents::AllowRemoving(true);
 }
 // Its meshes and its children's, in `space` (none past `room`); generators'

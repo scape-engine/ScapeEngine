@@ -36,10 +36,15 @@ constexpr uint8_t COMPUTE = 49;
 
 // For preview thumbnails
 constexpr uint8_t PREVIEW_PASS_BASE = 50;
-constexpr uint8_t PREVIEW_PASS_MAX = 150;
+constexpr uint8_t PREVIEW_PASS_MAX = 148;
 
 // After the opaque scene: water reads its depth and colour
-constexpr uint8_t WATER_PASS = 151;
+constexpr uint8_t WATER_PASS = 149;
+
+// Clouds: ray-marched (offscreen), then blended over the scene and its
+// water
+constexpr uint8_t CLOUDS = 150;
+constexpr uint8_t CLOUD_COMPOSITE = 151;
 // Editor selection, grid and gizmos, on top of everything in the scene
 constexpr uint8_t SCENE_OVERLAY = 152;
 
@@ -57,8 +62,8 @@ constexpr uint8_t UI = 254;
 constexpr uint8_t COUNT = 255;
 
 /// every pass that is rendered into scene_framebuffer_
-inline constexpr std::array<uint8_t, 6> kSceneViews = {
-    SCENE_SKYBOX, SCENE_TERRAIN, WATER_PASS, DEBUG_PASS, SCENE_FORWARD,
-    SCENE_OVERLAY};
+inline constexpr std::array<uint8_t, 7> kSceneViews = {
+    SCENE_SKYBOX,  SCENE_TERRAIN,   WATER_PASS,   DEBUG_PASS,
+    SCENE_FORWARD, CLOUD_COMPOSITE, SCENE_OVERLAY};
 
 }  // namespace ViewID

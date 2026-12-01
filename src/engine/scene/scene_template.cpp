@@ -37,6 +37,7 @@ void SceneTemplate::Create(ECS& world) {
   dir_light.enabled_ = true;
   dir_light.color_ = glm::vec3(1.0f, 0.95f, 0.9f);
   dir_light.intensity_ = 1.0f;
+  dir_light.atmosphere_sun_ = true;
 
   Logger::getInstance().Log(LogLevel::Info,
                             "[SceneTemplate] Default lighting created");

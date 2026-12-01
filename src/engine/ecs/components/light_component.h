@@ -16,7 +16,14 @@ enum class ShadowResolution : uint16_t {
 struct DirectionalLightComponent {
   bool enabled_ = true;
   glm::vec3 color_ = glm::vec3(1.0f);
-  float intensity_ = 5.0f;  // radiance scale
+  // Radiance scale: 1 lights a white surface facing it fully (the scene's
+  // shaders are display-referred, brighter clips)
+  float intensity_ = 1.0f;
+
+  // The sky's sun (UE: Atmosphere Sun Light): its disk, the sky's scattering
+  // and the day cycle follow this light; with none flagged, any enabled
+  // directional light is the sun
+  bool atmosphere_sun_ = false;
 
   // Shadows
   // light-specific parameters

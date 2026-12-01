@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "engine/ecs/components/sky_atmosphere_component.h"
+#include "engine/ecs/components/volumetric_cloud_component.h"
 #include "engine/pcg/generator_base.h"
 #include "engine/pcg/stage.h"
 #include "engine/pcg/procworld/herd_movement.h"
@@ -44,10 +46,53 @@ struct SeaStage : PCG::Stage {
   Water::SurfaceSettings water;
 };
 
+// The planet's sky: a Sky Atmosphere and a Volumetric Cloud layer round its
+// centre, on an entity of their own. The planet sets their ground radius and,
+// when its content has any and content_cover is on, the cloud cover; the
+// rest is these settings, applied as they are edited
+struct SkyStage : PCG::Stage {
+  bool content_cover = true;
+  // Earth's air (UE's defaults) 20 times thinner, scattering 20 times
+  // stronger: Earth's sky from the ground, over a small planet
+  SkyAtmosphereComponent atmosphere = [] {
+    SkyAtmosphereComponent air;
+    air.atmosphere_height_ = 3000.0f;
+    air.rayleigh_scale_height_ = 400.0f;
+    air.mie_scale_height_ = 60.0f;
+    air.rayleigh_scattering_scale_ *= 20.0f;
+    air.mie_scattering_scale_ *= 20.0f;
+    air.mie_absorption_scale_ *= 20.0f;
+    return air;
+  }();
+  // The reference game's layer (set by its renderer, the same on any
+  // planet): 600 m up, 676 m thick, noise tiles of 1275 m and 127.5 m, a
+  // representative height profile and tracing distance. Its extinction
+  // peaks at 0.5 per metre; a little lower here for softer clouds. Its
+  // light keeps exp(-0.1 * depth) through the cloud: the occlusion of the
+  // multiple scattering octaves
+  // TODO: above the terrain's highest point once the terrain settings give
+  // it; its 16 height profiles picked by the weather
+  VolumetricCloudComponent clouds = [] {
+    VolumetricCloudComponent layer;
+    layer.height_profile_ = glm::vec4(0.03f, 0.35f, 0.4f, 0.6f);
+    layer.phase_g_ = 0.9f;
+    layer.phase_g2_ = -0.3f;
+    layer.multi_scattering_occlusion_ = 0.1f;
+    layer.layer_bottom_altitude_ = 600.0f;
+    layer.layer_height_ = 676.0f;
+    layer.shape_scale_ = 1275.0f;
+    layer.detail_scale_ = 127.5f;
+    layer.density_ = 0.3f;
+    layer.tracing_max_distance_ = 11165.0f;
+    layer.wind_ = glm::vec3(1.0f, 0.0f, 0.3f);
+    return layer;
+  }();
+};
+
 // A volume's worldgen planet: regions of its content (JSON, project-relative)
 // load around the viewers, finer the closer they are, and its stages make
-// them into terrain, buildings, objects, herds and a sea. The planet's centre
-// is the volume entity
+// them into terrain, buildings, objects, herds, a sea and a sky. The
+// planet's centre is the volume entity
 class PlanetGenerator : public PCG::Generator {
 public:
   PCG::GeneratorType GetType() const override {
@@ -68,6 +113,8 @@ public:
       return &herds;
     if (name == "sea")
       return &sea;
+    if (name == "sky")
+      return &sky;
     return nullptr;
   }
 
@@ -81,6 +128,7 @@ public:
   // The game's herd level: 1
   HerdStage herds{{PCG::StageType::EntitySpawner, "Creatures", true, 1}};
   SeaStage sea{{PCG::StageType::Surface, "Sea"}};
+  SkyStage sky{{PCG::StageType::EntitySpawner, "Sky"}};
   // Regions building at once on worker threads, nearest first; 0: one per
   // core but one
   int worker_jobs = 0;

@@ -15,6 +15,17 @@ struct adl_serializer<glm::vec3> {
   }
 };
 
+template <>
+struct adl_serializer<glm::vec4> {
+  static void to_json(json& j, const glm::vec4& v) {
+    j = {v.x, v.y, v.z, v.w};
+  }
+  static void from_json(const json& j, glm::vec4& v) {
+    v = glm::vec4(j.at(0).get<float>(), j.at(1).get<float>(),
+                  j.at(2).get<float>(), j.at(3).get<float>());
+  }
+};
+
 // Stored as w, x, y, z
 template <>
 struct adl_serializer<glm::quat> {

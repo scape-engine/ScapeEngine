@@ -6,34 +6,31 @@
 
 #include "engine/memory/resource_manager.h"
 #include "engine/renderer/shaders/shader_manager.h"
+#include "engine/renderer/skybox/atmosphere.h"
 
-// Parameters you may want to read from other passes (terrain/water).
+// Display settings of the sky
 struct SkyboxParams {
-  float _parametersArray[4];  // { Sun Angular Radius, Procedural Bloom,
-                              // Exposure, Time }
-  float _sunColorArray[4];    // sun RGB + intensity (w)
-  float _skyAmbientArray[4];  // ambient RGB (+ unused w)
-  float sunDirShader[4];      // sun direction (xyz, 0)
-  float totalBetaR[4];        // Rayleigh totals (xyz, 0)
-  float totalBetaM[4];        // Mie totals (xyz, 0)
-  float scatterParams[4];     // { g, 0,0,0 }
-  float _cycleTime = 0.0f;
+  float sun_angular_radius = 0.0465f;  // radians
+  float bloom = 1.0f;
+  float exposure = 0.25f;
 };
 
+// Draws the sky: the atmosphere and sun of an AtmosphereView (Rayleigh and
+// Mie scattering, ray-marched; fs_skybox.sc), the stars when it's dark
 class Skybox {
 public:
   Skybox() = default;
 
   void Create(ShaderManager* ShaderManager);
   void Destroy();
-  void Update(float dt);  // Advance time + sun/ambient
 
-  // Tweak skybox params
-  void SetParams(float sunAngularRadius, float proceduralBloom, float exposure,
-      float mieAnisotropy = 0.76f);  // TODO: expose mieAnisotropy to UI?
+  // What to draw from where: the atmosphere and sun, and the viewpoint
+  // (world space) the sky is seen from, captures included
+  void SetView(const AtmosphereView& view, const glm::vec3& viewpoint);
+  const AtmosphereView& GetView() const { return view_; }
 
-  // Recompute sun direction, luminance, ambient, and scattering
-  void ComputeSun();
+  void SetParams(const SkyboxParams& params) { params_ = params; }
+  const SkyboxParams& GetParams() const { return params_; }
 
   // Submit a draw for the skybox to the given view.
   // If useInverseViewProj==true: we compute inverse(view/proj) and set
@@ -46,27 +43,8 @@ public:
               const float* projMatrix, bool useInverseViewProj,
               bool capture = false);
 
-  // Give access to the computed parameters (for terrain/water)
-  const SkyboxParams& GetParams() const { return params_; }
-
   // Rebuild quad only
   void CreateFullscreenQuad();
-
-  // Day/night cycle control
-  void SetCycleSpeed(float speed) { cycle_speed_ = speed; }
-  float GetCycleSpeed() const { return cycle_speed_; }
-
-  void SetCyclePaused(bool paused) { cycle_paused_ = paused; }
-  bool IsCyclePaused() const { return cycle_paused_; }
-
-  // Direct time-of-day control
-  // 0.0 = midnight, 0.25 = sunrise, 0.5 = noon,
-  // 0.75 = sunset
-  void SetTimeOfDay(float normalizedTime);
-  float GetTimeOfDay() const;
-
-  // Get time string
-  std::string GetTimeString() const;
 
 private:
   // Geometry for fullscreen quad
@@ -88,27 +66,14 @@ private:
   bgfx::IndexBufferHandle _skyIbh = BGFX_INVALID_HANDLE;
 
   // Uniforms
-  bgfx::UniformHandle _sunDirUniform = BGFX_INVALID_HANDLE;
-  bgfx::UniformHandle _sunLumUniform = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle _paramsUniform = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle _viewInvUniform = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle _projInvUniform = BGFX_INVALID_HANDLE;
-  bgfx::UniformHandle _scatterParamsUniform = BGFX_INVALID_HANDLE;
-  bgfx::UniformHandle _betaRUniform = BGFX_INVALID_HANDLE;
-  bgfx::UniformHandle _betaMUniform = BGFX_INVALID_HANDLE;
+  Atmosphere::Uniforms atmosphere_uniforms_;
 
-  // Stored values/params
-  SkyboxParams params_{};
-
-  float cycle_speed_ = 0.05f;
-  bool cycle_paused_ = false;
-
-  // Constants
-  const float H_R = 8000.0f;
-  const float H_M = 1200.0f;
-  const float k_betaR_per_meter[3] = {5.8e-6f, 13.5e-6f, 33.1e-6f};
-  const float MieColoration[3] = {1.0f, 0.95f, 0.85f};
-  const float MieBaseDensity = 20.0e-6f;
+  SkyboxParams params_;
+  AtmosphereView view_;
+  glm::vec3 viewpoint_ = glm::vec3(0.0f);
 };
 
 #endif  // SKYBOX_H

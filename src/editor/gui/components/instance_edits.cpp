@@ -22,7 +22,10 @@
 #include "engine/ecs/components/fade_component.h"
 #include "engine/ecs/components/instance_source_component.h"
 #include "engine/ecs/components/instanced_mesh_component.h"
+#include "engine/ecs/components/sky_atmosphere_component.h"
 #include "engine/ecs/components/volume_component.h"
+#include "engine/ecs/components/volumetric_cloud_component.h"
+#include "engine/scene/sky_json.h"
 #include "engine/pcg/pcg_engine.h"
 #include "engine/ecs/world.h"
 
@@ -395,6 +398,102 @@ void DrawLayer(PCG::GeneratorResource& resource, size_t orphans) {
     resource.edit_layer_ = std::make_shared<PCG::EditLayer>();
     Runtime::Project().MarkSceneDirty();
   }
+}
+
+namespace {
+
+// The generator of the generated entity's stage, and the stage
+struct SettingsTarget {
+  Entity volume = entt::null;
+  PCG::GeneratorResource* resource = nullptr;
+  std::string stage;
+};
+
+std::optional<SettingsTarget> _SettingsTarget(Entity entity) {
+  auto& ecs = ECS::Main();
+  const InspectableComponents::GeneratedOrigin origin =
+      InspectableComponents::FindOrigin(entity);
+  // The stages whose entity takes overrides
+  if (origin.volume == entt::null || origin.stage != "sky" ||
+      !ecs.Has<SkyAtmosphereComponent>(entity) ||
+      !ecs.Has<VolumetricCloudComponent>(entity))
+    return std::nullopt;
+  auto resource =
+      EngineContext::resourceManager().GetResourceAs<PCG::GeneratorResource>(
+          ecs.Get<VolumeComponent>(origin.volume).generator_id);
+  if (!resource)
+    return std::nullopt;
+  return SettingsTarget{origin.volume, resource.get(), origin.stage};
+}
+
+// A copy of the generator's layer with the stage's overrides changed,
+// handed to the generator
+void _ChangeSettings(const SettingsTarget& target,
+                     const std::function<void(nlohmann::json&)>& change) {
+  PCG::GeneratorResource& resource = *target.resource;
+  auto layer = resource.edit_layer_
+                   ? std::make_shared<PCG::EditLayer>(*resource.edit_layer_)
+                   : std::make_shared<PCG::EditLayer>();
+  nlohmann::json& overrides = layer->settings_[target.stage];
+  if (!overrides.is_object())
+    overrides = nlohmann::json::object();
+  change(overrides);
+  if (overrides.empty())
+    layer->settings_.erase(target.stage);
+  if (resource.edits_.empty())
+    resource.edits_ =
+        "edits/" +
+        ECS::Main().Get<TransformComponent>(target.volume).name_ + ".edits";
+  resource.edit_layer_ = std::move(layer);
+  Runtime::Project().MarkSceneDirty();
+}
+
+}  // namespace
+
+std::optional<nlohmann::json> Settings(Entity entity) {
+  if (!_SettingsTarget(entity))
+    return std::nullopt;
+  auto& ecs = ECS::Main();
+  return nlohmann::json{
+      {"atmosphere", ecs.Get<SkyAtmosphereComponent>(entity)},
+      {"clouds", ecs.Get<VolumetricCloudComponent>(entity)}};
+}
+
+void Override(Entity entity, const nlohmann::json& before) {
+  const auto target = _SettingsTarget(entity);
+  const auto after = Settings(entity);
+  if (!target || !after || *after == before)
+    return;
+  const nlohmann::json patch = PCG::SettingsPatch(before, *after);
+  _ChangeSettings(*target, [&](nlohmann::json& overrides) {
+    overrides.merge_patch(patch);
+  });
+}
+
+void DrawSettingsOverrides(Entity entity) {
+  const auto target = _SettingsTarget(entity);
+  if (!target)
+    return;
+  const auto& layer = target->resource->edit_layer_;
+  size_t count = 0;
+  if (layer)
+    if (const auto it = layer->settings_.find(target->stage);
+        it != layer->settings_.end()) {
+      PCG::EditLayer just;
+      just.settings_[target->stage] = it->second;
+      count = just.Count();
+    }
+  ImGui::PushTextWrapPos(0.0f);
+  ImGui::TextDisabled(
+      "Its components' edits override its stage's settings for this planet "
+      "only, kept in the generator's edits; the stage holds the defaults");
+  ImGui::PopTextWrapPos();
+  IMComponents::KeyValue("Overrides", std::to_string(count));
+  if (count > 0 &&
+      IMComponents::ButtonBig("Revert All", "Back to its stage's settings"))
+    _ChangeSettings(*target, [](nlohmann::json& overrides) {
+      overrides = nlohmann::json::object();
+    });
 }
 
 void Update() {

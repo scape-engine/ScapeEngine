@@ -95,15 +95,23 @@ public:
                      const InstanceKey& key);
   // The point's edit, or the addition, goes
   void Revert(const std::string& stage, uint64_t cell, const InstanceKey& key);
-  // Its edits and additions
+  // Its edits and additions, and the fields its settings override
   size_t Count() const;
   // The objects the stage's replacements and additions name
   std::vector<std::string> Objects(const std::string& stage) const;
-  bool Empty() const { return stages_.empty(); }
+  bool Empty() const { return stages_.empty() && settings_.empty(); }
 
   // By stage, then cell
   std::map<std::string, std::map<uint64_t, CellEdits>> stages_;
+  // Overrides on the settings of the one entity a stage makes (a planet's
+  // sky), by stage: JSON objects merged over its settings (merge patch)
+  std::map<std::string, nlohmann::json> settings_;
 };
+
+// The fields of `after` that differ from `before`, objects compared field
+// by field (a merge patch from `before` to `after`, which never removes)
+nlohmann::json SettingsPatch(const nlohmann::json& before,
+                             const nlohmann::json& after);
 
 nlohmann::json WriteEditLayer(const EditLayer& layer);
 // False, leaving the layer empty, when `in` isn't an edit layer

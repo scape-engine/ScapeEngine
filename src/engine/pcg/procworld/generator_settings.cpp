@@ -7,6 +7,7 @@
 #include "engine/pcg/procworld/region_generator.h"
 #include "engine/pcg/procworld/star_system_source.h"
 #include "engine/scene/glm_json.h"
+#include "engine/scene/sky_json.h"
 
 namespace ProcWorld {
 
@@ -183,6 +184,11 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
       read("objects", planet.objects).value("assets", planet.objects.assets);
   _ReadCreatures(read("herds", planet.herds), planet.herds.creatures);
   _ReadWater(read("sea", planet.sea), planet.sea.water);
+  const nlohmann::json sky = read("sky", planet.sky);
+  planet.sky.content_cover =
+      sky.value("content_cover", planet.sky.content_cover);
+  planet.sky.atmosphere = sky.value("atmosphere", planet.sky.atmosphere);
+  planet.sky.clouds = sky.value("clouds", planet.sky.clouds);
 }
 
 nlohmann::json WriteSettings(const PCG::Generator& generator) {
@@ -207,6 +213,10 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       herds["creatures"] = _WriteCreatures(planet.herds.creatures);
       nlohmann::json sea = PCG::WriteStage(planet.sea);
       sea["water"] = _WriteWater(planet.sea.water);
+      nlohmann::json sky = PCG::WriteStage(planet.sky);
+      sky["content_cover"] = planet.sky.content_cover;
+      sky["atmosphere"] = planet.sky.atmosphere;
+      sky["clouds"] = planet.sky.clouds;
       return {{"type", "Planet"},
               {"content", planet.content_path},
               // By name, so a profile's overrides patch single settings
@@ -215,7 +225,8 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
                 {"buildings", PCG::WriteStage(planet.buildings)},
                 {"objects", objects},
                 {"herds", herds},
-                {"sea", sea}}},
+                {"sea", sea},
+                {"sky", sky}}},
               {"worker_jobs", planet.worker_jobs},
               {"fade_time", planet.fade_time},
               {"planet", planet.planet_path},
@@ -251,7 +262,9 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
               {"edits_folder", spawner.edits_folder},
               {"activation",
                {{"distance", spawner.activation_distance},
-                {"max_active", spawner.max_active}}}};
+                {"max_active", spawner.max_active},
+                {"hlod", spawner.hlod},
+                {"hlod_source", spawner.hlod_source}}}};
     }
     case PCG::GeneratorType::Graph: {
       const auto& graph = static_cast<const PCG::GeneratorGraph&>(generator);
@@ -333,6 +346,8 @@ void ReadSettings(PCG::Generator& generator, const nlohmann::json& in) {
         spawner->activation_distance =
             it->value("distance", spawner->activation_distance);
         spawner->max_active = it->value("max_active", spawner->max_active);
+        spawner->hlod = it->value("hlod", spawner->hlod);
+        spawner->hlod_source = it->value("hlod_source", spawner->hlod_source);
       }
       break;
     }

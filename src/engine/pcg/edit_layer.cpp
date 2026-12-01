@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <functional>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -92,7 +93,34 @@ size_t EditLayer::Count() const {
   for (const auto& [stage, cells] : stages_)
     for (const auto& [cell, edits] : cells)
       count += edits.edits.size() + edits.additions.size();
+  const std::function<size_t(const nlohmann::json&)> fields =
+      [&](const nlohmann::json& value) -> size_t {
+    if (!value.is_object())
+      return 1;
+    size_t sum = 0;
+    for (const auto& field : value)
+      sum += fields(field);
+    return sum;
+  };
+  for (const auto& [stage, settings] : settings_)
+    count += fields(settings);
   return count;
+}
+
+nlohmann::json SettingsPatch(const nlohmann::json& before,
+                             const nlohmann::json& after) {
+  nlohmann::json patch = nlohmann::json::object();
+  for (const auto& [key, value] : after.items()) {
+    const auto old = before.find(key);
+    if (old != before.end() && old->is_object() && value.is_object()) {
+      nlohmann::json inner = SettingsPatch(*old, value);
+      if (!inner.empty())
+        patch[key] = std::move(inner);
+    } else if (old == before.end() || *old != value) {
+      patch[key] = value;
+    }
+  }
+  return patch;
 }
 
 std::vector<std::string> EditLayer::Objects(
@@ -150,11 +178,15 @@ nlohmann::json WriteEditLayer(const EditLayer& layer) {
     }
     stages[stage] = std::move(out);
   }
-  return {{"stages", std::move(stages)}};
+  nlohmann::json out = {{"stages", std::move(stages)}};
+  if (!layer.settings_.empty())
+    out["settings"] = layer.settings_;
+  return out;
 }
 
 bool ReadEditLayer(const nlohmann::json& in, EditLayer& layer) {
   layer.stages_.clear();
+  layer.settings_.clear();
   const auto stages = in.find("stages");
   if (!in.is_object() || stages == in.end() || !stages->is_object())
     return false;
@@ -186,8 +218,14 @@ bool ReadEditLayer(const nlohmann::json& in, EditLayer& layer) {
                                      a.value("seed", uint64_t{0}),
                                      a.at("matrix").get<PointMatrix>()});
       }
+    if (const auto settings = in.find("settings");
+        settings != in.end() && settings->is_object())
+      for (const auto& [stage, overrides] : settings->items())
+        if (overrides.is_object())
+          layer.settings_[stage] = overrides;
   } catch (const std::exception&) {
     layer.stages_.clear();
+    layer.settings_.clear();
     return false;
   }
   return true;
@@ -195,6 +233,7 @@ bool ReadEditLayer(const nlohmann::json& in, EditLayer& layer) {
 
 bool LoadEditLayer(const std::filesystem::path& path, EditLayer& layer) {
   layer.stages_.clear();
+  layer.settings_.clear();
   std::ifstream file(path);
   if (!file)
     return true;

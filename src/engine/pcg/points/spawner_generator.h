@@ -56,6 +56,11 @@ public:
   // the nearest (0: no cap)
   float activation_distance = 0.0f;
   uint32_t max_active = 0;
+  // Each one's HlodComponent, shown while it is inactive: a project-relative
+  // model or "primitive:<shape>" (empty: a sphere), in the colour its
+  // system gives it; none without `hlod`
+  bool hlod = true;
+  std::string hlod_source;
 
   // State, written by its spawner system
   std::string error;

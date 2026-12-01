@@ -53,6 +53,7 @@
 #include "engine/renderer/material/material_registry.h"
 #include "engine/renderer/shadows/shadow_map.h"
 #include "engine/renderer/skybox/skybox.h"
+#include "engine/renderer/skybox/time_of_day.h"
 #include "engine/renderer/compute/compute_buffer_registry.h"
 #include "engine/renderer/texture/texture_registry.h"
 #include "engine/time/time.h"
@@ -272,7 +273,8 @@ void UpdateGlobalResources() {
   // Get delta time from time
   float dt = Time::Deltaf();
 
-  g_default_skybox.Update(dt);
+  // The day cycle turns the sky's sun light
+  TimeOfDay::Update(ECS::Main(), dt);
   // TODO: g_terrain.Update(dt); g_water.Update(dt);
 }
 

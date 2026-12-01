@@ -22,6 +22,7 @@
 
 #include "generator_properties.h"
 #include "im_components.h"
+#include "instance_edits.h"
 
 #include "engine/animation/animation.h"
 #include "engine/ecs/components/instance_source_component.h"
@@ -335,6 +336,10 @@ void DrawDirectionalLightComponent(
 
     IMComponents::Input("Intensity", directional_light.intensity_);
     IMComponents::ColorPicker("Color", directional_light.color_);
+    IMComponents::Input(
+        "Atmosphere Sun", directional_light.atmosphere_sun_,
+        "The sky's sun: its disk and the sky's light follow this light, and "
+        "the day cycle turns it. Without one, any directional light");
 
     _SpacingS();
     _Headline("Shadows");
@@ -355,6 +360,156 @@ void DrawDirectionalLightComponent(
 
   if (removed)
     _EcsRemove<DirectionalLightComponent>(entity);
+}
+
+void DrawSkyAtmosphereComponent(Entity entity,
+                                SkyAtmosphereComponent& atmosphere) {
+  bool removed = false;
+
+  if (_BeginComponent("Sky Atmosphere", 0, &atmosphere.enabled_, &removed)) {
+    // A generated one is placed by its generator
+    DrawSkyAtmosphereSettings(atmosphere,
+                              FindOrigin(entity).volume == entt::null);
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<SkyAtmosphereComponent>(entity);
+}
+
+void DrawSkyAtmosphereSettings(SkyAtmosphereComponent& atmosphere,
+                               bool placement) {
+  _Headline("Planet");
+  if (placement) {
+    const char* modes[] = {"Planet Top at Entity", "Planet Center at Entity"};
+    int mode = static_cast<int>(atmosphere.transform_mode_);
+    if (IMComponents::Choice("Transform Mode", mode, modes,
+                             IM_ARRAYSIZE(modes),
+                             "Where the entity is: the ground under the sky "
+                             "(flat scenes) or the planet's centre"))
+      atmosphere.transform_mode_ = static_cast<AtmosphereTransformMode>(mode);
+    IMComponents::Drag("Ground Radius", atmosphere.ground_radius_, 1000.0f,
+                       1.0f, 1.0e9f, "%.0f m");
+  }
+  IMComponents::Drag("Atmosphere Height", atmosphere.atmosphere_height_,
+                     100.0f, 1.0f, 1.0e8f, "%.0f m",
+                     "From the ground to the top of the air");
+  IMComponents::ColorPicker("Ground Albedo", atmosphere.ground_albedo_);
+
+  _SpacingS();
+  _Headline("Rayleigh");
+  IMComponents::ColorPicker("Scattering", atmosphere.rayleigh_scattering_);
+  IMComponents::Drag("Scattering Scale",
+                     atmosphere.rayleigh_scattering_scale_, 0.001f, 0.0f,
+                     2.0f, "%.4f /km",
+                     "Molecules: scatter blue most, the sky's colour");
+  IMComponents::Drag("Scale Height", atmosphere.rayleigh_scale_height_,
+                     10.0f, 1.0f, 1.0e6f, "%.0f m",
+                     "The air thins by e every this many metres up");
+
+  _SpacingS();
+  _Headline("Mie");
+  IMComponents::ColorPicker("Mie Scattering", atmosphere.mie_scattering_);
+  IMComponents::Drag("Mie Scattering Scale",
+                     atmosphere.mie_scattering_scale_, 0.0001f, 0.0f, 5.0f,
+                     "%.5f /km", "Aerosols: the haze, brightest round the "
+                     "sun");
+  IMComponents::Drag("Absorption Scale", atmosphere.mie_absorption_scale_,
+                     0.0001f, 0.0f, 5.0f, "%.5f /km");
+  IMComponents::Slider("Anisotropy", atmosphere.mie_anisotropy_, 0.0f,
+                       0.999f, "%.3f",
+                       "How much more is scattered forwards, towards the "
+                       "sun");
+  IMComponents::Drag("Mie Scale Height", atmosphere.mie_scale_height_,
+                     10.0f, 1.0f, 1.0e6f, "%.0f m");
+}
+
+void DrawVolumetricCloudComponent(Entity entity,
+                                  VolumetricCloudComponent& clouds) {
+  bool removed = false;
+
+  if (_BeginComponent("Volumetric Cloud", 0, &clouds.enabled_, &removed)) {
+    DrawVolumetricCloudSettings(clouds,
+                                FindOrigin(entity).volume == entt::null);
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<VolumetricCloudComponent>(entity);
+}
+
+void DrawVolumetricCloudSettings(VolumetricCloudComponent& clouds,
+                                 bool placement) {
+  _Headline("Layer");
+  IMComponents::Drag("Bottom Altitude", clouds.layer_bottom_altitude_,
+                     50.0f, 0.0f, 1.0e7f, "%.0f m",
+                     "From the ground to the bottom of the clouds");
+  IMComponents::Drag("Layer Height", clouds.layer_height_, 50.0f, 1.0f,
+                     1.0e7f, "%.0f m", "From the bottom to the top");
+  IMComponents::DragRange("Bottom Fade", clouds.height_profile_.x,
+                          clouds.height_profile_.y, 0.01f, 0.0f, 1.0f,
+                          "%.2f",
+                          "Where density rises, as fractions of the layer's "
+                          "height: flat bottoms when short");
+  IMComponents::DragRange("Top Fade", clouds.height_profile_.z,
+                          clouds.height_profile_.w, 0.01f, 0.0f, 1.0f,
+                          "%.2f",
+                          "Where density falls: rounded tops when long, "
+                          "thin sheets when both fades are near");
+  if (placement)
+    IMComponents::Drag("Planet Radius", clouds.planet_radius_, 1000.0f, 1.0f,
+                       1.0e9f, "%.0f m",
+                       "Without a Sky Atmosphere on this entity: the "
+                       "ground's radius, the ground at the entity. With "
+                       "one, its planet is used");
+
+  _SpacingS();
+  _Headline("Shape");
+  IMComponents::Slider("Coverage", clouds.coverage_, 0.0f, 1.0f, "%.2f",
+                       "How much of the sky is cloud");
+  IMComponents::Drag("Density", clouds.density_, 0.001f, 0.0f, 10.0f,
+                     "%.4f /m", "Extinction per metre inside a cloud");
+  IMComponents::Drag("Shape Scale", clouds.shape_scale_, 100.0f, 1.0f,
+                     1.0e7f, "%.0f m",
+                     "Metres the cloud pattern repeats over");
+  IMComponents::Drag("Detail Scale", clouds.detail_scale_, 10.0f, 1.0f,
+                     1.0e6f, "%.0f m",
+                     "Metres the edge detail repeats over");
+  IMComponents::Slider("Detail Strength", clouds.detail_strength_, 0.0f,
+                       1.0f, "%.2f", "How much the detail wears edges away");
+  IMComponents::Input("Wind", clouds.wind_, 0.5f,
+                      "Metres per second the clouds drift");
+
+  _SpacingS();
+  _Headline("Lighting");
+  IMComponents::ColorPicker("Albedo", clouds.albedo_);
+  IMComponents::Slider("Phase G", clouds.phase_g_, -0.999f, 0.999f, "%.3f",
+                       "Forward lobe: the silver lining towards the sun");
+  IMComponents::Slider("Phase G2", clouds.phase_g2_, -0.999f, 0.999f,
+                       "%.3f", "Back lobe");
+  IMComponents::Slider("Phase Blend", clouds.phase_blend_, 0.0f, 1.0f,
+                       "%.2f", "0: the forward lobe, 1: the back lobe");
+  IMComponents::Slider("Multiscattering Contribution",
+                       clouds.multi_scattering_contribution_, 0.0f, 1.0f,
+                       "%.2f",
+                       "Light of each further bounce, as UE's: brighter, "
+                       "softer clouds");
+  IMComponents::Slider("Multiscattering Occlusion",
+                       clouds.multi_scattering_occlusion_, 0.0f, 1.0f,
+                       "%.2f", "How much less each bounce is shadowed");
+  IMComponents::Slider("Multiscattering Eccentricity",
+                       clouds.multi_scattering_eccentricity_, 0.0f, 1.0f,
+                       "%.2f", "How much less forward each bounce is");
+
+  _SpacingS();
+  _Headline("Tracing");
+  IMComponents::Drag("Tracing Max Distance", clouds.tracing_max_distance_,
+                     100.0f, 1.0f, 1.0e7f, "%.0f m",
+                     "How far a view ray goes through the layer");
+  IMComponents::Slider("View Sample Count Scale",
+                       clouds.view_sample_count_scale_, 0.05f, 2.0f,
+                       "%.2f", "Of 64 samples per view ray: quality "
+                       "against cost");
 }
 
 void DrawSkylightComponent(Entity entity, SkyLightComponent& skylight) {
@@ -720,9 +875,13 @@ void DrawProceduralInstanceComponent(Entity entity,
   if (!stage)
     return;
   if (_BeginComponent(PCG::StageTypeName(stage->type), 0, &stage->enabled)) {
-    GeneratorProperties::DrawStage(
-        ECS::Main().Get<VolumeComponent>(origin.volume).generator_id,
-        origin.stage);
+    // One whose components take overrides: its settings are theirs
+    if (InstanceEdits::Settings(entity))
+      InstanceEdits::DrawSettingsOverrides(entity);
+    else
+      GeneratorProperties::DrawStage(
+          ECS::Main().Get<VolumeComponent>(origin.volume).generator_id,
+          origin.stage);
     _EndComponent();
   }
 }
@@ -772,6 +931,51 @@ void DrawActivationComponent(Entity entity, ActivationComponent& activation) {
 
   if (removed)
     _EcsRemove<ActivationComponent>(entity);
+}
+
+void DrawHlodComponent(Entity entity, HlodComponent& hlod) {
+  bool removed = false;
+
+  if (_BeginComponent("HLOD", 0, nullptr, &removed)) {
+    // A spawned generator's are its spawner's
+    ImGui::BeginDisabled(
+        ECS::Main().Has<ProceduralInstanceComponent>(entity));
+    static const IMComponents::AssetKind model = {
+        "Sphere", ICON_FA_CUBE,
+        EditorIcons::GetAssetExtensions(EditorIcons::AssetKind::Model)};
+    IMComponents::AssetField(
+        "Model", hlod.source_, model,
+        [] { return Runtime::Project().Files(model.extensions); },
+        "What stands in for the entity while it is inactive (its "
+        "Activation): any model of the project; none: a sphere");
+    IMComponents::Drag("Scale", hlod.scale_, 1.0f, 0.0f, 1.0e7f, "%.1f",
+                       "0: the activation extent (a model of radius 1 then "
+                       "covers a planet)");
+    IMComponents::Checkbox("System Colour", &hlod.system_colour_);
+    if (!hlod.system_colour_) {
+      bool plain = hlod.colour_.a > 0.0f;
+      if (IMComponents::Checkbox("Plain Colour", &plain))
+        hlod.colour_.a = plain ? 1.0f : 0.0f;
+      if (plain) {
+        glm::vec3 colour(hlod.colour_);
+        if (IMComponents::ColorPicker("Colour", colour,
+                                      "One plain material, in place of the "
+                                      "model's own"))
+          hlod.colour_ = glm::vec4(colour, 1.0f);
+      }
+    }
+    ImGui::EndDisabled();
+    if (!ECS::Main().Has<ActivationComponent>(entity)) {
+      IMComponents::Label("Shows only while inactive: add an Activation",
+                          EditorColor::text_dim);
+      if (ImGui::Button("Add Activation"))
+        ECS::Main().Add<ActivationComponent>(entity);
+    }
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<HlodComponent>(entity);
 }
 
 void DrawFadeComponent(Entity entity, FadeComponent& fade) {
@@ -888,7 +1092,7 @@ void DrawVolumeComponent(Entity entity, VolumeComponent& volume) {
             PCG::GeneratorType::Region, PCG::GeneratorType::Spawner,
             PCG::GeneratorType::Graph}) {
         if (ImGui::Button(PCG::GetGeneratorTypeName(type)))
-          GeneratorProperties::Create(volume, type);
+          GeneratorProperties::Create(entity, type);
         ImGui::SameLine();
       }
       ImGui::NewLine();

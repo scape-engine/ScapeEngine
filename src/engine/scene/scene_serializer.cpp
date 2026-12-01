@@ -17,6 +17,7 @@
 #include "engine/core/logger.h"
 #include "engine/ecs/components/activation_component.h"
 #include "engine/ecs/components/fade_component.h"
+#include "engine/ecs/components/hlod_component.h"
 #include "engine/ecs/components/procedural_instance_component.h"
 #include "engine/ecs/components/pcg_world_component.h"
 #include "engine/ecs/components/viewer_component.h"
@@ -27,6 +28,7 @@
 #include "engine/pcg/graph/generator_graph.h"
 #include "engine/pcg/procworld/generator_settings.h"
 #include "engine/scene/glm_json.h"
+#include "engine/scene/sky_json.h"
 
 namespace fs = std::filesystem;
 
@@ -36,8 +38,9 @@ constexpr int scene_version = 1;
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CameraComponent, enabled_, fov_,
                                                 near_plane_, far_plane_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
-    DirectionalLightComponent, enabled_, color_, intensity_, cast_shadows_,
-    shadow_bias_, normal_bias_, shadow_resolution_, shadow_softness_)
+    DirectionalLightComponent, enabled_, color_, intensity_, atmosphere_sun_,
+    cast_shadows_, shadow_bias_, normal_bias_, shadow_resolution_,
+    shadow_softness_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     PointLightComponent, enabled_, color_, intensity_, range_, falloff_,
     cast_shadows_, shadow_bias_, shadow_resolution_, shadow_softness_)
@@ -48,6 +51,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 // extent is its system's, active_ state
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ActivationComponent, distance,
                                                 max_active)
+// The rest is its system's state
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(HlodComponent, source_, scale_,
+                                                colour_, system_colour_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FadeComponent, visibility_,
                                                 target_, duration_,
                                                 destroy_when_hidden_)
@@ -213,10 +219,13 @@ nlohmann::json SceneSerializer::Serialize(ECS& world, const fs::path& root) {
 
     _Write<CameraComponent>(world, entity, out, "camera");
     _Write<DirectionalLightComponent>(world, entity, out, "directional_light");
+    _Write<SkyAtmosphereComponent>(world, entity, out, "sky_atmosphere");
+    _Write<VolumetricCloudComponent>(world, entity, out, "volumetric_cloud");
     _Write<PointLightComponent>(world, entity, out, "point_light");
     _Write<SpotlightComponent>(world, entity, out, "spotlight");
     _Write<FadeComponent>(world, entity, out, "fade");
     _Write<ActivationComponent>(world, entity, out, "activation");
+    _Write<HlodComponent>(world, entity, out, "hlod");
 
     if (world.Has<SkyLightComponent>(entity)) {
       SkyLightComponent sky = world.Get<SkyLightComponent>(entity);
@@ -288,10 +297,13 @@ bool SceneSerializer::Deserialize(ECS& world, const nlohmann::json& scene,
 
       _Read<CameraComponent>(world, entity, in, "camera");
       _Read<DirectionalLightComponent>(world, entity, in, "directional_light");
+      _Read<SkyAtmosphereComponent>(world, entity, in, "sky_atmosphere");
+      _Read<VolumetricCloudComponent>(world, entity, in, "volumetric_cloud");
       _Read<PointLightComponent>(world, entity, in, "point_light");
       _Read<SpotlightComponent>(world, entity, in, "spotlight");
       _Read<FadeComponent>(world, entity, in, "fade");
       _Read<ActivationComponent>(world, entity, in, "activation");
+      _Read<HlodComponent>(world, entity, in, "hlod");
 
       if (auto it = in.find("sky_light"); it != in.end()) {
         auto& sky =
