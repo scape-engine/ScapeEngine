@@ -584,6 +584,125 @@ bool AssetField(std::string label, std::string& path, const AssetKind& kind,
   }, tooltip);
 }
 
+bool Pick(std::string label, std::string& value,
+          const std::function<std::vector<std::string>()>& list,
+          const char* hint, const char* tooltip, const char* none,
+          const char* empty) {
+  return _Row(std::move(label), [&] {
+    bool changed = false;
+    const auto take = [&](const std::string& chosen) {
+      changed = chosen != value;
+      value = chosen;
+    };
+    // Listed when it opens, not every frame
+    static std::vector<std::string> found;
+    static std::array<char, 260> search;
+    ImGui::SetNextItemWidth(-1.0f);
+    const std::string preview =
+        value.empty() ? (none ? none : hint) : value;
+    if (!ImGui::BeginCombo("##pick", preview.c_str(),
+                           ImGuiComboFlags_HeightLarge))
+      return false;
+    if (ImGui::IsWindowAppearing()) {
+      found = list();
+      search.fill('\0');
+      ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::SetNextItemWidth(-1.0f);
+    if (ImGui::InputTextWithHint("##search", "Search, or type one + Enter",
+                                 search.data(), search.size(),
+                                 ImGuiInputTextFlags_EnterReturnsTrue) &&
+        search[0] != '\0') {
+      take(search.data());
+      ImGui::CloseCurrentPopup();
+    }
+    std::string needle = search.data();
+    std::transform(needle.begin(), needle.end(), needle.begin(), ::tolower);
+    if (none && ImGui::Selectable(none, value.empty()))
+      take("");
+    for (const std::string& entry : found) {
+      std::string lower = entry;
+      std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+      if (!needle.empty() && lower.find(needle) == std::string::npos)
+        continue;
+      if (ImGui::Selectable(entry.c_str(), entry == value))
+        take(entry);
+    }
+    if (found.empty()) {
+      ImGui::PushTextWrapPos(ImGui::GetCursorPosX() +
+                             ImGui::GetContentRegionAvail().x);
+      ImGui::TextDisabled("%s", empty ? empty : "Nothing to list; type one");
+      ImGui::PopTextWrapPos();
+    }
+    ImGui::EndCombo();
+    return changed;
+  }, tooltip);
+}
+
+bool HelpBox(const std::string& text, Message kind, const char* action) {
+  const ImU32 colour = kind == Message::Error     ? EditorColor::console_error
+                       : kind == Message::Warning ? EditorColor::warning
+                                                  : EditorColor::accent;
+  const char* icon = kind == Message::Error     ? ICON_FA_CIRCLE_XMARK
+                     : kind == Message::Warning ? ICON_FA_TRIANGLE_EXCLAMATION
+                                                : ICON_FA_CIRCLE_INFO;
+  const ImVec2 padding(8.0f, 6.0f);
+  const float width = ImGui::GetContentRegionAvail().x;
+  const float left = ImGui::GetCursorPosX();
+  ImDrawList& draw_list = *ImGui::GetWindowDrawList();
+  // The panel goes under the text, drawn once the text's height is known
+  draw_list.ChannelsSplit(2);
+  draw_list.ChannelsSetCurrent(1);
+  ImGui::BeginGroup();
+  ImGui::Dummy(ImVec2(width, padding.y));
+  ImGui::SetCursorPosX(left + padding.x);
+  ImGui::PushStyleColor(ImGuiCol_Text, colour);
+  ImGui::TextUnformatted(icon);
+  ImGui::PopStyleColor();
+  ImGui::SameLine();
+  ImGui::PushTextWrapPos(left + width - padding.x);
+  ImGui::TextUnformatted(text.c_str());
+  ImGui::PopTextWrapPos();
+  bool pressed = false;
+  if (action) {
+    ImGui::SetCursorPosX(left + padding.x);
+    pressed = ImGui::SmallButton(action);
+  }
+  ImGui::Dummy(ImVec2(width, padding.y));
+  ImGui::EndGroup();
+  draw_list.ChannelsSetCurrent(0);
+  const ImVec2 min = ImGui::GetItemRectMin();
+  const ImVec2 max(min.x + width, ImGui::GetItemRectMax().y);
+  const float rounding = EditorSizes::control_radius;
+  draw_list.AddRectFilled(min, max, (colour & 0x00FFFFFFu) | (36u << 24),
+                          rounding);
+  draw_list.AddRect(min, max, (colour & 0x00FFFFFFu) | (140u << 24),
+                    rounding);
+  draw_list.ChannelsMerge();
+  return pressed;
+}
+
+namespace {
+// Each open BeginDisabledIf: whether it disabled, and why
+std::vector<std::pair<bool, const char*>> disabled_groups;
+}  // namespace
+
+void BeginDisabledIf(bool disabled, const char* reason) {
+  disabled_groups.emplace_back(disabled, reason);
+  ImGui::BeginGroup();
+  ImGui::BeginDisabled(disabled);
+}
+
+void EndDisabledIf() {
+  const auto [disabled, reason] = disabled_groups.back();
+  disabled_groups.pop_back();
+  ImGui::EndDisabled();
+  ImGui::EndGroup();
+  if (disabled && reason && reason[0] != '\0' &&
+      ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+    ImGui::SetTooltip("%s", reason);
+}
+
 bool InputText(std::string label, std::string& value, const char* hint,
                const char* tooltip) {
   return _Row(std::move(label), [&] {

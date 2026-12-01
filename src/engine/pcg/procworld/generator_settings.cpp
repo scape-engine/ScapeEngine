@@ -259,6 +259,7 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
               {"source", spawner.source->Write()},
               {"template", spawner.template_profile},
               {"bindings", std::move(bindings)},
+              {"components", spawner.components},
               {"edits_folder", spawner.edits_folder},
               {"activation",
                {{"distance", spawner.activation_distance},
@@ -341,6 +342,9 @@ void ReadSettings(PCG::Generator& generator, const nlohmann::json& in) {
                binding.value("setting", std::string()),
                binding.value("table", nlohmann::json())});
       }
+      if (const auto it = in.find("components");
+          it != in.end() && it->is_object())
+        spawner->components = *it;
       spawner->edits_folder = in.value("edits_folder", spawner->edits_folder);
       if (const auto it = in.find("activation"); it != in.end()) {
         spawner->activation_distance =

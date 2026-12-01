@@ -9,11 +9,15 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "engine/ecs/components/activation_component.h"
+#include "engine/ecs/components/light_component.h"
+#include "engine/ecs/components/motion_component.h"
 #include "engine/ecs/components/transform_component.h"
 #include "engine/paging/activation.h"
 #include "engine/paging/viewers.h"
 #include "engine/pcg/points/spawner_generator.h"
 #include "engine/pcg/procworld/generator_settings.h"
+#include "engine/pcg/procworld/star_system_source.h"
+#include "engine/scene/scene_serializer.h"
 
 namespace Tests {
 
@@ -53,6 +57,29 @@ void TestSpawner() {
   assert(settings.at("planet") == "worldgen/lush.json");
   assert(settings.at("stages").empty());
 
+  // Component bindings set the components' fields, never the settings
+  const std::vector<PCG::SpawnerGenerator::Binding> to_components = {
+      {"seed", "/components/orbit/period_"},
+      {"biome", "/components/directional_light/enabled_", {{"1", true}}},
+      {"size", "/seed"}};
+  const nlohmann::json components = PCG::SpawnComponents(
+      {{"orbit", nlohmann::json::object()},
+       {"directional_light", {{"enabled_", false}}}},
+      point, to_components);
+  assert(components.at("orbit").at("period_") == 42);
+  assert(components.at("directional_light").at("enabled_") == true);
+  assert(PCG::SpawnSettings(profile, point, to_components).at("seed") == 2);
+  assert(!PCG::SpawnSettings(profile, point, to_components)
+              .contains("components"));
+  // And they read onto an entity as a scene's do
+  {
+    ECS ecs;
+    auto [entity, transform] = ecs.CreateEntity("Sun");
+    SceneSerializer::ReadComponents(ecs, entity, components, {});
+    assert(ecs.Get<OrbitComponent>(entity).period_ == 42.0);
+    assert(ecs.Get<DirectionalLightComponent>(entity).enabled_);
+  }
+
   PCG::SpawnerGenerator spawner;
   spawner.source = ProcWorld::CreatePointSource(
       {{"type", "StarSystem"},
@@ -61,6 +88,7 @@ void TestSpawner() {
   assert(spawner.source && spawner.source->Type() == "StarSystem");
   spawner.template_profile = "profiles/planet.generator";
   spawner.bindings = bindings;
+  spawner.components = {{"look_at", nlohmann::json::object()}};
   const nlohmann::json written = ProcWorld::WriteSettings(spawner);
   const auto read = ProcWorld::CreateGenerator(written);
   assert(read && read->GetType() == PCG::GeneratorType::Spawner);
@@ -68,6 +96,7 @@ void TestSpawner() {
   assert(back.template_profile == spawner.template_profile);
   assert(back.bindings == spawner.bindings);
   assert(back.source->Write() == spawner.source->Write());
+  assert(back.components == spawner.components);
 
   // The example project's system: a point per planet slot, each with a
   // planet's inputs
@@ -83,6 +112,22 @@ void TestSpawner() {
              planet.attributes.contains("size"));
     std::cout << planets.size() << " planets, the first "
               << planets.front().attributes.dump() << "\n";
+
+    // Its suns: one or more, unplaced ones on the day's angle-0 direction
+    // 1 m out, each with the day's axis
+    auto& system = static_cast<ProcWorld::StarSystemSource&>(*spawner.source);
+    system.suns = true;
+    assert(ProcWorld::CreatePointSource(system.Write())->Write() ==
+           system.Write());
+    std::vector<PCG::Point> suns;
+    assert(spawner.source->Build(example, suns, error) && !suns.empty());
+    for (const PCG::Point& sun : suns) {
+      assert(sun.attributes.at("axis").size() == 3);
+      if (!sun.attributes.at("placed").get<bool>())
+        assert(std::abs(glm::length(sun.position) - 1.0f) < 1e-4f);
+    }
+    std::cout << suns.size() << " suns, the first "
+              << suns.front().attributes.dump() << "\n";
   }
 
   std::cout << "Spawner tests passed\n";

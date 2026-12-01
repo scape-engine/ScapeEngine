@@ -2,6 +2,7 @@
 #define WORLD_SETTINGS_H
 
 #include <imgui.h>
+#include "editor/gui/components/inspectable_components.h"
 #include "editor/runtime/runtime.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
 #include "engine/renderer/skybox/skybox.h"
@@ -13,8 +14,8 @@ namespace Panels {
 inline void WorldSettings() {
   ImGui::BeginChild("WorldSettings", ImVec2(0, 0), false);
 
-  // The world clock that time-driven systems (weather events, water) read
-  // TODO: the day cycle (TimeOfDay) reads its time from it too
+  // The world clock that time-driven systems (day cycles, weather events,
+  // water) read
   if (ImGui::CollapsingHeader("World Clock", ImGuiTreeNodeFlags_DefaultOpen)) {
     ImGui::Indent();
     ImGui::Text("%.0f s", Time::World());
@@ -51,41 +52,91 @@ inline void WorldSettings() {
     ImGui::Indent();
     ECS& world = ECS::Main();
 
+    // A view of the chosen entity's Spin or Orbit
     ImGui::SeparatorText("Time of Day");
-    ImGui::Text("Current Time: %s",
-                TimeOfDay::Text(TimeOfDay::Get()).c_str());
-
-    float hours = TimeOfDay::Get() * 24.0f;
-    if (ImGui::SliderFloat("##TimeSlider", &hours, 0.0f, 24.0f, "%.1f h"))
-      TimeOfDay::Set(world, hours / 24.0f);
-    if (ImGui::IsItemHovered())
-      ImGui::SetTooltip("Turns the atmosphere sun light");
-
-    ImGui::Spacing();
-
-    bool paused = TimeOfDay::Paused();
-    if (IMComponents::Checkbox("Pause Cycle", &paused))
-      TimeOfDay::SetPaused(paused);
-
-    if (!paused) {
-      float speed = TimeOfDay::Speed();
-      if (ImGui::SliderFloat("Cycle Speed", &speed, 0.0f, 1.0f, "%.3f"))
-        TimeOfDay::SetSpeed(speed);
-      ImGui::SameLine();
-      if (ImGui::Button(ICON_FA_ROTATE_LEFT "##Speed"))
-        TimeOfDay::SetSpeed(0.05f);
-      if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Reset Speed");
+    static Entity chosen = entt::null;
+    chosen = TimeOfDay::Find(world, chosen);
+    const auto name_of = [&](Entity entity) {
+      return world.Get<TransformComponent>(entity).name_;
+    };
+    if (ImGui::BeginCombo("Cycle", chosen == entt::null
+                                       ? "None"
+                                       : name_of(chosen).c_str())) {
+      for (auto [entity, transform] : world.View<TransformComponent>().each())
+        if (TimeOfDay::HasCycle(world, entity)) {
+          ImGui::PushID(static_cast<int>(entity));
+          if (ImGui::Selectable(transform.name_.c_str(), entity == chosen))
+            chosen = entity;
+          ImGui::PopID();
+        }
+      ImGui::EndCombo();
     }
+    if (ImGui::IsItemHovered())
+      ImGui::SetTooltip("The entity whose Spin or Orbit is the day; by "
+                        "default the sky's sun light's");
 
-    ImGui::Spacing();
-    ImGui::Text("Presets:");
-    for (const auto& [label, time] :
-         {std::pair{"Dawn", 0.25f}, std::pair{"Noon", 0.5f},
-          std::pair{"Dusk", 0.75f}, std::pair{"Midnight", 0.0f}}) {
-      ImGui::SameLine();
-      if (ImGui::SmallButton(label))
-        TimeOfDay::Set(world, time);
+    if (chosen == entt::null) {
+      const Entity sun = Atmosphere::Gather(world, glm::vec3(0.0f)).sun_light;
+      if (sun == entt::null) {
+        IMComponents::HelpBox("No directional light to make a day with: add "
+                              "one, then a Spin or an Orbit");
+      } else if (ImGui::Button("Add Day Cycle")) {
+        TimeOfDay::AddDay(world, sun, 1200.0, 0.5);
+      } else if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Gives the sun light a Spin: a 20 minute day "
+                          "that rises in +x, now at noon");
+      }
+    } else {
+      // The day turns this light, but the sky follows another
+      const Entity sky_sun =
+          Atmosphere::Gather(world, glm::vec3(0.0f)).sun_light;
+      if (world.Has<DirectionalLightComponent>(chosen) &&
+          sky_sun != entt::null && sky_sun != chosen &&
+          IMComponents::HelpBox("The sky follows " + name_of(sky_sun) +
+                                    ", not " + name_of(chosen),
+                                IMComponents::Message::Warning,
+                                ("Make " + name_of(chosen) +
+                                 " the Sky's Sun")
+                                    .c_str()))
+        InspectableComponents::MakeSkySun(chosen);
+
+      const bool still = TimeOfDay::Period(world, chosen) <= 0.0;
+      if (still)
+        IMComponents::HelpBox(name_of(chosen) +
+                                  "'s cycle has no length: set its Day "
+                                  "Length below",
+                              IMComponents::Message::Warning);
+      IMComponents::BeginDisabledIf(still, "The cycle has no length");
+      const float fraction =
+          static_cast<float>(TimeOfDay::Get(world, chosen));
+      ImGui::Text("Cycle Time: %s", TimeOfDay::Text(fraction).c_str());
+      float hours = fraction * 24.0f;
+      if (ImGui::SliderFloat("##TimeSlider", &hours, 0.0f, 24.0f, "%.1f h"))
+        TimeOfDay::Set(world, chosen, hours / 24.0f);
+      if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Where the cycle is, as hours of a day (0: its "
+                          "angle 0); sets its offset");
+
+      bool paused = TimeOfDay::Paused(world, chosen);
+      if (IMComponents::Checkbox("Pause Cycle", &paused))
+        TimeOfDay::SetPaused(world, chosen, paused);
+      IMComponents::EndDisabledIf();
+      float minutes =
+          static_cast<float>(TimeOfDay::Period(world, chosen) / 60.0);
+      if (ImGui::DragFloat("Day Length", &minutes, 0.1f, 0.0f, 1440.0f,
+                           "%.1f min"))
+        TimeOfDay::SetPeriod(world, chosen, minutes * 60.0);
+
+      IMComponents::BeginDisabledIf(still, "The cycle has no length");
+      ImGui::Text("Presets:");
+      for (const auto& [label, time] :
+           {std::pair{"00:00", 0.0f}, std::pair{"06:00", 0.25f},
+            std::pair{"12:00", 0.5f}, std::pair{"18:00", 0.75f}}) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton(label))
+          TimeOfDay::Set(world, chosen, time);
+      }
+      IMComponents::EndDisabledIf();
     }
 
     ImGui::Separator();

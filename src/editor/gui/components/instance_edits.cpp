@@ -268,11 +268,13 @@ void Draw(Entity entity, int instance) {
   // What it is
   std::string object = edit ? edit->replacement : std::string();
   IMComponents::MarkOverride(edit && !edit->replacement.empty());
-  const bool swapped = IMComponents::InputText(
-      "Object", object, source.id.c_str(),
-      "Another object to stand here: an .object asset (project-relative); "
-      "for a building another class's name, for a creature another of its "
-      "planet's herd ids. Empty: its own");
+  const bool swapped = IMComponents::Pick(
+      "Object", object,
+      [] { return Runtime::Project().Files({".object"}); }, "",
+      "Another object to stand here: an .object asset; for a building "
+      "another class's name, for a creature another of its planet's herd "
+      "ids (typed in)",
+      ("Its own (" + source.id + ")").c_str());
   if (IMComponents::RevertChosen())
     _ChangeInstance(
         entity, *target, [](PCG::InstanceEdit& e) { e.replacement.clear(); },
@@ -369,10 +371,12 @@ void DrawLayer(PCG::GeneratorResource& resource, size_t orphans) {
   if (!IMComponents::Foldout("Edits"))
     return;
   std::string path = resource.edits_;
-  if (IMComponents::InputText(
-          "File", path, "edits/planet.edits",
-          "Hand edits on what it placed (.edits, project-relative), saved "
-          "with the scene. An existing file is read")) {
+  if (IMComponents::Pick(
+          "File", path, [] { return Runtime::Project().Files({".edits"}); },
+          "",
+          "Hand edits on what it placed, saved with the scene: an existing "
+          ".edits file is read, a new one typed in (project-relative)",
+          "None")) {
     resource.edits_ = path;
     // An existing file's edits replace these; else these go there
     if (const auto absolute = Runtime::Project().AbsolutePath(path);

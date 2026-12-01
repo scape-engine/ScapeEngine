@@ -7,30 +7,36 @@
 
 #include "engine/ecs/world.h"
 
-// A day cycle that turns the sky's sun light (Atmosphere::Gather's) about
-// the world's up axis: the sky and the scene's lighting follow that light,
-// so this only moves it. Applied while running or when set; paused, the
-// light keeps whatever rotation it is given
-// TODO: on a planet, the sun's place from the star system instead
+// A view of a day cycle: an entity's Spin or Orbit (motion_component.h),
+// which turns it by the world clock. The sky and the scene's lighting follow
+// the sky's sun light (Atmosphere::Gather's), so a day is that light (or
+// what carries it) on a cycle; this reads and sets where the cycle is
 namespace TimeOfDay {
 
-// 0 midnight, 0.25 sunrise, 0.5 noon, 0.75 sunset
-float Get();
-void Set(ECS& ecs, float time);
+// The entity whose cycle is the day: `preferred` when it has one, else the
+// sky's sun light's, else the first with one; null when none has
+Entity Find(ECS& ecs, Entity preferred = entt::null);
+bool HasCycle(ECS& ecs, Entity entity);
 
-// Radians of the cycle per second: a day every 2 pi / speed seconds
-float Speed();
-void SetSpeed(float speed);
-bool Paused();
-void SetPaused(bool paused);
+// How far round its cycle is, 0..1, and setting it (by its offset)
+double Get(ECS& ecs, Entity entity);
+void Set(ECS& ecs, Entity entity, double fraction);
 
-// Advances the cycle and turns the sun light
-void Update(ECS& ecs, float dt);
+// Seconds a turn takes
+double Period(ECS& ecs, Entity entity);
+void SetPeriod(ECS& ecs, Entity entity, double period);
+bool Paused(ECS& ecs, Entity entity);
+void SetPaused(ECS& ecs, Entity entity, bool paused);
 
-// Towards the sun at a time
+// Gives a directional light a Spin that turns it as a day of `period`
+// seconds, at `fraction`: midnight at 0, rising in +x at 0.25, overhead at
+// noon (0.5), setting in -x at 0.75 (SunDirection)
+void AddDay(ECS& ecs, Entity light, double period, double fraction);
+
+// Towards the sun at a time of AddDay's day
 glm::vec3 SunDirection(float time);
 
-// "hh:mm"
+// "hh:mm" of a cycle's fraction as a day of 24 h
 std::string Text(float time);
 
 }  // namespace TimeOfDay

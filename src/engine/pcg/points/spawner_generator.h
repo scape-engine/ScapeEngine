@@ -48,6 +48,11 @@ public:
     bool operator==(const Binding&) const = default;
   };
   std::vector<Binding> bindings;
+  // Components each spawned entity gets, as a scene stores them
+  // ({"orbit": {...}, "look_at": {}}); bindings whose setting starts with
+  // "/components/" set their fields. With no template profile, the
+  // spawner makes only these: suns as lights that orbit
+  nlohmann::json components = nlohmann::json::object();
   // The folder (project-relative) of the spawned generators' edit layers,
   // one per point, named after it; empty: "edits/<its volume's name>"
   std::string edits_folder;
@@ -71,9 +76,14 @@ public:
 
 // The settings a generator at `point` gets: the profile with the point's
 // attributes bound in (bindings whose attribute or table entry is missing,
-// or whose setting isn't a JSON pointer, are skipped)
+// or whose setting isn't a JSON pointer or is a component's, are skipped)
 nlohmann::json SpawnSettings(
     const nlohmann::json& profile, const Point& point,
+    const std::vector<SpawnerGenerator::Binding>& bindings);
+// The components an entity at `point` gets: `components` with the
+// "/components/..." bindings set
+nlohmann::json SpawnComponents(
+    const nlohmann::json& components, const Point& point,
     const std::vector<SpawnerGenerator::Binding>& bindings);
 
 }  // namespace PCG

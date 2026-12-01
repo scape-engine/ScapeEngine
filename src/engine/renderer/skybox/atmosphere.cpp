@@ -154,6 +154,12 @@ std::vector<glm::vec3> IrradianceTable(
   return table;
 }
 
+void SetSun(ECS& ecs, Entity light) {
+  for (auto [entity, directional] :
+       ecs.View<DirectionalLightComponent>().each())
+    directional.atmosphere_sun_ = entity == light;
+}
+
 AtmosphereView Gather(ECS& ecs, const glm::vec3& viewpoint) {
   AtmosphereView view;
 

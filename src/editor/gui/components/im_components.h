@@ -85,9 +85,30 @@ struct AssetKind {
 bool AssetField(std::string label, std::string& path, const AssetKind& kind,
                 const std::function<std::vector<std::string>()>& list,
                 const char* tooltip = "");
+// A value picked from `list()` (called when it opens), as UE's searchable
+// dropdowns: a search that narrows the list, and Enter takes what is typed
+// when it isn't listed. `none`, when given, is a choice that empties it;
+// `empty` says why the list can be empty. True once one is chosen
+bool Pick(std::string label, std::string& value,
+          const std::function<std::vector<std::string>()>& list,
+          const char* hint = "", const char* tooltip = "",
+          const char* none = nullptr, const char* empty = nullptr);
 // Any other field (`field` draws it, full width, and says whether to act)
 bool Row(std::string label, const std::function<bool()>& field,
          const char* tooltip = "");
+
+// A message across the Inspector, as Unity's HelpBox: its kind's icon and
+// the wrapped text on a tinted panel; with `action`, a button under the text
+// that fixes what it says. True when that button is pressed
+enum class Message { Info, Warning, Error };
+bool HelpBox(const std::string& text, Message kind = Message::Info,
+             const char* action = nullptr);
+
+// The fields drawn between these are greyed out while `disabled`, as UE's
+// edit conditions; hovering them says why (`reason`: what they wait for).
+// They nest: inside a disabled group everything stays disabled
+void BeginDisabledIf(bool disabled, const char* reason);
+void EndDisabledIf();
 
 // The next property row holds an override (of a prefab's, a generator's
 // value), as Unity marks one: its label bold with an accent bar, and

@@ -29,6 +29,10 @@ namespace Atmosphere {
 // and directional lights; reads the world matrices (model_)
 AtmosphereView Gather(ECS& ecs, const glm::vec3& viewpoint);
 
+// Makes `light` the sky's sun: flagged Atmosphere Sun, the other directional
+// lights not
+void SetSun(ECS& ecs, Entity light);
+
 // The atmosphere's centre for an entity with this world matrix
 glm::vec3 Centre(const SkyAtmosphereComponent& atmosphere,
                  const glm::mat4& model);

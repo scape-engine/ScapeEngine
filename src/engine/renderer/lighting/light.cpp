@@ -1,6 +1,9 @@
 #include "light.h"
 
 #include <algorithm>
+#include <cmath>
+
+#include <glm/gtc/quaternion.hpp>
 
 #include "engine/core/logger.h"
 
@@ -13,6 +16,26 @@
  **************************************************************************/
 
 namespace Light {
+
+glm::vec3 Held(const glm::vec3& toward, const glm::vec3& up, float height,
+               float clamp, float fade_start, float fade_length) {
+  if (clamp >= 180.0f)
+    return toward;
+  const float angle = glm::degrees(
+      std::acos(glm::clamp(glm::dot(up, toward), -1.0f, 1.0f)));
+  const glm::vec3 turn = glm::cross(up, toward);
+  // Straight up or down has no side to turn to
+  if (angle <= clamp || glm::length(turn) <= 1e-6f)
+    return toward;
+  const float held = std::min(angle > 90.0f ? 180.0f - angle : angle, clamp);
+  const glm::vec3 lit =
+      glm::angleAxis(glm::radians(held), glm::normalize(turn)) * up;
+  const float hold =
+      fade_length > 0.0f
+          ? 1.0f - glm::clamp((height - fade_start) / fade_length, 0.0f, 1.0f)
+          : (height < fade_start ? 1.0f : 0.0f);
+  return glm::normalize(glm::mix(toward, lit, hold));
+}
 
 namespace {
 

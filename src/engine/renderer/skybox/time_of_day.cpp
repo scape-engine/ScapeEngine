@@ -5,58 +5,99 @@
 
 #include <glm/gtc/constants.hpp>
 
+#include "engine/ecs/components/motion_component.h"
 #include "engine/renderer/skybox/atmosphere.h"
+#include "engine/time/time.h"
+#include "engine/transform/motion.h"
 #include "engine/transform/transform.h"
 
 namespace TimeOfDay {
 namespace {
 
-float time_ = 0.5f;
-float speed_ = 0.05f;
-bool paused_ = true;
-
-void _Apply(ECS& ecs) {
-  const Entity sun = Atmosphere::Gather(ecs, glm::vec3(0.0f)).sun_light;
-  if (sun == entt::null)
-    return;
-  // The light shines away from the sun, along its forward axis
-  Transform::SetRotation(ecs.Get<TransformComponent>(sun),
-                         Transform::LookAt(glm::vec3(0.0f),
-                                           -SunDirection(time_)),
-                         Space::WORLD);
+// Calls `visit` with the entity's Spin, else its Orbit; false with neither
+template <typename Visit>
+bool _Visit(ECS& ecs, Entity entity, Visit&& visit) {
+  if (!ecs.Reg().valid(entity))
+    return false;
+  if (auto* spin = ecs.Reg().try_get<SpinComponent>(entity)) {
+    visit(*spin);
+    return true;
+  }
+  if (auto* orbit = ecs.Reg().try_get<OrbitComponent>(entity)) {
+    visit(*orbit);
+    return true;
+  }
+  return false;
 }
 
 }  // namespace
 
-float Get() {
-  return time_;
+bool HasCycle(ECS& ecs, Entity entity) {
+  return _Visit(ecs, entity, [](auto&) {});
 }
 
-void Set(ECS& ecs, float time) {
-  time_ = time - std::floor(time);
-  _Apply(ecs);
+Entity Find(ECS& ecs, Entity preferred) {
+  if (HasCycle(ecs, preferred))
+    return preferred;
+  const Entity sun = Atmosphere::Gather(ecs, glm::vec3(0.0f)).sun_light;
+  if (HasCycle(ecs, sun))
+    return sun;
+  for (auto [entity, spin] : ecs.View<SpinComponent>().each())
+    return entity;
+  for (auto [entity, orbit] : ecs.View<OrbitComponent>().each())
+    return entity;
+  return entt::null;
 }
 
-float Speed() {
-  return speed_;
+double Get(ECS& ecs, Entity entity) {
+  double fraction = 0.0;
+  _Visit(ecs, entity, [&](auto& cycle) {
+    fraction = Motion::Fraction(Time::World(), cycle.period_, cycle.offset_,
+                                cycle.phase_);
+  });
+  return fraction;
 }
 
-void SetSpeed(float speed) {
-  speed_ = speed;
+void Set(ECS& ecs, Entity entity, double fraction) {
+  _Visit(ecs, entity, [&](auto& cycle) {
+    cycle.offset_ = Motion::OffsetFor(Time::World(), cycle.period_,
+                                      cycle.phase_,
+                                      fraction - std::floor(fraction));
+  });
 }
 
-bool Paused() {
-  return paused_;
+double Period(ECS& ecs, Entity entity) {
+  double period = 0.0;
+  _Visit(ecs, entity, [&](auto& cycle) { period = cycle.period_; });
+  return period;
 }
 
-void SetPaused(bool paused) {
-  paused_ = paused;
+void SetPeriod(ECS& ecs, Entity entity, double period) {
+  // Kept where it is in the cycle
+  const double fraction = Get(ecs, entity);
+  _Visit(ecs, entity, [&](auto& cycle) { cycle.period_ = period; });
+  Set(ecs, entity, fraction);
 }
 
-void Update(ECS& ecs, float dt) {
-  if (paused_)
-    return;
-  Set(ecs, time_ + dt * speed_ / glm::two_pi<float>());
+bool Paused(ECS& ecs, Entity entity) {
+  bool paused = false;
+  _Visit(ecs, entity, [&](auto& cycle) { paused = cycle.paused_; });
+  return paused;
+}
+
+void SetPaused(ECS& ecs, Entity entity, bool paused) {
+  _Visit(ecs, entity, [&](auto& cycle) { cycle.paused_ = paused; });
+}
+
+void AddDay(ECS& ecs, Entity light, double period, double fraction) {
+  // SunDirection's path is a cone about +z: the light's midnight rotation
+  // (shining away from the sun along its forward axis) turned about it
+  SpinComponent& spin = ecs.Reg().emplace_or_replace<SpinComponent>(light);
+  spin.axis_ = glm::vec3(0.0f, 0.0f, 1.0f);
+  spin.period_ = period;
+  spin.start_ = Transform::LookAt(glm::vec3(0.0f), -SunDirection(0.0f));
+  spin.started_ = true;
+  Set(ecs, light, fraction);
 }
 
 glm::vec3 SunDirection(float time) {

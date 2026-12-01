@@ -523,6 +523,7 @@ void TestModelOperations();
 void TestAnimation();
 void TestBuildings();
 void TestFade();
+void TestMotion();
 void TestAtmosphere();
 void TestVolumetricClouds();
 void TestDrawSettings();
@@ -551,6 +552,7 @@ int main(int argc, char** argv) {
   Tests::TestAnimation();
   Tests::TestBuildings();
   Tests::TestFade();
+  Tests::TestMotion();
   Tests::TestAtmosphere();
   Tests::TestVolumetricClouds();
   Tests::TestDrawSettings();

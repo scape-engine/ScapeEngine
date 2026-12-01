@@ -12,6 +12,7 @@
 #include <engine/ecs/components/hlod_component.h>
 #include <engine/ecs/components/light_component.h>
 #include <engine/ecs/components/mesh_renderer_component.h>
+#include <engine/ecs/components/motion_component.h>
 #include <engine/ecs/components/pcg_world_component.h>
 #include <engine/ecs/components/procedural_instance_component.h>
 #include <engine/ecs/components/sky_atmosphere_component.h>

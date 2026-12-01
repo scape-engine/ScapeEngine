@@ -88,5 +88,11 @@
         }
       ]
     }
-  ]
+  ],
+  "day": {
+    "day_length": 1200,
+    "light_clamp": 60.0,
+    "clamp_fade_start": 3000.0,
+    "clamp_fade_length": 4000.0
+  }
 }

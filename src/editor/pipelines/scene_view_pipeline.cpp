@@ -403,6 +403,7 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
   const glm::vec3 viewpoint = camera_transform.position_;
   const AtmosphereView sky = Atmosphere::Gather(world, viewpoint);
   sky_ = sky;
+  viewpoint_ = viewpoint;
   if (context.globals.skybox)
     context.globals.skybox->SetView(sky, viewpoint);
 
@@ -439,7 +440,7 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
     if (!light.enabled_)
       continue;
 
-    glm::vec3 dir = glm::normalize(Transform::Forward(transform, Space::WORLD));
+    glm::vec3 dir = LitDirection(light, transform);
     glm::vec3 amb = light.color_ * 0.1f;
     glm::vec3 diff = light.color_ * light.intensity_;
     glm::vec3 spec = glm::vec3(1.0f) * light.intensity_;
@@ -626,6 +627,21 @@ void SceneViewPipeline::RenderSelectionOutlineNode(
   }
 }
 
+glm::vec3 SceneViewPipeline::LitDirection(
+    const DirectionalLightComponent& light,
+    TransformComponent& transform) const {
+  const glm::vec3 forward =
+      glm::normalize(Transform::Forward(transform, Space::WORLD));
+  // Up and height over the nearest atmosphere's ground (the sky's view)
+  const glm::vec3 out = viewpoint_ - sky_.centre;
+  if (glm::length(out) <= 0.0f)
+    return forward;
+  const float height = glm::length(out) - sky_.settings.ground_radius_;
+  return -Light::Held(-forward, glm::normalize(out), height,
+                      light.light_clamp_, light.clamp_fade_start_,
+                      light.clamp_fade_length_);
+}
+
 void SceneViewPipeline::UpdateLightMatrices() {
   auto& world = ECS::Main();
 
@@ -636,7 +652,7 @@ void SceneViewPipeline::UpdateLightMatrices() {
   for (auto [e, light, transform] : light_view.each()) {
     if (!light.enabled_)
       continue;
-    light_dir = glm::normalize(Transform::Forward(transform, Space::WORLD));
+    light_dir = LitDirection(light, transform);
     break;
   }
 

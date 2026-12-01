@@ -11,12 +11,14 @@
 #include "scene_serializer.h"
 
 #include <functional>
+#include <unordered_map>
 #include <vector>
 
 #include "engine/context/engine_context.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/components/activation_component.h"
 #include "engine/ecs/components/fade_component.h"
+#include "engine/ecs/components/motion_component.h"
 #include "engine/ecs/components/hlod_component.h"
 #include "engine/ecs/components/procedural_instance_component.h"
 #include "engine/ecs/components/pcg_world_component.h"
@@ -39,8 +41,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CameraComponent, enabled_, fov_,
                                                 near_plane_, far_plane_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     DirectionalLightComponent, enabled_, color_, intensity_, atmosphere_sun_,
-    cast_shadows_, shadow_bias_, normal_bias_, shadow_resolution_,
-    shadow_softness_)
+    light_clamp_, clamp_fade_start_, clamp_fade_length_, cast_shadows_,
+    shadow_bias_, normal_bias_, shadow_resolution_, shadow_softness_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     PointLightComponent, enabled_, color_, intensity_, range_, falloff_,
     cast_shadows_, shadow_bias_, shadow_resolution_, shadow_softness_)
@@ -57,6 +59,16 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(HlodComponent, source_, scale_,
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FadeComponent, visibility_,
                                                 target_, duration_,
                                                 destroy_when_hidden_)
+// The start is kept, as the saved transform is part way round
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SpinComponent, enabled_, axis_,
+                                                period_, offset_, phase_,
+                                                paused_, start_, started_)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(OrbitComponent, enabled_,
+                                                axis_, period_, offset_,
+                                                phase_, paused_, start_,
+                                                started_)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LookAtComponent, enabled_,
+                                                target_)
 // recapture_ is a one-shot request, not state
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     SkyLightComponent, enabled_, color_, intensity_, cast_shadows_,
@@ -224,6 +236,9 @@ nlohmann::json SceneSerializer::Serialize(ECS& world, const fs::path& root) {
     _Write<PointLightComponent>(world, entity, out, "point_light");
     _Write<SpotlightComponent>(world, entity, out, "spotlight");
     _Write<FadeComponent>(world, entity, out, "fade");
+    _Write<SpinComponent>(world, entity, out, "spin");
+    _Write<OrbitComponent>(world, entity, out, "orbit");
+    _Write<LookAtComponent>(world, entity, out, "look_at");
     _Write<ActivationComponent>(world, entity, out, "activation");
     _Write<HlodComponent>(world, entity, out, "hlod");
 
@@ -270,6 +285,82 @@ nlohmann::json SceneSerializer::Serialize(ECS& world, const fs::path& root) {
   return {{"version", scene_version}, {"entities", std::move(entities)}};
 }
 
+/* ---------- components ---------- */
+const std::vector<std::string>& SceneSerializer::ComponentKeys() {
+  static const std::vector<std::string> keys = {
+      "camera",       "directional_light", "sky_atmosphere", "volumetric_cloud",
+      "point_light",  "spotlight",         "fade",           "spin",
+      "orbit",        "look_at",           "activation",     "hlod",
+      "sky_light",    "pcg_world",         "viewer",         "volume",
+      "mesh_renderer"};
+  return keys;
+}
+
+nlohmann::json SceneSerializer::ComponentDefaults(const std::string& key) {
+  static const std::unordered_map<std::string, nlohmann::json> defaults = {
+      {"camera", CameraComponent{}},
+      {"directional_light", DirectionalLightComponent{}},
+      {"sky_atmosphere", SkyAtmosphereComponent{}},
+      {"volumetric_cloud", VolumetricCloudComponent{}},
+      {"point_light", PointLightComponent{}},
+      {"spotlight", SpotlightComponent{}},
+      {"fade", FadeComponent{}},
+      {"spin", SpinComponent{}},
+      {"orbit", OrbitComponent{}},
+      {"look_at", LookAtComponent{}},
+      {"activation", ActivationComponent{}},
+      {"hlod", HlodComponent{}},
+      {"sky_light", SkyLightComponent{}},
+      {"mesh_renderer",
+       {{"source", ""}, {"mesh_index", 0}, {"enabled", true}}},
+      {"volume",
+       {{"bounds_min", glm::vec3(0.0f)},
+        {"bounds_max", glm::vec3(0.0f)},
+        {"resolution", 0},
+        {"lod_level", 0}}}};
+  const auto it = defaults.find(key);
+  return it != defaults.end() ? it->second : nlohmann::json::object();
+}
+
+void SceneSerializer::ReadComponents(ECS& world, Entity entity,
+                                     const nlohmann::json& in,
+                                     const fs::path& root) {
+  _Read<CameraComponent>(world, entity, in, "camera");
+  _Read<DirectionalLightComponent>(world, entity, in, "directional_light");
+  _Read<SkyAtmosphereComponent>(world, entity, in, "sky_atmosphere");
+  _Read<VolumetricCloudComponent>(world, entity, in, "volumetric_cloud");
+  _Read<PointLightComponent>(world, entity, in, "point_light");
+  _Read<SpotlightComponent>(world, entity, in, "spotlight");
+  _Read<FadeComponent>(world, entity, in, "fade");
+  _Read<SpinComponent>(world, entity, in, "spin");
+  _Read<OrbitComponent>(world, entity, in, "orbit");
+  _Read<LookAtComponent>(world, entity, in, "look_at");
+  _Read<ActivationComponent>(world, entity, in, "activation");
+  _Read<HlodComponent>(world, entity, in, "hlod");
+
+  if (auto it = in.find("sky_light"); it != in.end()) {
+    auto& sky =
+        world.Add<SkyLightComponent>(entity, it->get<SkyLightComponent>());
+    sky.cubemap_path_ = _Absolute(sky.cubemap_path_, root);
+  }
+
+  if (in.contains("pcg_world"))
+    world.Add<PCGWorldComponent>(entity);
+
+  if (in.contains("viewer"))
+    world.Add<ViewerComponent>(entity);
+
+  if (auto it = in.find("volume"); it != in.end())
+    _ReadVolume(world.Add<VolumeComponent>(entity), *it, root);
+
+  if (auto it = in.find("mesh_renderer"); it != in.end()) {
+    auto& renderer = world.Add<MeshRendererComponent>(entity);
+    renderer.source_ = it->value("source", std::string());
+    renderer.mesh_index_ = it->value("mesh_index", 0u);
+    renderer.enabled_ = it->value("enabled", true);
+  }
+}
+
 /* ---------- deserialize ---------- */
 bool SceneSerializer::Deserialize(ECS& world, const nlohmann::json& scene,
                                   const fs::path& root) {
@@ -295,37 +386,7 @@ bool SceneSerializer::Deserialize(ECS& world, const nlohmann::json& scene,
       if (parent >= 0 && parent < static_cast<int>(created.size()))
         world.SetParent(entity, created[parent]);
 
-      _Read<CameraComponent>(world, entity, in, "camera");
-      _Read<DirectionalLightComponent>(world, entity, in, "directional_light");
-      _Read<SkyAtmosphereComponent>(world, entity, in, "sky_atmosphere");
-      _Read<VolumetricCloudComponent>(world, entity, in, "volumetric_cloud");
-      _Read<PointLightComponent>(world, entity, in, "point_light");
-      _Read<SpotlightComponent>(world, entity, in, "spotlight");
-      _Read<FadeComponent>(world, entity, in, "fade");
-      _Read<ActivationComponent>(world, entity, in, "activation");
-      _Read<HlodComponent>(world, entity, in, "hlod");
-
-      if (auto it = in.find("sky_light"); it != in.end()) {
-        auto& sky =
-            world.Add<SkyLightComponent>(entity, it->get<SkyLightComponent>());
-        sky.cubemap_path_ = _Absolute(sky.cubemap_path_, root);
-      }
-
-      if (in.contains("pcg_world"))
-        world.Add<PCGWorldComponent>(entity);
-
-      if (in.contains("viewer"))
-        world.Add<ViewerComponent>(entity);
-
-      if (auto it = in.find("volume"); it != in.end())
-        _ReadVolume(world.Add<VolumeComponent>(entity), *it, root);
-
-      if (auto it = in.find("mesh_renderer"); it != in.end()) {
-        auto& renderer = world.Add<MeshRendererComponent>(entity);
-        renderer.source_ = it->value("source", std::string());
-        renderer.mesh_index_ = it->value("mesh_index", 0u);
-        renderer.enabled_ = it->value("enabled", true);
-      }
+      ReadComponents(world, entity, in, root);
 
       created.push_back(entity);
     }

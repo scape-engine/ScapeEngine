@@ -4,6 +4,7 @@
 #include <sstream>
 
 #include "content_json.h"
+#include "world/day_cycle.h"
 
 namespace ProcWorld {
 
@@ -15,7 +16,8 @@ nlohmann::json StarSystemSource::Write() const {
             {"y", address.y},
             {"z", address.z},
             {"galaxy", address.galaxy},
-            {"index", address.index}}}};
+            {"index", address.index}}},
+          {"points", suns ? "suns" : "planets"}};
 }
 
 void StarSystemSource::Read(const nlohmann::json& in) {
@@ -27,6 +29,7 @@ void StarSystemSource::Read(const nlohmann::json& in) {
     address.galaxy = it->value("galaxy", address.galaxy);
     address.index = it->value("index", address.index);
   }
+  suns = in.value("points", std::string(suns ? "suns" : "planets")) == "suns";
 }
 
 bool StarSystemSource::Build(const std::filesystem::path& root,
@@ -44,6 +47,34 @@ bool StarSystemSource::Build(const std::filesystem::path& root,
     return false;
 
   const Worldgen::StarSystem system = Worldgen::BuildSystem(content, address);
+  if (suns) {
+    const Worldgen::Vec4 noon = Worldgen::SunDirection(system.day_axis, 0.0f);
+    for (size_t i = 0; i < system.suns.size(); ++i) {
+      const Worldgen::StarSystem::Sun& sun = system.suns[i];
+      PCG::Point& point = points.emplace_back();
+      point.name = "Sun " + std::to_string(i + 1);
+      const Worldgen::Vec4 at =
+          sun.placed ? sun.position
+                     : Worldgen::SunOffset(noon, static_cast<int>(i),
+                                           content.sky.sun_spread);
+      point.position = {at.x, at.y, at.z};
+      point.attributes = {
+          {"index", i},
+          {"scale", sun.scale},
+          {"look", sun.look},
+          {"placed", sun.placed},
+          {"star_type", system.star.type},
+          {"axis",
+           {system.day_axis.x, system.day_axis.y, system.day_axis.z}},
+          {"light_clamp", content.day.light_clamp},
+          {"clamp_fade_start", content.day.clamp_fade_start},
+          {"clamp_fade_length", content.day.clamp_fade_length}};
+      // Content without a day has none to bind
+      if (content.day.day_length > 0)
+        point.attributes["day_length"] = content.day.day_length;
+    }
+    return true;
+  }
   for (size_t slot = 0; slot < system.planets.size(); ++slot) {
     const Worldgen::SystemPlanet& planet = system.planets[slot];
     PCG::Point& point = points.emplace_back();

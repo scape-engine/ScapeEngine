@@ -25,6 +25,15 @@ struct DirectionalLightComponent {
   // directional light is the sun
   bool atmosphere_sun_ = false;
 
+  // Held light: near the ground the light that reaches surfaces keeps
+  // within light_clamp_ degrees of the viewer's up (180: never held), turned
+  // toward the light and mirrored once it sets, so nights stay lit; the hold
+  // fades out from clamp_fade_start_ m up over clamp_fade_length_ m. The sky
+  // still shows the light where it is
+  float light_clamp_ = 180.0f;
+  float clamp_fade_start_ = 0.0f;
+  float clamp_fade_length_ = 0.0f;
+
   // Shadows
   // light-specific parameters
   bool cast_shadows_ = true;

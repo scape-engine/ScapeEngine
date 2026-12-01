@@ -27,11 +27,19 @@ void DrawPCGWorldComponent(Entity entity, PCGWorldComponent& world);
 void DrawVolumeComponent(Entity entity, VolumeComponent& volume);
 void DrawAnimatorComponent(Entity entity, AnimatorComponent& animator);
 void DrawFadeComponent(Entity entity, FadeComponent& fade);
+void DrawSpinComponent(Entity entity, SpinComponent& spin);
+void DrawOrbitComponent(Entity entity, OrbitComponent& orbit);
+void DrawLookAtComponent(Entity entity, LookAtComponent& look);
 void DrawViewerComponent(Entity entity, ViewerComponent& viewer);
 void DrawActivationComponent(Entity entity, ActivationComponent& activation);
 void DrawHlodComponent(Entity entity, HlodComponent& hlod);
 void DrawProceduralInstanceComponent(Entity entity,
                                      ProceduralInstanceComponent& instance);
+
+// Makes a directional light the sky's sun (Atmosphere::SetSun), marking
+// the scene changed; spawners making lights flag theirs to match, so a
+// respawn keeps it
+void MakeSkySun(Entity light);
 
 // Where a generated entity comes from: the volume whose generator made it
 // and the stage (its name in the generator's settings; empty: none named).

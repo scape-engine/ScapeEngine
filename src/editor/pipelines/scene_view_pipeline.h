@@ -147,6 +147,10 @@ private:
 
   // The shadow map's light view and projection, from the directional light
   void UpdateLightMatrices();
+  // The direction a directional light reaches surfaces in at the viewpoint:
+  // its forward axis, held by its light clamp
+  glm::vec3 LitDirection(const DirectionalLightComponent& light,
+                         TransformComponent& transform) const;
 
   // Camera
   TransformComponent god_camera_transform_;
@@ -207,6 +211,7 @@ private:
   // This frame's sky and cloud layer (gathered in the pre-pass and forward
   // nodes), drawn by the clouds node
   AtmosphereView sky_;
+  glm::vec3 viewpoint_ = glm::vec3(0.0f);
   CloudLayerView clouds_;
   VolumetricCloudPass cloud_pass_;
   // The sky's atmosphere for lit surfaces (their sun's light per pixel)

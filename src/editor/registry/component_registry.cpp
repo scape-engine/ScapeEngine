@@ -164,6 +164,17 @@ void Create() {
   RegisterComponent<FadeComponent>(
       "Fade", InspectableComponents::DrawFadeComponent, std::nullopt, false);
 
+  RegisterComponent<SpinComponent>(
+      "Spin", InspectableComponents::DrawSpinComponent, std::nullopt, false);
+
+  RegisterComponent<OrbitComponent>(
+      "Orbit", InspectableComponents::DrawOrbitComponent, std::nullopt,
+      false);
+
+  RegisterComponent<LookAtComponent>(
+      "Look At", InspectableComponents::DrawLookAtComponent, std::nullopt,
+      false);
+
   RegisterComponent<ViewerComponent>(
       "Viewer", InspectableComponents::DrawViewerComponent, std::nullopt,
       false);

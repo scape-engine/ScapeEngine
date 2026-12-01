@@ -12,6 +12,7 @@
 #include "content_json.h"
 #include "editor/gui/components/im_components.h"
 #include "editor/gui/components/inspectable_components.h"
+#include "editor/gui/icons/asset_icons.h"
 #include "editor/runtime/runtime.h"
 #include "engine/context/engine_context.h"
 #include "engine/ecs/components/volume_component.h"
@@ -75,9 +76,17 @@ void ObjectAsset::DrawInspectorUI() {
   const std::string before = Worldgen::Json::SaveRegionObject(object_);
 
   if (BeginSection("Object")) {
-    IMComponents::InputText(
-        "Model", object_.id, "procmodel:models/rock.json",
-        "A model file, or procmodel: and a procedural model");
+    IMComponents::Pick(
+        "Model", object_.id,
+        [] {
+          std::vector<std::string> models = Runtime::Project().Files(
+              EditorIcons::GetAssetExtensions(EditorIcons::AssetKind::Model));
+          for (const std::string& json : Runtime::Project().Files({".json"}))
+            models.push_back("procmodel:" + json);
+          return models;
+        },
+        "Choose...",
+        "A model file, or procmodel: and a procedural model's JSON");
     // Region sizes are 32 m doubled per level
     std::array<std::string, 9> labels;
     std::array<const char*, 9> names;

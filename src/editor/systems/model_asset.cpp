@@ -4,6 +4,7 @@
 
 #include "editor/gui/components/im_components.h"
 #include "editor/gui/components/inspectable_components.h"
+#include "editor/gui/icons/asset_icons.h"
 #include "editor/runtime/runtime.h"
 #include "engine/context/engine_context.h"
 #include "engine/pcg/pcg_engine.h"
@@ -55,7 +56,14 @@ void ModelAsset::DrawInspectorUI() {
       ImGui::PushID(static_cast<int>(i));
       Headline("LOD " + std::to_string(i + 1));
       IMComponents::Input("Distance", lod.distance, 1.0f);
-      IMComponents::InputText("Model", lod.source, "generated");
+      IMComponents::Pick(
+          "Model", lod.source,
+          [] {
+            return Runtime::Project().Files(EditorIcons::GetAssetExtensions(
+                EditorIcons::AssetKind::Model));
+          },
+          "", "A model for this LOD, or one generated from the first",
+          "Generated");
       if (lod.source.empty()) {
         float percent = lod.detail * 100.0f;
         if (IMComponents::Slider("Triangles", percent, 1.0f, 100.0f,

@@ -26,6 +26,13 @@ void SetSpotLight(int index, const glm::vec3& position,
                   float innerCutoff, float outerCutoff, float constant,
                   float linear, float quadratic);
 
+// `toward` (towards a light, normalised) held within `clamp` degrees of
+// `up` (normalised): up turned toward it by its angle from up, mirrored past
+// 90 and at most `clamp`, faded back to `toward` from `fade_start` over
+// `fade_length` of `height`. Unchanged at 180 or more
+glm::vec3 Held(const glm::vec3& toward, const glm::vec3& up, float height,
+               float clamp, float fade_start, float fade_length);
+
 // Set counts (ambient comes from the sky light, see sky_light.h); clears
 // the atmosphere light
 void SetLightCounts(int dirCount, int pointCount, int spotCount);

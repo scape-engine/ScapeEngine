@@ -12,10 +12,10 @@
 
 #include "editor/events.h"
 #include "editor/gui/components/im_components.h"
+#include "editor/gui/components/json_fields.h"
 #include "editor/gui/components/inspectable_components.h"
 #include "editor/gui/components/instance_edits.h"
 #include "editor/gui/icons/asset_icons.h"
-#include "editor/gui/utils/asset_drag.h"
 #include "editor/project/asset_templates.h"
 #include "editor/runtime/runtime.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
@@ -34,6 +34,7 @@
 #include "engine/pcg/procworld/region_generator.h"
 #include "engine/pcg/procworld/star_system_source.h"
 #include "engine/pcg/stage.h"
+#include "engine/scene/scene_serializer.h"
 
 namespace GeneratorProperties {
 
@@ -48,8 +49,39 @@ static void _RequestRebuild(ResourceID id) {
 }
 
 // A path field, project-relative; true once one is entered
-static bool _Path(const char* label, std::string& path, const char* tooltip) {
-  return IMComponents::InputText(label, path, "", tooltip);
+// A project file of a kind, picked or dropped from the asset browser
+static const IMComponents::AssetKind kJson = {"JSON", ICON_FA_FILE_CODE,
+                                              {".json"}};
+
+static bool _Path(const char* label, std::string& path, const char* tooltip,
+                  const IMComponents::AssetKind& kind = kJson) {
+  return IMComponents::AssetField(
+      label, path, kind,
+      [&kind] { return Runtime::Project().Files(kind.extensions); },
+      tooltip);
+}
+
+// The project's folders, project-relative
+static std::vector<std::string> _Folders() {
+  std::vector<std::string> folders;
+  const std::filesystem::path root = Runtime::Project().AbsolutePath("");
+  std::error_code error;
+  for (auto it = std::filesystem::recursive_directory_iterator(root, error);
+       it != std::filesystem::recursive_directory_iterator();
+       it.increment(error)) {
+    if (error)
+      break;
+    const std::string name = it->path().filename().string();
+    if (!name.empty() && name[0] == '.') {
+      it.disable_recursion_pending();
+      continue;
+    }
+    if (it->is_directory())
+      folders.push_back(
+          std::filesystem::relative(it->path(), root).generic_string());
+  }
+  std::sort(folders.begin(), folders.end());
+  return folders;
 }
 
 static bool _Seed(uint64_t& seed) {
@@ -95,8 +127,11 @@ static void _DrawTerrainLook(TerrainMaterialData& look) {
       IMComponents::ColorPicker(
           "Colour", look.tile_colours[i],
           "Tiles 0-15: groups of steep (even) and flat (odd)");
-      _Path("Image", look.tile_images[i],
-            "Relative to the project: RGB colour, alpha height");
+      static const IMComponents::AssetKind image = {
+          "Image", ICON_FA_IMAGE,
+          EditorIcons::GetAssetExtensions(EditorIcons::AssetKind::Texture)};
+      _Path("Image", look.tile_images[i], "RGB colour, alpha height",
+            image);
       IMComponents::Input("Height Offset", look.height_offset[i], 0.01f);
       IMComponents::Input("Height Scale", look.height_scale[i], 0.01f);
     }
@@ -265,23 +300,18 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
       planet.objects.assets.erase(planet.objects.assets.begin() + remove);
       changed = true;
     }
+    // Picked, or dropped from the asset browser
+    static const IMComponents::AssetKind object = {
+        "Object", ICON_FA_CUBE, {".object"}};
     std::string added;
-    if (IMComponents::InputText(
-            "Add", added, "objects/rock.object",
-            "A kind of object to place (.object asset, project-relative), "
-            "after the region content's own: by the cells of its placement "
-            "size, as far as it draws") &&
+    if (IMComponents::AssetField(
+            "Add", added, object,
+            [] { return Runtime::Project().Files(object.extensions); },
+            "A kind of object to place, after the region content's own: by "
+            "the cells of its placement size, as far as it draws") &&
         !added.empty()) {
       planet.objects.assets.push_back(added);
       changed = true;
-    }
-    // Or dropped from the asset browser
-    if (ImGui::BeginDragDropTarget()) {
-      if (const ImGuiPayload* payload = AssetDrag::Accept({".object"})) {
-        planet.objects.assets.push_back(AssetDrag::Path(*payload));
-        changed = true;
-      }
-      ImGui::EndDragDropTarget();
     }
   }
 
@@ -704,7 +734,121 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
                                  ImGuiInputTextFlags_EnterReturnsTrue);
         },
         "The system's index in its region, from 1");
+    static const char* const bodies[] = {"Planets", "Suns"};
+    int suns = system->suns ? 1 : 0;
+    if (IMComponents::Choice("Points", suns, bodies, 2,
+                             "A point per planet slot, or per sun (where it "
+                             "sits, with the day's axis and length)")) {
+      system->suns = suns == 1;
+      changed = true;
+    }
   }
+}
+
+// JSON pointers to `value`'s settings under `at`: objects opened, arrays
+// and values whole
+static void _Pointers(const nlohmann::json& value, const std::string& at,
+                      std::vector<std::string>& out) {
+  if (!value.is_object()) {
+    if (!at.empty())
+      out.push_back(at);
+    return;
+  }
+  for (const auto& [key, child] : value.items()) {
+    std::string escaped;
+    for (const char c : key)
+      escaped += c == '~' ? "~0" : c == '/' ? "~1" : std::string(1, c);
+    _Pointers(child, at + "/" + escaped, out);
+  }
+}
+
+// A spawner component at its defaults with the fields it sets
+static nlohmann::json _Component(const std::string& key,
+                                 const nlohmann::json& set) {
+  nlohmann::json component = SceneSerializer::ComponentDefaults(key);
+  component.merge_patch(set);
+  return component;
+}
+
+// The components each spawned entity gets, each with its fields (its
+// defaults until set); bindings into /components/<key>/<field> set them per
+// point
+static void _DrawComponents(PCG::SpawnerGenerator& spawner, bool& changed) {
+  if (!IMComponents::Foldout("Components", true))
+    return;
+  std::string remove;
+  for (auto& [key, value] : spawner.components.items()) {
+    ImGui::PushID(key.c_str());
+    const bool open = IMComponents::Foldout(key.c_str(), true);
+    ImGui::SameLine(ImGui::GetContentRegionAvail().x - 50.0f);
+    if (ImGui::SmallButton("Remove"))
+      remove = key;
+    if (open) {
+      ImGui::Indent();
+      nlohmann::ordered_json fields = _Component(key, value);
+      if (IMComponents::JsonFields(fields)) {
+        value = nlohmann::json(fields);
+        changed = true;
+      }
+      ImGui::Unindent();
+    }
+    ImGui::PopID();
+  }
+  if (!remove.empty()) {
+    spawner.components.erase(remove);
+    changed = true;
+  }
+  std::string adding;
+  if (IMComponents::Pick(
+          "Add Component", adding,
+          [&] {
+            std::vector<std::string> keys;
+            for (const std::string& key : SceneSerializer::ComponentKeys())
+              if (!spawner.components.contains(key))
+                keys.push_back(key);
+            return keys;
+          },
+          "Choose...",
+          "A component each spawned entity gets: one a scene stores, or "
+          "another's key typed in") &&
+      !adding.empty() && !spawner.components.contains(adding)) {
+    spawner.components[adding] = nlohmann::json::object();
+    changed = true;
+  }
+}
+
+// Why a binding does nothing, and the fix's button (empty: it works). With
+// no points built yet its attribute can't be judged
+struct BindingProblem {
+  std::string text;
+  std::string action;
+};
+static BindingProblem _Problem(const PCG::SpawnerGenerator& spawner,
+                               const PCG::SpawnerGenerator::Binding& binding) {
+  if (binding.attribute.empty() || binding.setting.empty())
+    return {"Choose an attribute and the setting it sets", ""};
+  if (!spawner.points.empty() &&
+      std::none_of(spawner.points.begin(), spawner.points.end(),
+                   [&](const PCG::Point& point) {
+                     return point.attributes.contains(binding.attribute);
+                   }))
+    return {"The points have no '" + binding.attribute + "'", "Remove"};
+  const std::string components = "/components/";
+  if (binding.setting.starts_with(components)) {
+    const std::string rest = binding.setting.substr(components.size());
+    const std::string key = rest.substr(0, rest.find('/'));
+    if (!spawner.components.contains(key))
+      return {"The spawner adds no " + key + " component", "Add " + key};
+    std::vector<std::string> fields;
+    _Pointers(_Component(key, spawner.components[key]), components + key,
+              fields);
+    if (std::find(fields.begin(), fields.end(), binding.setting) ==
+        fields.end())
+      return {key + " has no field " + rest.substr(key.size()), "Remove"};
+  } else if (spawner.template_profile.empty()) {
+    return {"No template to set " + binding.setting + " on", "Remove"};
+  }
+  return {};
 }
 
 static void _DrawBindings(PCG::SpawnerGenerator& spawner, bool& changed) {
@@ -714,11 +858,55 @@ static void _DrawBindings(PCG::SpawnerGenerator& spawner, bool& changed) {
   for (size_t i = 0; i < spawner.bindings.size(); ++i) {
     PCG::SpawnerGenerator::Binding& binding = spawner.bindings[i];
     ImGui::PushID(static_cast<int>(i));
-    changed |= IMComponents::InputText("Attribute", binding.attribute, "seed",
-                                       "The point's attribute");
-    changed |= IMComponents::InputText(
-        "Setting", binding.setting, "/seed",
-        "The setting it sets, a JSON pointer into the template's settings");
+    if (const BindingProblem problem = _Problem(spawner, binding);
+        !problem.text.empty() &&
+        IMComponents::HelpBox(problem.text, IMComponents::Message::Warning,
+                              problem.action.empty()
+                                  ? nullptr
+                                  : problem.action.c_str())) {
+      if (problem.action == "Remove") {
+        remove = static_cast<int>(i);
+      } else {
+        // "Add <key>"
+        spawner.components[problem.action.substr(4)] =
+            nlohmann::json::object();
+        changed = true;
+      }
+    }
+    changed |= IMComponents::Pick(
+        "Attribute", binding.attribute,
+        [&] {
+          std::vector<std::string> names;
+          for (const PCG::Point& point : spawner.points)
+            for (const auto& [name, value] : point.attributes.items())
+              if (std::find(names.begin(), names.end(), name) == names.end())
+                names.push_back(name);
+          std::sort(names.begin(), names.end());
+          return names;
+        },
+        "Choose...",
+        "The point's attribute (those of the source's points; see Points)",
+        nullptr, "The source hasn't made its points yet (see Points)");
+    changed |= IMComponents::Pick(
+        "Setting", binding.setting,
+        [&] {
+          std::vector<std::string> settings;
+          if (!spawner.template_profile.empty()) {
+            nlohmann::json profile = PCG::LoadProfile(
+                Runtime::Project().AbsolutePath(spawner.template_profile));
+            if (profile.is_object())
+              profile.erase("type");
+            _Pointers(profile, "", settings);
+          }
+          for (const auto& [key, value] : spawner.components.items())
+            _Pointers(_Component(key, value), "/components/" + key,
+                      settings);
+          return settings;
+        },
+        "Choose...",
+        "What it sets: one of the template's settings, or a field of a "
+        "component the spawner adds (/components/...)",
+        nullptr, "Choose a Template or add a component first");
     std::string table = binding.table.is_null() ? "" : binding.table.dump();
     if (IMComponents::InputText(
             "Table", table, "{\"0\": \"worldgen/lush.json\"}",
@@ -797,12 +985,35 @@ static void _DrawSpawner(ResourceID id) {
       [] { return Runtime::Project().Files(profile.extensions); },
       "The generator profile each point's generator starts from; drop a "
       ".generator from the asset browser, or pick one");
-  changed |= _Path("Edits Folder", spawner.edits_folder,
-                   "Where each spawned generator keeps its hand edits, one "
-                   "file per point (project-relative); empty: "
-                   "edits/<this volume's name>");
+  const bool generators = !spawner.template_profile.empty();
+  if (generators && !spawner.components.empty()) {
+    const std::string name =
+        std::filesystem::path(spawner.template_profile).stem().string();
+    if (IMComponents::HelpBox("Each point gets a generator from " + name +
+                                  " as well as the components",
+                              IMComponents::Message::Info,
+                              "Clear Template")) {
+      spawner.template_profile.clear();
+      changed = true;
+    }
+  } else if (!generators && spawner.components.empty()) {
+    IMComponents::HelpBox(
+        "The points get nothing: choose a Template, or add Components",
+        IMComponents::Message::Warning);
+  }
+  const char* needs_template =
+      "Needs a Template: this is for the generators it spawns";
+  IMComponents::BeginDisabledIf(!generators, needs_template);
+  changed |= IMComponents::Pick(
+      "Edits Folder", spawner.edits_folder, _Folders, "",
+      "Where each spawned generator keeps its hand edits, one file per "
+      "point; a new folder can be typed in",
+      "edits/<this volume's name>");
+  IMComponents::EndDisabledIf();
   _DrawBindings(spawner, changed);
+  _DrawComponents(spawner, changed);
   // Applied to the spawned generators as they are, without a respawn
+  IMComponents::BeginDisabledIf(!generators, needs_template);
   bool activation = IMComponents::Drag(
       "Active Within", spawner.activation_distance, 10.0f, 0.0f, 1.0e7f,
       "%.0f m",
@@ -829,6 +1040,7 @@ static void _DrawSpawner(ResourceID id) {
         "radius 1 covers a planet), in the colour its system gives it; "
         "none: a sphere");
   }
+  IMComponents::EndDisabledIf();
   if (activation)
     Runtime::Project().MarkSceneDirty();
   changed |= ImGui::Button("Regenerate");

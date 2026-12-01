@@ -12,6 +12,7 @@
 #include "engine/pcg/pcg_engine.h"
 #include "engine/pcg/points/spawner_generator.h"
 #include "engine/pcg/procworld/generator_settings.h"
+#include "engine/scene/scene_serializer.h"
 
 namespace PCG {
 
@@ -57,13 +58,16 @@ void SpawnerSystem::Update() {
       state.building = std::async(
           std::launch::async,
           [source = std::shared_ptr<PointSource>(spawner->source->Clone()),
-           profile = spawner->template_profile, root] {
+           profile = spawner->template_profile,
+           components = !spawner->components.empty(), root] {
             const auto start = std::chrono::steady_clock::now();
             Build build;
-            if (source->Build(root, build.points, build.error)) {
+            // Components alone need no profile
+            if (source->Build(root, build.points, build.error) &&
+                !(profile.empty() && components)) {
               build.profile = LoadProfile(root / profile);
               if (profile.empty())
-                build.error = "Choose a template profile";
+                build.error = "Choose a template profile or components";
               else if (build.profile.is_null())
                 build.error = "Can't read the template profile " + profile;
             }
@@ -108,6 +112,22 @@ void SpawnerSystem::Spawn(Entity volume, SpawnerGenerator& spawner,
           ? "edits/" + ecs.Get<TransformComponent>(volume).name_
           : spawner.edits_folder;
   for (const Point& point : build.points) {
+    auto [entity, transform] = ecs.CreateEntity(point.name, volume);
+    transform.position_ = point.position;
+    ecs.Add<ProceduralInstanceComponent>(entity, volume);
+    ecs.Add<ActivationComponent>(entity);  // set each update
+    state.spawned.push_back({entity, 0});
+    try {
+      SceneSerializer::ReadComponents(
+          ecs, entity,
+          SpawnComponents(spawner.components, point, spawner.bindings), root);
+    } catch (const nlohmann::json::exception& e) {
+      spawner.error = "A component doesn't read: " + std::string(e.what());
+      return;
+    }
+    if (build.profile.is_null())
+      continue;
+
     auto generator = ProcWorld::CreateGenerator(
         SpawnSettings(build.profile, point, spawner.bindings));
     if (!generator) {
@@ -128,14 +148,10 @@ void SpawnerSystem::Spawn(Entity volume, SpawnerGenerator& spawner,
       resource->edit_layer_ = std::move(layer);
     }
 
-    auto [entity, transform] = ecs.CreateEntity(point.name, volume);
-    transform.position_ = point.position;
-    ecs.Add<ProceduralInstanceComponent>(entity, volume);
-    ecs.Add<ActivationComponent>(entity);  // set each update
     auto& spawned = ecs.Add<VolumeComponent>(entity);
     spawned.generator_id = id;
     spawned.dirty = true;
-    state.spawned.push_back({entity, id});
+    state.spawned.back().generator = id;
   }
   spawner.spawned = state.spawned.size();
 }
@@ -145,7 +161,8 @@ void SpawnerSystem::Clear(State& state) {
   for (const Spawned& spawned : state.spawned) {
     if (ecs.Reg().valid(spawned.entity))
       ecs.DestroyEntity(spawned.entity);
-    EngineContext::resourceManager().Release(spawned.generator);
+    if (spawned.generator != 0)
+      EngineContext::resourceManager().Release(spawned.generator);
   }
   state.spawned.clear();
 }

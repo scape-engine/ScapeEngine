@@ -17,7 +17,6 @@
 #include "editor/runtime/runtime.h"
 #include "editor/gui/icons/asset_icons.h"
 #include "editor/gui/styles/editor_styles.h"
-#include "editor/gui/utils/asset_drag.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
 
 #include "generator_properties.h"
@@ -29,7 +28,11 @@
 #include "engine/ecs/components/instanced_mesh_component.h"
 #include "engine/context/engine_context.h"  // ! should be removed?
 #include "engine/pcg/generator_resource.h"  // ! should be removed?
+#include "engine/pcg/points/spawner_generator.h"
 #include "engine/pcg/stage.h"
+#include "engine/renderer/skybox/atmosphere.h"
+#include "engine/time/time.h"
+#include "engine/transform/motion.h"
 #include "engine/transform/transform.h"
 // TODO: #include "rendering/icons/icon_pool.h"
 
@@ -325,6 +328,39 @@ void DrawCamera(Entity entity, CameraComponent& camera) {
     _EcsRemove<CameraComponent>(entity);
 }
 
+// A light's shadow settings, not editable yet: what the editor does (`cast`)
+static void _ShadowPlaceholders(bool cast) {
+  IMComponents::BeginDisabledIf(true, "Not editable yet");
+  bool soft = cast;
+  IMComponents::Input("Cast Shadows", cast);
+  IMComponents::Input("Soft Shadows", soft);
+  IMComponents::EndDisabledIf();
+  IMComponents::HelpBox("In-editor shadows aren't dynamic yet, so these "
+                        "can't be changed");
+}
+
+void MakeSkySun(Entity light) {
+  auto& ecs = ECS::Main();
+  Atmosphere::SetSun(ecs, light);
+  Runtime::Project().MarkSceneDirty();
+  // Spawners remake their lights from their components: the flag goes there
+  // too, so a respawn keeps it
+  const auto* instance = ecs.Reg().try_get<ProceduralInstanceComponent>(light);
+  for (auto [volume_entity, volume] : ecs.View<VolumeComponent>().each()) {
+    auto resource =
+        EngineContext::resourceManager().GetResourceAs<PCG::GeneratorResource>(
+            volume.generator_id);
+    if (!resource || !resource->Get() ||
+        resource->GetGeneratorType() != PCG::GeneratorType::Spawner)
+      continue;
+    auto& spawner = static_cast<PCG::SpawnerGenerator&>(*resource->Get());
+    if (!spawner.components.contains("directional_light"))
+      continue;
+    spawner.components["directional_light"]["atmosphere_sun_"] =
+        instance && instance->source_ == volume_entity;
+  }
+}
+
 void DrawDirectionalLightComponent(
     Entity entity, DirectionalLightComponent& directional_light) {
   bool removed = false;
@@ -340,20 +376,38 @@ void DrawDirectionalLightComponent(
         "Atmosphere Sun", directional_light.atmosphere_sun_,
         "The sky's sun: its disk and the sky's light follow this light, and "
         "the day cycle turns it. Without one, any directional light");
+    IMComponents::Drag("Light Clamp", directional_light.light_clamp_, 0.5f,
+                       0.0f, 180.0f, "%.1f deg",
+                       "Near the ground, surfaces are lit from within this "
+                       "angle of up, mirrored once the light sets (180: "
+                       "lit from where it is). The sky still shows it");
+    IMComponents::BeginDisabledIf(directional_light.light_clamp_ >= 180.0f,
+                                  "Light Clamp is off (180 deg)");
+    IMComponents::Drag("Clamp Fade Start", directional_light.clamp_fade_start_,
+                       10.0f, 0.0f, 1e7f, "%.0f m",
+                       "Height the clamp starts fading out at");
+    IMComponents::Drag("Clamp Fade Length",
+                       directional_light.clamp_fade_length_, 10.0f, 0.0f,
+                       1e7f, "%.0f m", "Height over which it fades out");
+    IMComponents::EndDisabledIf();
+
+    // Another light is the sky's: this one only lights surfaces
+    const Entity sky_sun =
+        Atmosphere::Gather(ECS::Main(), glm::vec3(0.0f)).sun_light;
+    if (directional_light.enabled_ && sky_sun != entt::null &&
+        sky_sun != entity &&
+        IMComponents::HelpBox(
+            "The sky follows " +
+                ECS::Main().Get<TransformComponent>(sky_sun).name_ +
+                "; this light only lights surfaces",
+            IMComponents::Message::Info, "Make This the Sky's Sun"))
+      MakeSkySun(entity);
 
     _SpacingS();
     _Headline("Shadows");
 
     // TODO: Shadow settings
-    bool tmp_cast = true;
-    bool tmp_soft = true;
-    IMComponents::Input("Cast Shadows", tmp_cast);
-    IMComponents::Input("Soft Shadows", tmp_soft);
-
-    IMComponents::Label(
-        ICON_FA_TRIANGLE_EXCLAMATION
-        " In-editor shadows aren't dynamic yet and can't be changed currently",
-        EditorStyles::GetFonts().p, IM_COL32(255, 255, 0, 135));
+    _ShadowPlaceholders(true);
 
     _EndComponent();
   }
@@ -516,6 +570,21 @@ void DrawSkylightComponent(Entity entity, SkyLightComponent& skylight) {
   bool removed = false;
 
   if (_BeginComponent("Skylight", 0, &skylight.enabled_, &removed)) {
+    // The scene uses its first enabled sky light
+    auto& ecs = ECS::Main();
+    Entity used = entt::null;
+    for (auto [other, light] : ecs.View<SkyLightComponent>().each())
+      if (light.enabled_ && used == entt::null)
+        used = other;
+    if (skylight.enabled_ && used != entity &&
+        IMComponents::HelpBox(
+            "Only one sky light is used: " +
+                ecs.Get<TransformComponent>(used).name_ +
+                "'s; this one is ignored",
+            IMComponents::Message::Warning, "Use This One"))
+      for (auto [other, light] : ecs.View<SkyLightComponent>().each())
+        light.enabled_ = other == entity;
+
     _Headline("Properties");
 
     IMComponents::Input("Intensity", skylight.intensity_);
@@ -535,30 +604,25 @@ void DrawSkylightComponent(Entity entity, SkyLightComponent& skylight) {
     }
 
     if (skylight.source_type_ == SkyLightSource::SourceCubemap) {
-      // Equirect image dropped from the asset browser
-      const std::string file =
+      // An equirect image, kept as an absolute path
+      static const IMComponents::AssetKind image = {
+          "Texture", ICON_FA_IMAGE,
+          EditorIcons::GetAssetExtensions(EditorIcons::AssetKind::Texture)};
+      const std::filesystem::path root = Runtime::Project().AbsolutePath("");
+      std::string cubemap =
           skylight.cubemap_path_.empty()
-              ? "None (drop a texture)"
+              ? std::string()
               : std::filesystem::path(skylight.cubemap_path_)
-                    .filename()
-                    .string();
-      IMComponents::Label("Cubemap: " + file);
-
-      if (ImGui::BeginDragDropTarget()) {
-        if (const ImGuiPayload* payload =
-                AssetDrag::Accept(EditorIcons::GetAssetExtensions(
-                    EditorIcons::AssetKind::Texture))) {
-          skylight.cubemap_path_ =
-              Runtime::Project().AbsolutePath(AssetDrag::Path(*payload))
-                  .string();
-          source_changed = true;
-        }
-        ImGui::EndDragDropTarget();
-      }
-
-      if (!skylight.cubemap_path_.empty() &&
-          ImGui::Button(ICON_FA_XMARK " Clear")) {
-        skylight.cubemap_path_.clear();
+                    .lexically_relative(root)
+                    .generic_string();
+      if (IMComponents::AssetField(
+              "Cubemap", cubemap, image,
+              [] { return Runtime::Project().Files(image.extensions); },
+              "An equirectangular image of the sky")) {
+        skylight.cubemap_path_ =
+            cubemap.empty()
+                ? std::string()
+                : Runtime::Project().AbsolutePath(cubemap).string();
         source_changed = true;
       }
 
@@ -714,15 +778,7 @@ void DrawPointLightComponent(Entity entity, PointLightComponent& point_light) {
     _SpacingS();
     _Headline("Shadows");
 
-    bool tmp_cast = false;
-    bool tmp_soft = false;
-    IMComponents::Input("Cast Shadows", tmp_cast);
-    IMComponents::Input("Soft Shadows", tmp_soft);
-
-    IMComponents::Label(
-        ICON_FA_TRIANGLE_EXCLAMATION
-        " In-editor shadows aren't dynamic yet and can't be changed currently",
-        EditorStyles::GetFonts().p, IM_COL32(255, 255, 0, 135));
+    _ShadowPlaceholders(false);
 
     _EndComponent();
   }
@@ -748,15 +804,7 @@ void DrawSpotlightComponent(Entity entity, SpotlightComponent& spotlight) {
     _SpacingS();
     _Headline("Shadows");
 
-    bool tmp_cast = true;
-    bool tmp_soft = true;
-    IMComponents::Input("Cast Shadows", tmp_cast);
-    IMComponents::Input("Soft Shadows", tmp_soft);
-
-    IMComponents::Label(
-        ICON_FA_TRIANGLE_EXCLAMATION
-        " In-editor shadows aren't dynamic yet and can't be changed currently",
-        EditorStyles::GetFonts().p, IM_COL32(255, 255, 0, 135));
+    _ShadowPlaceholders(true);
 
     _EndComponent();
   }
@@ -998,6 +1046,79 @@ void DrawFadeComponent(Entity entity, FadeComponent& fade) {
 
   if (removed)
     _EcsRemove<FadeComponent>(entity);
+}
+
+// A Spin's or an Orbit's cycle fields
+template <typename Cycle>
+static void _DrawCycle(Cycle& cycle, const char* start_tooltip) {
+  IMComponents::BeginDisabledIf(!cycle.enabled_, "Turned off (its checkbox)");
+  IMComponents::Input("Axis", cycle.axis_, 0.01f,
+                      "Turned about, in the parent's space");
+  float period = static_cast<float>(cycle.period_);
+  if (IMComponents::Drag("Period", period, 1.0f, 0.0f, 1e9f, "%.1f s",
+                         "Seconds a turn takes (0: still)"))
+    cycle.period_ = period;
+  float fraction = static_cast<float>(Motion::Fraction(
+      Time::World(), cycle.period_, cycle.offset_, cycle.phase_));
+  IMComponents::BeginDisabledIf(cycle.period_ <= 0.0,
+                                "Period is 0: the cycle doesn't turn");
+  if (IMComponents::Slider("Time Of Cycle", fraction, 0.0f, 1.0f, "%.3f",
+                           "How far round the cycle is now; moving it "
+                           "shifts the offset"))
+    cycle.offset_ = Motion::OffsetFor(Time::World(), cycle.period_,
+                                      cycle.phase_, fraction);
+  IMComponents::EndDisabledIf();
+  IMComponents::Drag("Phase", cycle.phase_, 0.1f, -360.0f, 360.0f,
+                     "%.1f deg", "Degrees added to the angle");
+  IMComponents::Input("Paused", cycle.paused_,
+                      "Holds the angle while the clock runs");
+  if (ImGui::Button("Take Start From Entity"))
+    cycle.started_ = false;
+  if (ImGui::IsItemHovered())
+    ImGui::SetTooltip("%s", start_tooltip);
+  IMComponents::EndDisabledIf();
+}
+
+void DrawSpinComponent(Entity entity, SpinComponent& spin) {
+  bool removed = false;
+
+  if (_BeginComponent("Spin", 0, &spin.enabled_, &removed)) {
+    _DrawCycle(spin, "The entity's rotation now becomes its rotation at "
+                     "angle 0");
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<SpinComponent>(entity);
+}
+
+void DrawOrbitComponent(Entity entity, OrbitComponent& orbit) {
+  bool removed = false;
+
+  if (_BeginComponent("Orbit", 0, &orbit.enabled_, &removed)) {
+    _DrawCycle(orbit, "The entity's position now becomes its position at "
+                      "angle 0");
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<OrbitComponent>(entity);
+}
+
+void DrawLookAtComponent(Entity entity, LookAtComponent& look) {
+  bool removed = false;
+
+  if (_BeginComponent("Look At", 0, &look.enabled_, &removed)) {
+    IMComponents::BeginDisabledIf(!look.enabled_, "Turned off (its checkbox)");
+    IMComponents::Input("Target", look.target_, 0.1f,
+                        "Point the forward axis (+Z) turns to, in the "
+                        "parent's space");
+    IMComponents::EndDisabledIf();
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<LookAtComponent>(entity);
 }
 
 void DrawPCGWorldComponent(Entity entity, PCGWorldComponent&) {

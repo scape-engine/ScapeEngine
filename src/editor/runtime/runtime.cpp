@@ -53,7 +53,6 @@
 #include "engine/renderer/material/material_registry.h"
 #include "engine/renderer/shadows/shadow_map.h"
 #include "engine/renderer/skybox/skybox.h"
-#include "engine/renderer/skybox/time_of_day.h"
 #include "engine/renderer/compute/compute_buffer_registry.h"
 #include "engine/renderer/texture/texture_registry.h"
 #include "engine/time/time.h"
@@ -270,11 +269,7 @@ static void _ConnectSignals() {
 
 void UpdateGlobalResources() {
 
-  // Get delta time from time
-  float dt = Time::Deltaf();
-
-  // The day cycle turns the sky's sun light
-  TimeOfDay::Update(ECS::Main(), dt);
+  // The day cycle is the sun light's Spin or Orbit (Motion::Update)
   // TODO: g_terrain.Update(dt); g_water.Update(dt);
 }
 
