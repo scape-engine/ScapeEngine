@@ -237,6 +237,13 @@ void SetLightCounts(int dirCount, int pointCount, int spotCount) {
   lightCounts[0] = static_cast<float>(std::min(dirCount, (int)MAX_DIRECTIONAL_LIGHTS));
   lightCounts[1] = static_cast<float>(std::min(pointCount, (int)MAX_POINT_LIGHTS));
   lightCounts[2] = static_cast<float>(std::min(spotCount, (int)MAX_SPOT_LIGHTS));
+  lightCounts[3] = 0.0f;
+}
+
+void SetAtmosphereLight(int index) {
+  if (index >= (int)MAX_DIRECTIONAL_LIGHTS)
+    index = -1;
+  lightCounts[3] = static_cast<float>(index + 1);
 }
 
 void ApplyUniforms() {

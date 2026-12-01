@@ -26,8 +26,14 @@ void SetSpotLight(int index, const glm::vec3& position,
                   float innerCutoff, float outerCutoff, float constant,
                   float linear, float quadratic);
 
-// Set counts (ambient comes from the sky light, see sky_light.h)
+// Set counts (ambient comes from the sky light, see sky_light.h); clears
+// the atmosphere light
 void SetLightCounts(int dirCount, int pointCount, int spotCount);
+
+// The directional light lit through the atmosphere per pixel (the sky's
+// sun, lit.sh), with the atmosphere's uniforms set (Atmosphere::Uniforms);
+// -1: none
+void SetAtmosphereLight(int index);
 
 void ApplyUniforms();
 

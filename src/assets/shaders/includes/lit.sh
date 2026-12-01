@@ -4,6 +4,7 @@
 
 #include "../includes/sky_light.sh"
 #include "../includes/sky_irradiance.sh"
+#include "../includes/atmosphere.sh"
 
 //
 // LIGHT LIMITS (check light.cpp to match constants)
@@ -33,7 +34,8 @@ uniform vec4 u_ambientOcclusion;  // x = 1 if enabled, yz = 1 / target size
 
 SAMPLER2D(s_ambientOcclusion, 7);
 
-// Light counts: x=dir, y=point, z=spot, w=unused
+// Light counts: x=dir, y=point, z=spot, w = 1 + the directional light lit
+// through the atmosphere per pixel (0: none)
 uniform vec4 u_lightCounts;
 
 // Directional lights
@@ -123,12 +125,18 @@ vec3 DirectLight(vec3 N, vec3 V, vec3 L, vec3 light, vec3 diffuseColor,
 // LIGHTS
 //
 
-vec3 CalcDirectionalLight(int idx, vec3 N, vec3 V, vec3 diffuseColor,
-                          vec3 specularColor, float roughness)
+vec3 CalcDirectionalLight(int idx, vec3 worldPos, vec3 N, vec3 V,
+                          vec3 diffuseColor, vec3 specularColor,
+                          float roughness)
 {
     vec3 L = normalize(-u_dirLight_direction[idx].xyz);
-    return DirectLight(N, V, L, u_dirLight_diffuse[idx].rgb, diffuseColor,
-                       specularColor, roughness);
+    vec3 light = u_dirLight_diffuse[idx].rgb;
+    // The sky's sun, through the air to this point: reddened low down, gone
+    // behind the planet, wherever the camera is
+    if (float(idx) + 1.0 == u_lightCounts.w)
+        light *= sunlightAt(worldPos - u_viewPos.xyz + u_atmosphere.xyz, L);
+    return DirectLight(N, V, L, light, diffuseColor, specularColor,
+                       roughness);
 }
 
 // TODO: inverse square falloff with a range window (Karis 2013, eq. 9)
@@ -236,7 +244,8 @@ vec3 LitSurface(vec3 N, vec3 V, vec3 worldPos, vec2 fragCoord,
     for (int i = 0; i < MAX_DIRECTIONAL_LIGHTS; ++i)
     {
         if (i >= numDirLights) break;
-        result += CalcDirectionalLight(i, N, V, diffuseColor, specularColor, roughness);
+        result += CalcDirectionalLight(i, worldPos, N, V, diffuseColor,
+                                       specularColor, roughness);
     }
 
     // Accumulate point lights

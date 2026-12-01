@@ -433,6 +433,7 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
 
   // Collect directional lights
   int dir_count = 0;
+  int sun_index = -1;
   auto dir_view = world.View<DirectionalLightComponent, TransformComponent>();
   for (auto [e, light, transform] : dir_view.each()) {
     if (!light.enabled_)
@@ -442,19 +443,9 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
     glm::vec3 amb = light.color_ * 0.1f;
     glm::vec3 diff = light.color_ * light.intensity_;
     glm::vec3 spec = glm::vec3(1.0f) * light.intensity_;
-    // The sky's sun reaches the camera through the air: reddened low down,
-    // gone below the horizon. Above the air (in space) it is the sun's own:
-    // the planet's day side stays lit from its night side
-    // TODO: the transmittance per pixel (lit.sh), so a planet's day and
-    // night sides both show from within its air
-    if (e == sky.sun_light &&
-        height(sky, viewpoint) < sky.settings.atmosphere_height_) {
-      const glm::vec3 through = Atmosphere::Transmittance(
-          sky.settings, viewpoint - sky.centre, sky.sun_direction);
-      amb *= through;
-      diff *= through;
-      spec *= through;
-    }
+    // The sky's sun reaches each surface through the air (lit.sh)
+    if (e == sky.sun_light)
+      sun_index = dir_count;
 
     Light::SetDirectionalLight(dir_count++, dir, amb, diff, spec);
   }
@@ -499,6 +490,10 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
   }
 
   Light::SetLightCounts(dir_count, point_count, spot_count);
+  if (sun_index >= 0) {
+    Light::SetAtmosphereLight(sun_index);
+    atmosphere_.Set(sky, viewpoint);
+  }
   Light::ApplyUniforms();
 
   // Shadow uniform is frame-constant, set once
@@ -1134,6 +1129,7 @@ void SceneViewPipeline::CreatePasses() {
   pre_pass_.Create();
   ssao_pass_.Create();
   cloud_pass_.Create();
+  atmosphere_.Create();
   pick_pass_.Create();
 }
 
@@ -1141,6 +1137,7 @@ void SceneViewPipeline::DestroyPasses() {
   pre_pass_.Destroy();
   ssao_pass_.Destroy();
   cloud_pass_.Destroy();
+  atmosphere_.Destroy();
   pick_pass_.Destroy();
 }
 

@@ -209,6 +209,8 @@ private:
   AtmosphereView sky_;
   CloudLayerView clouds_;
   VolumetricCloudPass cloud_pass_;
+  // The sky's atmosphere for lit surfaces (their sun's light per pixel)
+  Atmosphere::Uniforms atmosphere_;
 };
 
 #endif  // SCENE_VIEW_PIPELINE_H
