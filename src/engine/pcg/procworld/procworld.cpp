@@ -368,6 +368,7 @@ void Subsystem::Update() {
                           ecs.Get<ActivationComponent>(entity).active_;
       if (active != state.active) {
         state.active = active;
+        state.loaded = false;
         volume.dirty = true;
       }
       // A reload's colours apply from the next frame on, the look then
@@ -388,6 +389,11 @@ void Subsystem::Update() {
         Weather(planet, state, now);
         Water(planet, state, now);
       }
+      if (active && state.content &&
+          planet.queued_regions + planet.building_regions == 0)
+        state.loaded = true;
+      if (auto* hlod = ecs.Reg().try_get<HlodComponent>(entity))
+        hlod->loading_ = active && !state.loaded;
       HlodColour(entity, state);
       volume.dirty = false;
     } else if (is_type(generator, PCG::GeneratorType::Craft)) {

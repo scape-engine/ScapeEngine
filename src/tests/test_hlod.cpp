@@ -15,7 +15,7 @@
 namespace Tests {
 
 // An HLOD's stand-in shows while its entity is inactive, at its extent,
-// fades out once active, and is remade when its model changes
+// fades out once active and loaded, and is remade when its model changes
 void TestHlod() {
   ECS ecs;
   const Entity planet = std::get<0>(ecs.CreateEntity("Planet"));
@@ -45,9 +45,15 @@ void TestHlod() {
   FadeSystem::Update(ecs, 10.0f);
   assert(!ecs.Reg().valid(first));
 
-  // Active again: no stand-in
+  // Active but still loading: it stays until loaded
   const Entity second = proxy();
   activation.active_ = true;
+  ecs.Get<HlodComponent>(planet).loading_ = true;
+  Hlod::Update(ecs, {});
+  assert(proxy() == second);
+
+  // Active and loaded: no stand-in
+  ecs.Get<HlodComponent>(planet).loading_ = false;
   Hlod::Update(ecs, {});
   assert(proxy() == entt::null && ecs.Get<FadeComponent>(second).target_ == 0);
 

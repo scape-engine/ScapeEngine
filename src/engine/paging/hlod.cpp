@@ -78,15 +78,18 @@ void Update(ECS& ecs, const std::filesystem::path& root) {
       hlod.proxy_ = entt::null;
     const auto* activation = ecs.Reg().try_get<ActivationComponent>(entity);
     const std::string source = _Source(hlod);
-    // Active, made from another model, or back to the model's own
+    // Shown while inactive, and while the active entity's content loads
+    const bool shown =
+        activation && (!activation->active_ || hlod.loading_);
+    // Not shown, made from another model, or back to the model's own
     // materials: the old one fades out
     if (hlod.proxy_ != entt::null &&
-        (!activation || activation->active_ || hlod.made_source_ != source ||
+        (!shown || hlod.made_source_ != source ||
          (hlod.colour_.a <= 0.0f && hlod.made_colour_.a > 0.0f))) {
       _Release(ecs, hlod.proxy_);
       hlod.proxy_ = entt::null;
     }
-    if (!activation || activation->active_)
+    if (!shown)
       continue;
 
     if (hlod.proxy_ == entt::null) {

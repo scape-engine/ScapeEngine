@@ -191,6 +191,9 @@ private:
     // Whether it streams (its ActivationComponent's, true without one);
     // inactive, it keeps its content and its HLOD shows
     bool active = true;
+    // Its regions have all been in since it activated: from then on old
+    // regions stay until their new ones are made, so it has no gaps
+    bool loaded = false;
   };
 
   // A craft volume's fleet: picked on a worker, then made a few craft per

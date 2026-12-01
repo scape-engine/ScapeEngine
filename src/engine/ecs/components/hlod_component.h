@@ -12,8 +12,9 @@
 // as UE's HLOD: one model drawn in place of its full content (a planet's
 // streamed terrain), e.g. a sphere for a planet seen from far, or any model
 // of the project's. Hlod (engine/paging/hlod.h) makes it a child of the
-// entity and fades it in and out as the entity deactivates and activates.
-// Without an ActivationComponent the entity is always active: none shows
+// entity and fades it in and out as the entity deactivates and activates,
+// keeping it while the entity's content is still loading. Without an
+// ActivationComponent the entity is always active: none shows
 struct HlodComponent {
   // A project-relative model path, or "primitive:<shape>"; empty: a sphere
   std::string source_;
@@ -25,6 +26,10 @@ struct HlodComponent {
   glm::vec4 colour_{0.0f};
   // The entity's system sets the colour (a planet: its terrain's mean)
   bool system_colour_ = true;
+  // Set by the entity's system while its content loads (a planet: until
+  // its first regions are all in), so the stand-in stays till it can go
+  // without a gap
+  bool loading_ = false;
 
   // ─────────── State ───────────
   entt::entity proxy_ = entt::null;
