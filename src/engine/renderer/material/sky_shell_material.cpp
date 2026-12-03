@@ -1,0 +1,86 @@
+#include "sky_shell_material.h"
+
+#include "engine/context/engine_context.h"
+#include "engine/renderer/graphics_renderer.h"
+
+// Bound while a map is missing: black (no clouds), or flat
+static bgfx::TextureHandle _Texel(uint8_t r, uint8_t g) {
+  const uint8_t texel[4] = {r, g, 255, 255};
+  return bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8,
+                               BGFX_SAMPLER_NONE,
+                               bgfx::copy(texel, sizeof(texel)));
+}
+
+Material CloudShellMaterial::Build(const CloudShellMaterialData& data,
+                                   TextureId cloud_map, TextureId normal_map) {
+  static bgfx::TextureHandle no_clouds = _Texel(0, 0);
+  static bgfx::TextureHandle flat = _Texel(128, 128);
+  auto& graphics = static_cast<GraphicsRenderer&>(EngineContext::Renderer());
+  auto vec4 = [&](const char* name, glm::vec4 value) {
+    return MaterialParam{graphics.CreateUniform(name, bgfx::UniformType::Vec4),
+                         value};
+  };
+
+  Material material;
+  material.name = "Cloud Shell";
+  material.program = EngineContext::Shader().LoadProgram(
+      "cloud_shell", "vs_cloud_shell.bin", "fs_cloud_shell.bin");
+  material.blend = Content::MaterialBlend::Blend;
+
+  // Must match fs_cloud_shell.sc
+  material.params = {
+      vec4("u_cloudShell", glm::vec4(data.radius, data.fade_altitude,
+                                     data.fade_length, 0.0f)),
+      vec4("u_cloudLayers", data.layers),
+      vec4("u_cloudShape", data.shape),
+      vec4("u_cloudColour", glm::vec4(data.colour, data.tint)),
+      vec4("u_cloudAmbient", glm::vec4(data.ambient, 0.0f)),
+      vec4("u_cloudTintMix", glm::vec4(data.tint_mix, 0.0f)),
+  };
+  material.textures = {
+      MaterialTexture{
+          graphics.CreateUniform("s_cloudMap", bgfx::UniformType::Sampler), 0,
+          cloud_map, no_clouds},
+      MaterialTexture{graphics.CreateUniform("s_cloudNormalMap",
+                                             bgfx::UniformType::Sampler),
+                      1, normal_map, flat},
+  };
+  return material;
+}
+
+Material AtmosphereShellMaterial::Build(
+    const AtmosphereShellMaterialData& data) {
+  auto& graphics = static_cast<GraphicsRenderer&>(EngineContext::Renderer());
+  auto vec4 = [&](const char* name, glm::vec4 value) {
+    return MaterialParam{graphics.CreateUniform(name, bgfx::UniformType::Vec4),
+                         value};
+  };
+
+  Material material;
+  material.name = "Atmosphere Shell";
+  material.program = EngineContext::Shader().LoadProgram(
+      "atmosphere_shell", "vs_atmosphere_shell.bin", "fs_atmosphere_shell.bin");
+  material.blend = Content::MaterialBlend::Blend;
+
+  // Must match fs_atmosphere_shell.sc
+  material.params = {
+      vec4("u_atmosphereShell", glm::vec4(data.radius, data.fade_altitude,
+                                          data.fade_length, data.edge_scale)),
+      vec4("u_atmosphereFade",
+           glm::vec4(data.fog_fade_height, data.fog_fade_length,
+                     data.space_far_density, data.sky_upper_start)),
+      vec4("u_atmosphereScattering", data.scattering),
+      vec4("u_atmosphereSpaceScattering", data.space_scattering),
+      vec4("u_atmosphereSky", data.sky_colour),
+      vec4("u_atmosphereSkyUpper", data.sky_upper_colour),
+      vec4("u_atmosphereSkySolar", data.sky_solar_colour),
+      vec4("u_atmosphereSkyGradient", data.sky_gradient_speed),
+      vec4("u_atmosphereHorizon", data.horizon_colour),
+      vec4("u_atmosphereSun", data.sun_colour),
+      vec4("u_atmosphereSpaceSun", data.space_sun_colour),
+      vec4("u_atmosphereSunParams",
+           glm::vec4(data.sun_strength, data.space_sun_strength,
+                     data.space_sun2_g, data.space_sun3_g)),
+  };
+  return material;
+}

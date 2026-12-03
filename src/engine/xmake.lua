@@ -244,6 +244,8 @@ before_buildcmd_file(function(target, batchcmds, shaderfile, opt)
 		skybox = "varying_skybox.def.sc",
 		terrain = "varying_terrain_pbr.def.sc",
 		terrain_tiles = "varying_terrain_tiles.def.sc",
+		far_terrain = "varying_far_terrain.def.sc",
+		sky_shell = "varying_sky_shell.def.sc",
 		splat = "varying_splat.def.sc",
 		shadow = "varying_shadow.def.sc",
 		water = "varying_water.def.sc",

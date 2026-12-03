@@ -23,6 +23,9 @@
 #include "engine/core/logger.h"
 #include "engine/ecs/components/activation_component.h"
 #include "engine/ecs/components/hlod_component.h"
+#include "engine/ecs/components/procedural_instance_component.h"
+#include "engine/ecs/components/transform_component.h"
+#include "engine/ecs/components/volume_component.h"
 #include "engine/ecs/world.h"
 #include "engine/pcg/generator_profile.h"
 #include "engine/pcg/generator_resource.h"
@@ -254,6 +257,26 @@ static bool _BeginStage(PCG::Stage& stage, const char* id,
   return true;
 }
 
+// The entity the planet's stage `stage` made (its sky, its far terrain), the
+// first found; null without one
+static Entity _StageEntity(const ProcWorld::PlanetGenerator& planet,
+                           const char* stage) {
+  auto& ecs = ECS::Main();
+  auto& resources = EngineContext::resourceManager();
+  for (auto [volume, component] : ecs.View<VolumeComponent>().each()) {
+    auto resource =
+        resources.GetResourceAs<PCG::GeneratorResource>(component.generator_id);
+    if (!resource || resource->Get() != &planet)
+      continue;
+    for (const Entity child : ecs.Get<TransformComponent>(volume).children_)
+      if (const auto* instance =
+              ecs.Reg().try_get<ProceduralInstanceComponent>(child);
+          instance && instance->stage_ == stage)
+        return child;
+  }
+  return entt::null;
+}
+
 // The planet's stage `only` names (its name in the settings); `titled`: in
 // a foldout
 static void _DrawStage(ProcWorld::PlanetGenerator& planet,
@@ -265,9 +288,77 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                   changed)) {
     IMComponents::Slider("Coarsest Level", terrain.coarsest_level,
                          terrain.grid, 9);
+    static const char* const selections[] = {"Split", "Rings"};
+    int selection = static_cast<int>(terrain.selection);
+    if (IMComponents::Choice(
+            "Selection", selection, selections, 2,
+            "Split: a quadtree, one level per spot, finer near the viewer. "
+            "Rings: each streamed level loads the cells within its ladder "
+            "reach; finer ones hide the coarser cells they cover"))
+      terrain.selection =
+          static_cast<ProcWorld::TerrainStage::Selection>(selection);
+    const bool rings =
+        terrain.selection == ProcWorld::TerrainStage::Selection::Rings;
+    IMComponents::BeginDisabledIf(rings, "Split selection");
     IMComponents::Slider("Split Distance", terrain.split_distance, 0.5f, 8.0f,
                          "%.2f",
                          "A region splits when nearer than this many widths");
+    IMComponents::EndDisabledIf();
+    static const IMComponents::AssetKind ladder = {
+        "Level Ladder", ICON_FA_STAIRS, {".levelladder"}};
+    static const IMComponents::AssetKind bands = {
+        "Level Bands", ICON_FA_LAYER_GROUP, {".levelbands"}};
+    IMComponents::BeginDisabledIf(!rings, "Rings selection");
+    IMComponents::AssetField(
+        "Ladder", terrain.ladder, ladder,
+        [] { return Runtime::Project().Files(ladder.extensions); },
+        "How far each level loads round the viewer");
+    IMComponents::EndDisabledIf();
+    if (rings && terrain.ladder.empty())
+      IMComponents::HelpBox("Rings selection needs a ladder: no level loads",
+                            IMComponents::Message::Warning);
+    IMComponents::AssetField(
+        "Bands", terrain.bands, bands,
+        [] { return Runtime::Project().Files(bands.extensions); },
+        "Which levels stream by the viewer's altitude or distance; none: "
+        "every level from the finest to the coarsest");
+    // The assets' own editors: they save their files, and the planets read
+    // them again
+    for (const std::string* path : {&terrain.ladder, &terrain.bands})
+      if (!path->empty() &&
+          IMComponents::Foldout((*path + "###LevelAsset" +
+                                 std::to_string(path == &terrain.bands))
+                                    .c_str())) {
+        if (auto asset = Runtime::Project().Assets().Find(*path))
+          asset->DrawInspectorUI();
+        else
+          IMComponents::Label("Not an asset of the project",
+                              EditorColor::text_dim);
+      }
+    // The regions' meshes share pages of vertex and index buffers (bgfx has
+    // a few thousand buffers in all); new sizes apply to regions loaded next
+    const auto page_size = [](const char* label, uint32_t& value,
+                              const char* tooltip) {
+      IMComponents::Row(
+          label,
+          [&] {
+            uint32_t edited = value;
+            ImGui::InputScalar("##page", ImGuiDataType_U32, &edited);
+            if (ImGui::IsItemDeactivatedAfterEdit() && edited > 0)
+              value = edited;
+            return false;
+          },
+          tooltip);
+    };
+    page_size("Page Vertices", terrain.buffers.page_vertices,
+              "Vertices in each shared buffer page: bigger takes fewer of "
+              "bgfx's buffers, smaller leaves less unused. A region bigger "
+              "than a page gets buffers of its own");
+    page_size("Page Indices", terrain.buffers.page_indices,
+              "Indices in each shared buffer page");
+    IMComponents::IndicatorLabel(
+        "Pages", static_cast<uint32_t>(MeshPool::Instance().PageCount()),
+        "in use, every planet");
   }
 
   _BeginStage(planet.buildings, "buildings", only, titled,
@@ -401,22 +492,194 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
 
   if (_BeginStage(planet.sky, "sky", only, titled, nullptr, 0, 0, nullptr,
                   false, changed)) {
-    // Applied to the sky as it is edited
+    // How the stage makes each planet's sky; the sky's own settings are its
+    // Sky entity's components
     ProcWorld::SkyStage& sky = planet.sky;
     IMComponents::Input("Content Cover", sky.content_cover,
                         "The planet content's cloud cover, when it has "
                         "cloud ranges, over the layer's Coverage");
-    if (IMComponents::Foldout("Atmosphere"))
-      InspectableComponents::DrawSkyAtmosphereSettings(sky.atmosphere, false);
-    if (IMComponents::Foldout("Clouds", &sky.clouds.enabled_))
-      InspectableComponents::DrawVolumetricCloudSettings(sky.clouds, false);
+    IMComponents::Drag("Reference Radius", sky.cloud_reference_radius, 100.0f,
+                       0.0f, 1e7f, "%.0f m",
+                       "The planet radius the clouds' lengths are given "
+                       "for: each planet scales them by its radius over "
+                       "this, the same layer in proportion. 0: as given "
+                       "on any planet (the reference game: 64512 on its "
+                       "smallest)");
+    IMComponents::BeginDisabledIf(sky.cloud_reference_radius <= 0.0f,
+                                  "Not scaled (Reference Radius 0)");
+    IMComponents::Drag("Min Gap", sky.cloud_min_gap, 1.0f, 0.0f, 1e5f,
+                       "%.0f m",
+                       "The least gap between the ground and the scaled "
+                       "layer's bottom; the layer is scaled up to keep it, "
+                       "so it never sits on the terrain");
+    IMComponents::EndDisabledIf();
+    const Entity sky_entity = _StageEntity(planet, "sky");
+    IMComponents::BeginDisabledIf(sky_entity == entt::null,
+                                  "The planet has no sky yet (no content "
+                                  "radius, or still loading)");
+    if (IMComponents::ButtonBig("Edit Sky",
+                                "Selects the planet's Sky entity: its "
+                                "atmosphere and clouds, for this planet only"))
+      Runtime::State().SelectEntity(sky_entity);
+    IMComponents::EndDisabledIf();
+  }
+
+  if (_BeginStage(planet.far_terrain, "far_terrain", only, titled, nullptr, 0,
+                  0, nullptr, false, changed)) {
+    IMComponents::Label(
+        "The planet whole, as the reference game draws it from space: tile 1 "
+        "of its look and the sea from its height cube, on a sphere just "
+        "under the terrain, drawn at any distance",
+        EditorColor::text_dim);
+    changed |= IMComponents::Slider(
+        "Segments", planet.far_terrain.segments, 16, 512,
+        "Round the sphere's equator, half as many rings: a finer silhouette "
+        "and sea edge for more vertices. The reference game's cap is about "
+        "as fine as 128");
+  }
+
+  if (_BeginStage(planet.far_sky, "far_sky", only, titled, nullptr, 0, 0,
+                  nullptr, false, changed)) {
+    // Applied as they are edited, without regenerating
+    ProcWorld::FarSkyStage& sky = planet.far_sky;
+    bool edited = false;
+    const auto vec4 = [&](const char* label, glm::vec4& value,
+                          const char* tooltip) {
+      edited |= IMComponents::Row(
+          label,
+          [&] {
+            ImGui::DragFloat4((std::string("##") + label).c_str(), &value.x,
+                              0.001f);
+            return ImGui::IsItemDeactivatedAfterEdit();
+          },
+          tooltip);
+    };
+    const auto colour = [&](const char* label, glm::vec4& value,
+                            const char* w_label, const char* tooltip) {
+      glm::vec3 rgb(value);
+      if (IMComponents::ColorPicker(label, rgb, tooltip)) {
+        value = glm::vec4(rgb, value.w);
+        edited = true;
+      }
+      edited |= IMComponents::Drag(w_label, value.w, 0.001f, -1e4f, 1e4f,
+                                   "%.4f");
+    };
+    IMComponents::Label(
+        "The planet's sky as the reference game draws it from space: a shell "
+        "of clouds and one of scattered light, drawn at any distance and "
+        "shown as the viewer rises",
+        EditorColor::text_dim);
+    edited |= IMComponents::Slider("Segments", sky.segments, 16, 512,
+                                   "Round each shell's equator");
+    edited |= IMComponents::Input("Clouds", sky.clouds,
+                                  "The cloud shell, on planets whose content "
+                                  "has clouds");
+    edited |= IMComponents::Input("Atmosphere", sky.atmosphere,
+                                  "The shell of scattered light");
+
+    if (IMComponents::Foldout("Cloud Shell")) {
+      static const IMComponents::AssetKind texture = {
+          "Texture", ICON_FA_IMAGE,
+          {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", ".hdr"}};
+      edited |= _Path("Cloud Map", sky.cloud_map,
+                      "Red: cloud, read three times scrolled. None: no "
+                      "clouds",
+                      texture);
+      edited |= _Path("Normal Map", sky.cloud_normal_map,
+                      "Red and green: the clouds' normal x and y", texture);
+      CloudShellMaterialData& cloud = sky.cloud;
+      edited |= IMComponents::ColorPicker("Colour", cloud.colour,
+                                          "Tints the clouds by its hue");
+      edited |= IMComponents::ColorPicker("Ambient", cloud.ambient,
+                                          "Tints the clouds by its hue");
+      edited |= IMComponents::Drag("Tint", cloud.tint, 0.01f, 0.0f, 4.0f,
+                                   "%.2f",
+                                   "How much the tint shows where the light "
+                                   "doesn't");
+      edited |= IMComponents::Row(
+          "Tint Mix",
+          [&] {
+            ImGui::SliderFloat3("##tint_mix", &cloud.tint_mix.x, 0.0f, 1.0f);
+            return ImGui::IsItemDeactivatedAfterEdit();
+          },
+          "x: colour and ambient each from white, y: from colour to "
+          "ambient, z: the tint from white");
+      edited |= IMComponents::Drag("Fade Altitude", cloud.fade_altitude,
+                                   10.0f, 0.0f, 1e6f, "%.0f m",
+                                   "Hidden below this altitude");
+      edited |= IMComponents::Drag("Fade Length", cloud.fade_length, 10.0f,
+                                   1.0f, 1e6f, "%.0f m",
+                                   "Shown whole this far above it");
+      Worldgen::CloudCoverRules& rules = sky.cover_rules;
+      edited |= IMComponents::Slider("Max Cover", rules.max_cover, 0.0f, 1.0f);
+      edited |= IMComponents::Slider("Max Event Cover", rules.max_event_cover,
+                                     0.0f, 1.0f, "%.2f",
+                                     "The most a weather event covers");
+      edited |= IMComponents::Drag("Cover Time", rules.cover_smooth_time,
+                                   0.1f, 0.0f, 600.0f, "%.1f s",
+                                   "The cover's smoothing time");
+      edited |= IMComponents::Drag("Ratio Time", rules.ratio_smooth_time,
+                                   0.1f, 0.0f, 600.0f, "%.1f s");
+      edited |= IMComponents::Drag("Event Time", rules.event_smooth_time,
+                                   0.1f, 0.0f, 600.0f, "%.1f s",
+                                   "Smoothing toward an event's cover");
+    }
+
+    if (IMComponents::Foldout("Atmosphere Shell")) {
+      AtmosphereShellMaterialData& air = sky.air;
+      edited |= IMComponents::Drag("Fade Altitude", air.fade_altitude, 10.0f,
+                                   0.0f, 1e6f, "%.0f m",
+                                   "The shell narrows from 1.08 to 1.03 radii "
+                                   "over this and the fade length");
+      edited |= IMComponents::Drag("Fade Length", air.fade_length, 10.0f, 1.0f,
+                                   1e6f, "%.0f m");
+      edited |= IMComponents::Drag("Fog Fade Height", air.fog_fade_height,
+                                   10.0f, 0.0f, 1e6f, "%.0f m",
+                                   "Where the ground colours fade into "
+                                   "space's");
+      edited |= IMComponents::Drag("Fog Fade Length", air.fog_fade_length,
+                                   10.0f, 1.0f, 1e6f, "%.0f m");
+      vec4("Scattering", air.scattering,
+           "x: horizon, y: density, z: brightness, w: rayleigh weight");
+      vec4("Space Scattering", air.space_scattering, "The same from space");
+      edited |= IMComponents::Drag("Far Density", air.space_far_density,
+                                   0.001f, 0.0f, 10.0f, "%.3f",
+                                   "The density from 300 km up");
+      colour("Sky", air.sky_colour, "Sky Alpha", "");
+      colour("Sky Upper", air.sky_upper_colour, "Solar Mie G", "");
+      edited |= IMComponents::Drag("Upper Start", air.sky_upper_start, 0.001f,
+                                   0.0f, 10.0f, "%.3f");
+      colour("Sky Solar", air.sky_solar_colour, "Solar Scale", "");
+      vec4("Gradient Speed", air.sky_gradient_speed,
+           "xyz: per channel speed, w: scale");
+      colour("Horizon", air.horizon_colour, "Horizon Alpha", "");
+      colour("Sun", air.sun_colour, "Sun Mie G", "Near the ground");
+      colour("Space Sun", air.space_sun_colour, "Space Sun Mie G",
+             "From space");
+      edited |= IMComponents::Drag("Sun Strength", air.sun_strength, 0.1f,
+                                   0.0f, 1e4f, "%.2f");
+      edited |= IMComponents::Drag("Space Sun Strength",
+                                   air.space_sun_strength, 0.1f, 0.0f, 1e4f,
+                                   "%.2f");
+      edited |= IMComponents::Drag("Sun 2 Mie G", air.space_sun2_g, 0.0001f,
+                                   -1.0f, 1.0f, "%.5f");
+      edited |= IMComponents::Drag("Sun 3 Mie G", air.space_sun3_g, 0.0001f,
+                                   -1.0f, 1.0f, "%.5f");
+      edited |= IMComponents::Drag("Edge Scale", air.edge_scale, 0.01f, 0.0f,
+                                   100.0f, "%.2f",
+                                   "Thin on screen, the shell widens to about "
+                                   "2160 x this / frame height pixels");
+    }
+    if (edited)
+      Runtime::Project().MarkSceneDirty();
   }
 }
 
 // The planet's stages, grouped by type
 static void _DrawStages(ProcWorld::PlanetGenerator& planet, bool& changed) {
   static constexpr const char* ids[] = {"terrain", "buildings", "objects",
-                                        "herds", "sea", "sky"};
+                                        "herds", "sea", "sky",
+                                        "far_terrain", "far_sky"};
   ImGui::Indent(12.0f);
   for (const PCG::StageType type :
        {PCG::StageType::Surface, PCG::StageType::InstanceSpawner,

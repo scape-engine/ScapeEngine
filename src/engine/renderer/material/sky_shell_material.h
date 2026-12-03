@@ -1,0 +1,90 @@
+#ifndef SKY_SHELL_MATERIAL_H
+#define SKY_SHELL_MATERIAL_H
+
+#include <glm/glm.hpp>
+
+#include "engine/renderer/material/material.h"
+
+// Shells round a sphere's centre (the model's origin) that show its sky from
+// far, as the reference game draws a planet's from space: a shell of clouds
+// and one of scattered light. Both are drawn blended over the scene, at any
+// distance, and fade in as the viewer rises over `fade_altitude`
+
+// A cloud map (red: cloud) read three times across the shell, each scrolled
+// and shaped by a layer, lit through a normal map (red and green: x and y)
+struct CloudShellMaterialData {
+  float radius = 1.0f;  // the sphere's; the shell is 1.01 times out
+  // xyz: each layer's scroll along the map's width; w: the cover term
+  // (cover x 1.5 - 0.5, -1 without an atmosphere)
+  glm::vec4 layers{0.0f, 0.0f, 0.0f, -1.0f};
+  // xyz: each layer's exponent; w: the weather event's cover x 0.8
+  glm::vec4 shape{1.0f, 1.0f, 1.0f, -0.8f};
+  // Tinted by these (only their hue: each over its largest channel)
+  glm::vec3 colour{1.0f};
+  glm::vec3 ambient{1.0f};
+  float tint = 0.4f;  // how much the tint shows where the light doesn't
+  // x: the colour and ambient each from white, y: from colour to ambient,
+  // z: the result from white
+  glm::vec3 tint_mix{0.65f, 0.35f, 0.45f};
+  // Altitudes over the radius: shown from fade_altitude + fade_length up
+  float fade_altitude = 2000.0f;
+  float fade_length = 1500.0f;
+
+  bool operator==(const CloudShellMaterialData&) const = default;
+};
+
+// Light scattered by the air from the shell's edge to the viewer, marched
+// through an atmosphere 0.08 of the radius deep. Its colours: near the
+// ground (sky_*, horizon, sun) and seen from space (space_*), blended by
+// the viewer's height over the fog fade heights
+struct AtmosphereShellMaterialData {
+  float radius = 1.0f;
+  float fade_altitude = 2000.0f;
+  float fade_length = 1500.0f;
+  // Heights over the radius the ground colours fade into space's over
+  float fog_fade_height = 2000.0f;
+  float fog_fade_length = 400.0f;
+  // x: the horizon's reach, y: the air's density, z: the scattering's
+  // brightness, w: the rayleigh weight; and the same from space
+  glm::vec4 scattering{0.0f, 0.0798f, 1.555f, 1.0f};
+  glm::vec4 space_scattering{5.0f, 0.07f, 1.0f, 1.0f};
+  float space_far_density = 0.1f;  // the density from 300 km up
+  glm::vec4 sky_colour{0.00266f, 0.0128f, 0.0242f, 0.1f};  // w: alpha
+  glm::vec4 sky_upper_colour{0.0105f, 0.1123f, 0.4039f, 0.7f};  // w: mie g
+  float sky_upper_start = 0.1f;
+  glm::vec4 sky_solar_colour{0.00318f, 0.0136f, 0.025f, 12.0f};  // w: scale
+  glm::vec4 sky_gradient_speed{1.0f, 1.0f, 1.0f, 4.0f};
+  glm::vec4 horizon_colour{0.000486f, 0.000698f, 0.0176f, 1.0f};  // w: alpha
+  // The sun's: rgb, w the mie g (near the ground); from space
+  glm::vec4 sun_colour{0.0f, 0.0f, 0.0f, 0.9925f};
+  glm::vec4 space_sun_colour{0.0f, 0.0f, 0.0f, 0.99985f};
+  float sun_strength = 22.58f;        // the rayleigh term's scale
+  float space_sun_strength = 60.0f;
+  // The second and third suns' mie g from space
+  float space_sun2_g = 0.99985f;
+  float space_sun3_g = 0.99985f;
+  // Above 1, the shell widens on screen to about this many pixels of a
+  // 2160 high frame (the edge's resolution)
+  float edge_scale = 1.0f;
+
+  bool operator==(const AtmosphereShellMaterialData&) const = default;
+};
+
+// Cloud shell material, shaded by vs_cloud_shell / fs_cloud_shell, on a
+// sphere mesh round the model's origin. Without a cloud map it shows no
+// clouds
+class CloudShellMaterial {
+public:
+  static Material Build(const CloudShellMaterialData& data,
+                        TextureId cloud_map, TextureId normal_map);
+};
+
+// Atmosphere shell material, shaded by vs_atmosphere_shell /
+// fs_atmosphere_shell, on a sphere mesh round the model's origin; lit by the
+// directional lights (the first three are the suns)
+class AtmosphereShellMaterial {
+public:
+  static Material Build(const AtmosphereShellMaterialData& data);
+};
+
+#endif  // SKY_SHELL_MATERIAL_H

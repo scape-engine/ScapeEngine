@@ -259,6 +259,10 @@
       "grid": -1,
       "label": "Objects"
     },
+    "sky": {
+      "cloud_reference_radius": 64512.0,
+      "cloud_min_gap": 150.0
+    },
     "sea": {
       "enabled": true,
       "generation_radius": 0.0,

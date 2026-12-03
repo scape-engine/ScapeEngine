@@ -45,7 +45,8 @@ public:
   [[nodiscard]] uint32_t Id() const { return handle_.idx; }
   [[nodiscard]] bgfx::TextureHandle Handle() const { return handle_; }
 
-  // Upload a decoded image (color space and format follow the type)
+  // Upload a decoded image (color space and format follow the type); one of
+  // six faces (ImageData::faces) makes a cube texture
   static std::shared_ptr<Texture> Create(
       const Content::ImageData& image, TextureType type,
       uint64_t sampler_flags = BGFX_SAMPLER_NONE);

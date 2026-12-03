@@ -3,11 +3,11 @@
   "terrain": {
     "base_seed": 99,
     "sea_level": 75,
-    "no_sea_base_level": 50,
+    "no_sea_base_level": 0,
     "noise_layers": [
       {
         "active": true,
-        "height": 40,
+        "height": 120,
         "width": 200,
         "maximum_lod": 8,
         "noise_data": {

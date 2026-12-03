@@ -24,6 +24,9 @@ struct HlodComponent {
   // Drawn in one plain material of this colour (linear); alpha 0: in the
   // model's own materials
   glm::vec4 colour_{0.0f};
+  // Set by the entity's system when it draws the entity from far itself (a
+  // planet with its Far Terrain stage on): no stand-in then
+  bool covered_ = false;
   // The entity's system sets the colour (a planet: its terrain's mean)
   bool system_colour_ = true;
   // Set by the entity's system while its content loads (a planet: until

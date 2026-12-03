@@ -52,19 +52,32 @@ std::shared_ptr<Texture> Texture::Create(const Content::ImageData& image,
     return {};
 
   const bool hdr = image.format == Content::ImageFormat::RGBA16F;
+  const bool r8 = image.format == Content::ImageFormat::R8;
   const bgfx::TextureFormat::Enum format =
-      hdr ? bgfx::TextureFormat::RGBA16F : bgfx::TextureFormat::RGBA8;
+      hdr  ? bgfx::TextureFormat::RGBA16F
+      : r8 ? bgfx::TextureFormat::R8
+           : bgfx::TextureFormat::RGBA8;
   const uint64_t flags =
-      sampler_flags | (IsSRGB(type) && !hdr ? BGFX_TEXTURE_SRGB : 0ULL);
+      sampler_flags |
+      (IsSRGB(type) && !hdr && !r8 ? BGFX_TEXTURE_SRGB : 0ULL);
 
   // TODO: mipmaps (generated on the CPU or offline), anisotropic filtering
-  bgfx::TextureHandle handle = bgfx::createTexture2D(
-      image.width, image.height, false, 1, format, flags,
-      bgfx::copy(image.pixels.data(), uint32_t(image.pixels.size())));
+  bgfx::TextureHandle handle = BGFX_INVALID_HANDLE;
+  const auto memory = [&] {
+    return bgfx::copy(image.pixels.data(), uint32_t(image.pixels.size()));
+  };
+  if (image.faces == 6) {
+    if (image.width == image.height)
+      handle = bgfx::createTextureCube(image.width, false, 1, format, flags,
+                                       memory());
+  } else {
+    handle = bgfx::createTexture2D(image.width, image.height, false, 1,
+                                   format, flags, memory());
+  }
 
   if (!bgfx::isValid(handle)) {
     Logger::getInstance().Log(LogLevel::Error,
-                              "Texture2D: bgfx::createTexture2D failed");
+                              "Texture2D: texture creation failed");
     return {};
   }
 

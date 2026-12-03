@@ -6,6 +6,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "engine/pcg/procworld/planet_generator.h"
 #include "engine/renderer/clouds/cloud_noise.h"
 #include "engine/renderer/clouds/volumetric_cloud_pass.h"
 
@@ -76,6 +77,26 @@ void TestVolumetricClouds() {
   ecs.Get<VolumetricCloudComponent>(alone).enabled_ = false;
   assert(VolumetricClouds::Gather(ecs, glm::vec3(0.0f)).settings ==
          planet_clouds);
+
+  // A planet's layer in proportion to its radius, kept off the ground by
+  // the least gap; unscaled without a reference radius
+  const ProcWorld::SkyStage stage;
+  const VolumetricCloudComponent game = stage.clouds;
+  assert(ProcWorld::ScaledClouds(game, 1000.0f, 0.0f, 150.0f) == game);
+  const VolumetricCloudComponent big =
+      ProcWorld::ScaledClouds(game, 129024.0f, 64512.0f, 150.0f);
+  assert(std::abs(big.layer_bottom_altitude_ - 1200.0f) < 1e-2f);
+  assert(std::abs(big.layer_height_ - 1352.0f) < 1e-2f);
+  assert(std::abs(big.shape_scale_ - 2550.0f) < 1e-2f);
+  assert(std::abs(big.density_ * 2.0f - game.density_) < 1e-6f);
+  const VolumetricCloudComponent tiny =
+      ProcWorld::ScaledClouds(game, 1000.0f, 64512.0f, 150.0f);
+  assert(std::abs(tiny.layer_bottom_altitude_ - 150.0f) < 1e-3f);
+  assert(std::abs(tiny.layer_height_ / tiny.layer_bottom_altitude_ -
+                  676.0f / 600.0f) < 1e-4f);
+  // The same optical depth through the layer
+  assert(std::abs(tiny.density_ * tiny.layer_height_ -
+                  game.density_ * game.layer_height_) < 1e-3f);
 
   std::cout << "Volumetric clouds: OK" << std::endl;
 }
