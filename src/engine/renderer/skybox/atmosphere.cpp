@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "engine/ecs/components/light_component.h"
+#include "engine/ecs/components/motion_component.h"
 #include "engine/fade/fade_system.h"
 
 namespace Atmosphere {
@@ -164,6 +165,7 @@ AtmosphereView Gather(ECS& ecs, const glm::vec3& viewpoint) {
   AtmosphereView view;
 
   // The atmosphere whose top is nearest (negative inside it)
+  Entity planet = entt::null;
   float nearest = std::numeric_limits<float>::infinity();
   for (auto [entity, atmosphere, transform] :
        ecs.View<SkyAtmosphereComponent, TransformComponent>().each()) {
@@ -177,22 +179,78 @@ AtmosphereView Gather(ECS& ecs, const glm::vec3& viewpoint) {
       nearest = away;
       view.settings = atmosphere;
       view.centre = centre;
+      planet = entity;
     }
   }
 
-  // Light travels along a directional light's forward axis (+Z)
-  for (auto [entity, light, transform] :
-       ecs.View<DirectionalLightComponent, TransformComponent>().each()) {
+  // The planet's own day: a Spin turning its lighting, on its sky or an
+  // entity it is under (the planet); its suns turn the other way
+  glm::quat back = glm::identity<glm::quat>();
+  for (Entity at = planet; at != entt::null;
+       at = ecs.Get<TransformComponent>(at).parent_) {
+    const auto* spin = ecs.Reg().try_get<SpinComponent>(at);
+    if (spin && spin->enabled_ && spin->target_ == SpinTarget::Lighting) {
+      back = glm::inverse(spin->turn_);
+      view.day = at;
+      break;
+    }
+  }
+
+  // A star system's suns (lights with a sun index), each where its sky
+  // shows it: toward it from the planet's centre (Position) or against its
+  // light's direction. The main one (the planet's sun_index_) is the sky's
+  // sun; the others light it too when it takes all suns by Position
+  const SkyAtmosphereComponent& air = view.settings;
+  const bool by_position = air.sun_lighting_ == SunLighting::Position;
+  auto lights = ecs.View<DirectionalLightComponent, TransformComponent>();
+  for (auto [entity, light, transform] : lights.each()) {
+    if (light.sun_index_ < 0 || !light.enabled_ ||
+        FadeSystem::Visibility(ecs, entity) <= 0.0f)
+      continue;
+    const bool main = light.sun_index_ == air.sun_index_;
+    glm::vec3 toward = -glm::vec3(transform.model_[2]);
+    glm::vec3 radiance = light.color_ * light.intensity_;
+    const glm::vec3 out = glm::vec3(transform.model_[3]) - view.centre;
+    const float distance = glm::length(out);
+    if (by_position && distance > 0.0f) {
+      toward = out;
+      if (light.reference_distance_ > 0.0f)
+        radiance *= std::pow(light.reference_distance_ / distance, 2.0f);
+    }
+    if (glm::length(toward) <= 0.0f)
+      continue;
+    const AtmosphereView::Sun sun = {entity, back * glm::normalize(toward),
+                                     radiance,
+                                     main || (by_position && air.all_suns_)};
+    view.suns.push_back(sun);
+    if (main) {
+      view.sun_light = sun.light;
+      view.sun_direction = sun.direction;
+      view.sun_radiance = sun.radiance;
+    }
+  }
+  for (const AtmosphereView::Sun& sun : view.suns) {
+    if (view.sun_light != entt::null || !sun.lights)
+      continue;
+    view.sun_light = sun.light;
+    view.sun_direction = sun.direction;
+    view.sun_radiance = sun.radiance;
+  }
+  if (view.sun_light != entt::null)
+    return view;
+
+  // Otherwise the light flagged Atmosphere Sun, else the first; light
+  // travels along a directional light's forward axis (+Z)
+  for (auto [entity, light, transform] : lights.each()) {
     if (!light.enabled_ || FadeSystem::Visibility(ecs, entity) <= 0.0f)
       continue;
-    const bool first = view.sun_light == entt::null;
-    if (!first && !light.atmosphere_sun_)
+    if (view.sun_light != entt::null && !light.atmosphere_sun_)
       continue;
     const glm::vec3 forward(transform.model_[2]);
     if (glm::length(forward) <= 0.0f)
       continue;
     view.sun_light = entity;
-    view.sun_direction = -glm::normalize(forward);
+    view.sun_direction = back * -glm::normalize(forward);
     view.sun_radiance = light.color_ * light.intensity_;
     if (light.atmosphere_sun_)
       break;

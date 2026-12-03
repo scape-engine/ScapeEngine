@@ -52,31 +52,43 @@ inline void WorldSettings() {
     ImGui::Indent();
     ECS& world = ECS::Main();
 
-    // A view of the chosen entity's Spin or Orbit
+    // A view of the chosen entity's Spin or Orbit; by default the day where
+    // the camera is (the planet's own, or its sun's cycle)
     ImGui::SeparatorText("Time of Day");
-    static Entity chosen = entt::null;
-    chosen = TimeOfDay::Find(world, chosen);
+    const glm::vec3 viewpoint =
+        std::get<0>(Runtime::GetSceneViewPipeline().GetGodCamera())
+            .position_;
+    static Entity picked = entt::null;
+    if (picked != entt::null && !TimeOfDay::HasCycle(world, picked))
+      picked = entt::null;
+    const Entity chosen = TimeOfDay::Find(world, picked, viewpoint);
     const auto name_of = [&](Entity entity) {
       return world.Get<TransformComponent>(entity).name_;
     };
-    if (ImGui::BeginCombo("Cycle", chosen == entt::null
-                                       ? "None"
-                                       : name_of(chosen).c_str())) {
+    const std::string shown =
+        chosen == entt::null ? "None"
+        : picked == entt::null
+            ? "Viewer's Day (" + name_of(chosen) + ")"
+            : name_of(chosen);
+    if (ImGui::BeginCombo("Cycle", shown.c_str())) {
+      if (ImGui::Selectable("Viewer's Day", picked == entt::null))
+        picked = entt::null;
       for (auto [entity, transform] : world.View<TransformComponent>().each())
         if (TimeOfDay::HasCycle(world, entity)) {
           ImGui::PushID(static_cast<int>(entity));
-          if (ImGui::Selectable(transform.name_.c_str(), entity == chosen))
-            chosen = entity;
+          if (ImGui::Selectable(transform.name_.c_str(), entity == picked))
+            picked = entity;
           ImGui::PopID();
         }
       ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered())
       ImGui::SetTooltip("The entity whose Spin or Orbit is the day; by "
-                        "default the sky's sun light's");
+                        "default the day where the camera is: its planet's "
+                        "own (a Spin turning its lighting), else its sun's");
 
     if (chosen == entt::null) {
-      const Entity sun = Atmosphere::Gather(world, glm::vec3(0.0f)).sun_light;
+      const Entity sun = Atmosphere::Gather(world, viewpoint).sun_light;
       if (sun == entt::null) {
         IMComponents::HelpBox("No directional light to make a day with: add "
                               "one, then a Spin or an Orbit");
@@ -88,9 +100,11 @@ inline void WorldSettings() {
       }
     } else {
       // The day turns this light, but the sky follows another
-      const Entity sky_sun =
-          Atmosphere::Gather(world, glm::vec3(0.0f)).sun_light;
-      if (world.Has<DirectionalLightComponent>(chosen) &&
+      const Entity sky_sun = Atmosphere::Gather(world, viewpoint).sun_light;
+      const bool system_sun =
+          world.Has<DirectionalLightComponent>(chosen) &&
+          world.Get<DirectionalLightComponent>(chosen).sun_index_ >= 0;
+      if (!system_sun && world.Has<DirectionalLightComponent>(chosen) &&
           sky_sun != entt::null && sky_sun != chosen &&
           IMComponents::HelpBox("The sky follows " + name_of(sky_sun) +
                                     ", not " + name_of(chosen),
@@ -99,6 +113,20 @@ inline void WorldSettings() {
                                  " the Sky's Sun")
                                     .c_str()))
         InspectableComponents::MakeSkySun(chosen);
+
+      // One day per system (the reference game's), or this sun's own for
+      // the planets that pick it
+      static bool whole_system = true;
+      const bool shared = TimeOfDay::System(world, chosen).size() > 1;
+      if (shared) {
+        IMComponents::Checkbox("Whole System", &whole_system);
+        if (ImGui::IsItemHovered())
+          ImGui::SetTooltip("Changes every sun of %s's system alike, so they "
+                            "keep together; off: only %s, for the planets "
+                            "whose atmosphere picks it (their own day)",
+                            name_of(chosen).c_str(), name_of(chosen).c_str());
+      }
+      const bool system = shared && whole_system;
 
       const bool still = TimeOfDay::Period(world, chosen) <= 0.0;
       if (still)
@@ -112,20 +140,20 @@ inline void WorldSettings() {
       ImGui::Text("Cycle Time: %s", TimeOfDay::Text(fraction).c_str());
       float hours = fraction * 24.0f;
       if (ImGui::SliderFloat("##TimeSlider", &hours, 0.0f, 24.0f, "%.1f h"))
-        TimeOfDay::Set(world, chosen, hours / 24.0f);
+        TimeOfDay::Set(world, chosen, hours / 24.0f, system);
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Where the cycle is, as hours of a day (0: its "
                           "angle 0); sets its offset");
 
       bool paused = TimeOfDay::Paused(world, chosen);
       if (IMComponents::Checkbox("Pause Cycle", &paused))
-        TimeOfDay::SetPaused(world, chosen, paused);
+        TimeOfDay::SetPaused(world, chosen, paused, system);
       IMComponents::EndDisabledIf();
       float minutes =
           static_cast<float>(TimeOfDay::Period(world, chosen) / 60.0);
       if (ImGui::DragFloat("Day Length", &minutes, 0.1f, 0.0f, 1440.0f,
                            "%.1f min"))
-        TimeOfDay::SetPeriod(world, chosen, minutes * 60.0);
+        TimeOfDay::SetPeriod(world, chosen, minutes * 60.0, system);
 
       IMComponents::BeginDisabledIf(still, "The cycle has no length");
       ImGui::Text("Presets:");
@@ -134,7 +162,7 @@ inline void WorldSettings() {
             std::pair{"12:00", 0.5f}, std::pair{"18:00", 0.75f}}) {
         ImGui::SameLine();
         if (ImGui::SmallButton(label))
-          TimeOfDay::Set(world, chosen, time);
+          TimeOfDay::Set(world, chosen, time, system);
       }
       IMComponents::EndDisabledIf();
     }

@@ -11,8 +11,12 @@ namespace Tests {
 // Every triangle of the convex shapes must face away from the center, or the
 // culled passes drop it
 void TestShapes() {
-  for (auto data : {Shapes::CubeData, Shapes::SphereData, Shapes::CapsuleData,
-                    Shapes::CylinderData, Shapes::PyramidData}) {
+  using Data = Geometry::MeshData (*)();
+  for (Data data : {Data(Shapes::CubeData),
+                    Data([] { return Shapes::SphereData(); }),
+                    Data([] { return Shapes::SphereData(128); }),
+                    Data(Shapes::CapsuleData), Data(Shapes::CylinderData),
+                    Data(Shapes::PyramidData)}) {
     const Geometry::MeshData mesh = data();
     assert(!mesh.indices.empty() && mesh.indices.size() % 3 == 0);
     for (size_t t = 0; t < mesh.indices.size(); t += 3) {

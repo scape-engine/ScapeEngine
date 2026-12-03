@@ -3,6 +3,17 @@
 
 #include <glm/glm.hpp>
 
+// How a star system's suns (lights with a sun_index_) light a planet
+enum class SunLighting {
+  // From where each sun is, seen from the planet's centre: planets on
+  // either side of a sun have their days on opposite sides, and each planet's
+  // own day comes from a Spin that turns its lighting (SpinTarget::Lighting)
+  Position,
+  // Along each sun light's own direction, the same for every planet: one day
+  // per system, from the sun light's cycle (the reference game's rule)
+  Direction
+};
+
 // Where an atmosphere's sphere sits (UE: Transform Mode)
 enum class AtmosphereTransformMode {
   PlanetTopAtComponentTransform,    // the ground at the entity (flat scenes)
@@ -37,6 +48,20 @@ struct SkyAtmosphereComponent {
   float mie_absorption_scale_ = 0.000444f;  // per km
   float mie_anisotropy_ = 0.8f;             // forward scattering, 0..1
   float mie_scale_height_ = 1200.0f;
+
+  // The planet's main sun, the one its sky draws and shadows come from: the
+  // directional light with this sun_index_ (0, the system's first, by
+  // default; another gives a planet a sun of its own, e.g. a scene with one
+  // planet). Without such a light, the Atmosphere Sun as before
+  int sun_index_ = 0;
+  SunLighting sun_lighting_ = SunLighting::Position;
+  // With Position, every sun of the system lights it (a planet of a binary
+  // system lit by both); off, only the main one. With Direction only the
+  // main one does, as in the reference game
+  bool all_suns_ = true;
+  // TODO: planets going round their sun (an Orbit on the planet, through
+  // its spawner's components) once the terrain is checked under a moving
+  // planet
 
   bool operator==(const SkyAtmosphereComponent&) const = default;
 };

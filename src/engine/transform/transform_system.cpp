@@ -25,15 +25,19 @@ void TransformSystem::Perform(glm::mat4 /*viewProjection*/) {
     if (!t.modified_)
       continue;
 
-    // climb to the topmost ancestor with a valid transform parent chain
+    // climb to the topmost modified ancestor: clean ones above it already
+    // hold their world matrices, so a moving child doesn't redo its whole
+    // tree (a planet's thousands of entities for one creature)
     Entity cur = e;
-    while (true) {
-      auto& ct = ecs.Get<TransformComponent>(cur);
+    for (Entity at = e;;) {
+      auto& ct = ecs.Get<TransformComponent>(at);
       const bool has_valid_parent =
           (ct.parent_ != entt::null) && ecs.Has<TransformComponent>(ct.parent_);
       if (!has_valid_parent)
         break;
-      cur = ct.parent_;
+      at = ct.parent_;
+      if (ecs.Get<TransformComponent>(at).modified_)
+        cur = at;
     }
     if (seen.insert(cur).second)
       roots.push_back(cur);

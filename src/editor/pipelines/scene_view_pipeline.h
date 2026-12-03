@@ -129,12 +129,14 @@ private:
   void RenderMesh(TransformComponent& transform,
                   MeshRendererComponent& renderer,
                   bgfx::ViewId view = ViewID::SCENE_FORWARD);
-  // One lit draw: of `model`, or of the instances bound beforehand
+  // One lit draw: of `model`, or of the instances bound beforehand (`batch`,
+  // already bound by DrawList::Bind, when they are a batch's)
   // `pose`: a skinned mesh's, of `pose_count` nodes (DrawList::SetBones)
   void SubmitLit(const Mesh& mesh, MaterialHandle material,
                  const glm::mat4* model, const glm::mat4* pose = nullptr,
                  uint32_t pose_count = 0, bool mirrored = false,
-                 bgfx::ViewId view = ViewID::SCENE_FORWARD);
+                 bgfx::ViewId view = ViewID::SCENE_FORWARD,
+                 const DrawList::Batch* batch = nullptr);
   void RenderSelectedEntity(EntityContainer* entity);
   void RenderSelectedEntityOutline(EntityContainer* entity);
   void RenderSelectedInstanceOutline();
@@ -148,9 +150,10 @@ private:
   // The shadow map's light view and projection, from the directional light
   void UpdateLightMatrices();
   // The direction a directional light reaches surfaces in at the viewpoint:
-  // its forward axis, held by its light clamp
+  // against `toward` (towards it: a sun as the planet sees it, else its
+  // forward axis reversed), held by its light clamp
   glm::vec3 LitDirection(const DirectionalLightComponent& light,
-                         TransformComponent& transform) const;
+                         const glm::vec3& toward) const;
 
   // Camera
   TransformComponent god_camera_transform_;
@@ -212,6 +215,14 @@ private:
   // nodes), drawn by the clouds node
   AtmosphereView sky_;
   glm::vec3 viewpoint_ = glm::vec3(0.0f);
+  // This frame's sky disks (SkyDiskComponent), drawn with the scene
+  struct SkyDisk {
+    const Mesh* mesh;
+    MaterialHandle material;
+    glm::mat4 model;
+  };
+  std::vector<SkyDisk> sky_disks_;
+  void GatherSkyDisks(ECS& world, const glm::vec3& viewpoint, float far);
   CloudLayerView clouds_;
   VolumetricCloudPass cloud_pass_;
   // The sky's atmosphere for lit surfaces (their sun's light per pixel)

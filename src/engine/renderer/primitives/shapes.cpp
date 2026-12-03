@@ -1,5 +1,6 @@
 #include "shapes.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -25,15 +26,16 @@ struct ProfilePoint {
 
 // Sweeps a top-to-bottom profile around the y axis. Repeating a point with a
 // different normal gives a hard edge
-MeshData Revolve(const std::vector<ProfilePoint>& profile) {
+MeshData Revolve(const std::vector<ProfilePoint>& profile,
+                 uint32_t segments = kSegments) {
   MeshData mesh;
   mesh.material_index = 0;
 
   const uint32_t rows = static_cast<uint32_t>(profile.size());
   for (uint32_t j = 0; j < rows; ++j) {
     const ProfilePoint& p = profile[j];
-    for (uint32_t i = 0; i <= kSegments; ++i) {
-      const float u = float(i) / kSegments;
+    for (uint32_t i = 0; i <= segments; ++i) {
+      const float u = float(i) / segments;
       const float angle = u * 2.0f * kPi;
       const glm::vec3 out(std::cos(angle), 0.0f, std::sin(angle));
 
@@ -48,9 +50,9 @@ MeshData Revolve(const std::vector<ProfilePoint>& profile) {
   }
 
   for (uint32_t j = 0; j + 1 < rows; ++j) {
-    for (uint32_t i = 0; i < kSegments; ++i) {
-      const uint32_t a = j * (kSegments + 1) + i, b = a + 1;
-      const uint32_t c = a + kSegments + 1, d = c + 1;
+    for (uint32_t i = 0; i < segments; ++i) {
+      const uint32_t a = j * (segments + 1) + i, b = a + 1;
+      const uint32_t c = a + segments + 1, d = c + 1;
       mesh.indices.insert(mesh.indices.end(), {a, b, c, b, d, c});
     }
   }
@@ -142,10 +144,11 @@ MeshData CubeData() {
   return mesh;
 }
 
-MeshData SphereData() {
+MeshData SphereData(uint32_t segments) {
+  segments = std::max(segments, 4u);
   std::vector<ProfilePoint> profile;
-  AddSphereRings(profile, 1.0f, 0.0f, 0.0f, kPi, kSegments / 2);
-  return Revolve(profile);
+  AddSphereRings(profile, 1.0f, 0.0f, 0.0f, kPi, segments / 2);
+  return Revolve(profile, segments);
 }
 
 MeshData CylinderData() {
@@ -204,7 +207,9 @@ MeshData PyramidData() {
 
 Mesh* CreatePlane() { return new Mesh(PlaneData()); }
 Mesh* CreateCube() { return new Mesh(CubeData()); }
-Mesh* CreateSphere() { return new Mesh(SphereData()); }
+Mesh* CreateSphere(uint32_t segments) {
+  return new Mesh(SphereData(segments));
+}
 Mesh* CreateCylinder() { return new Mesh(CylinderData()); }
 Mesh* CreateCapsule() { return new Mesh(CapsuleData()); }
 Mesh* CreatePyramid() { return new Mesh(PyramidData()); }

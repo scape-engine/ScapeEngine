@@ -13,8 +13,9 @@ struct CameraComponent {
   // Near clipping
   float near_plane_ = 0.3f;
 
-  // Far clipping
-  float far_plane_ = 1000.0f;
+  // Far clipping. Far by default, so planets and suns show from space: the
+  // reversed float depth keeps its precision near the camera at any range
+  float far_plane_ = 1.0e7f;
 };
 
 #endif  // CAMERA_COMPONENT_H

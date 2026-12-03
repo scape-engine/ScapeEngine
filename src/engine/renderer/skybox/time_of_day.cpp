@@ -5,7 +5,9 @@
 
 #include <glm/gtc/constants.hpp>
 
+#include "engine/ecs/components/light_component.h"
 #include "engine/ecs/components/motion_component.h"
+#include "engine/ecs/components/procedural_instance_component.h"
 #include "engine/renderer/skybox/atmosphere.h"
 #include "engine/time/time.h"
 #include "engine/transform/motion.h"
@@ -36,17 +38,36 @@ bool HasCycle(ECS& ecs, Entity entity) {
   return _Visit(ecs, entity, [](auto&) {});
 }
 
-Entity Find(ECS& ecs, Entity preferred) {
+Entity Find(ECS& ecs, Entity preferred, const glm::vec3& viewpoint) {
   if (HasCycle(ecs, preferred))
     return preferred;
-  const Entity sun = Atmosphere::Gather(ecs, glm::vec3(0.0f)).sun_light;
-  if (HasCycle(ecs, sun))
-    return sun;
+  // The planet's own day there, else its sun's cycle
+  const AtmosphereView view = Atmosphere::Gather(ecs, viewpoint);
+  if (HasCycle(ecs, view.day))
+    return view.day;
+  if (HasCycle(ecs, view.sun_light))
+    return view.sun_light;
   for (auto [entity, spin] : ecs.View<SpinComponent>().each())
     return entity;
   for (auto [entity, orbit] : ecs.View<OrbitComponent>().each())
     return entity;
   return entt::null;
+}
+
+std::vector<Entity> System(ECS& ecs, Entity entity) {
+  std::vector<Entity> cycles = {entity};
+  const auto* light = ecs.Reg().try_get<DirectionalLightComponent>(entity);
+  if (!light || light->sun_index_ < 0)
+    return cycles;
+  const auto source = [&](Entity e) {
+    const auto* instance = ecs.Reg().try_get<ProceduralInstanceComponent>(e);
+    return instance ? instance->source_ : entt::null;
+  };
+  for (auto [other, sun] : ecs.View<DirectionalLightComponent>().each())
+    if (other != entity && sun.sun_index_ >= 0 &&
+        source(other) == source(entity) && HasCycle(ecs, other))
+      cycles.push_back(other);
+  return cycles;
 }
 
 double Get(ECS& ecs, Entity entity) {
@@ -58,12 +79,14 @@ double Get(ECS& ecs, Entity entity) {
   return fraction;
 }
 
-void Set(ECS& ecs, Entity entity, double fraction) {
-  _Visit(ecs, entity, [&](auto& cycle) {
-    cycle.offset_ = Motion::OffsetFor(Time::World(), cycle.period_,
-                                      cycle.phase_,
-                                      fraction - std::floor(fraction));
-  });
+void Set(ECS& ecs, Entity entity, double fraction, bool whole_system) {
+  for (Entity each :
+       whole_system ? System(ecs, entity) : std::vector<Entity>{entity})
+    _Visit(ecs, each, [&](auto& cycle) {
+      cycle.offset_ = Motion::OffsetFor(Time::World(), cycle.period_,
+                                        cycle.phase_,
+                                        fraction - std::floor(fraction));
+    });
 }
 
 double Period(ECS& ecs, Entity entity) {
@@ -72,11 +95,14 @@ double Period(ECS& ecs, Entity entity) {
   return period;
 }
 
-void SetPeriod(ECS& ecs, Entity entity, double period) {
-  // Kept where it is in the cycle
-  const double fraction = Get(ecs, entity);
-  _Visit(ecs, entity, [&](auto& cycle) { cycle.period_ = period; });
-  Set(ecs, entity, fraction);
+void SetPeriod(ECS& ecs, Entity entity, double period, bool whole_system) {
+  // Each kept where it is in its cycle
+  for (Entity each :
+       whole_system ? System(ecs, entity) : std::vector<Entity>{entity}) {
+    const double fraction = Get(ecs, each);
+    _Visit(ecs, each, [&](auto& cycle) { cycle.period_ = period; });
+    Set(ecs, each, fraction);
+  }
 }
 
 bool Paused(ECS& ecs, Entity entity) {
@@ -85,8 +111,10 @@ bool Paused(ECS& ecs, Entity entity) {
   return paused;
 }
 
-void SetPaused(ECS& ecs, Entity entity, bool paused) {
-  _Visit(ecs, entity, [&](auto& cycle) { cycle.paused_ = paused; });
+void SetPaused(ECS& ecs, Entity entity, bool paused, bool whole_system) {
+  for (Entity each :
+       whole_system ? System(ecs, entity) : std::vector<Entity>{entity})
+    _Visit(ecs, each, [&](auto& cycle) { cycle.paused_ = paused; });
 }
 
 void AddDay(ECS& ecs, Entity light, double period, double fraction) {

@@ -41,8 +41,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CameraComponent, enabled_, fov_,
                                                 near_plane_, far_plane_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     DirectionalLightComponent, enabled_, color_, intensity_, atmosphere_sun_,
-    light_clamp_, clamp_fade_start_, clamp_fade_length_, cast_shadows_,
-    shadow_bias_, normal_bias_, shadow_resolution_, shadow_softness_)
+    sun_index_, reference_distance_, light_clamp_, clamp_fade_start_,
+    clamp_fade_length_, cast_shadows_, shadow_bias_, normal_bias_,
+    shadow_resolution_, shadow_softness_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     PointLightComponent, enabled_, color_, intensity_, range_, falloff_,
     cast_shadows_, shadow_bias_, shadow_resolution_, shadow_softness_)
@@ -60,15 +61,23 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FadeComponent, visibility_,
                                                 target_, duration_,
                                                 destroy_when_hidden_)
 // The start is kept, as the saved transform is part way round
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SpinComponent, enabled_, axis_,
-                                                period_, offset_, phase_,
-                                                paused_, start_, started_)
+NLOHMANN_JSON_SERIALIZE_ENUM(SpinTarget, {{SpinTarget::Entity, "entity"},
+                                          {SpinTarget::Lighting, "lighting"}})
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SpinComponent, enabled_,
+                                                target_, axis_, period_,
+                                                offset_, phase_, paused_,
+                                                start_, started_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(OrbitComponent, enabled_,
                                                 axis_, period_, offset_,
                                                 phase_, paused_, start_,
                                                 started_)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SpreadComponent, enabled_,
+                                                index_, spread_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(LookAtComponent, enabled_,
                                                 target_)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SkyDiskComponent, enabled_,
+                                                angular_diameter_, mesh_,
+                                                material_)
 // recapture_ is a one-shot request, not state
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     SkyLightComponent, enabled_, color_, intensity_, cast_shadows_,
@@ -235,9 +244,11 @@ nlohmann::json SceneSerializer::Serialize(ECS& world, const fs::path& root) {
     _Write<VolumetricCloudComponent>(world, entity, out, "volumetric_cloud");
     _Write<PointLightComponent>(world, entity, out, "point_light");
     _Write<SpotlightComponent>(world, entity, out, "spotlight");
+    _Write<SkyDiskComponent>(world, entity, out, "sky_disk");
     _Write<FadeComponent>(world, entity, out, "fade");
     _Write<SpinComponent>(world, entity, out, "spin");
     _Write<OrbitComponent>(world, entity, out, "orbit");
+    _Write<SpreadComponent>(world, entity, out, "spread");
     _Write<LookAtComponent>(world, entity, out, "look_at");
     _Write<ActivationComponent>(world, entity, out, "activation");
     _Write<HlodComponent>(world, entity, out, "hlod");
@@ -290,9 +301,9 @@ const std::vector<std::string>& SceneSerializer::ComponentKeys() {
   static const std::vector<std::string> keys = {
       "camera",       "directional_light", "sky_atmosphere", "volumetric_cloud",
       "point_light",  "spotlight",         "fade",           "spin",
-      "orbit",        "look_at",           "activation",     "hlod",
-      "sky_light",    "pcg_world",         "viewer",         "volume",
-      "mesh_renderer"};
+      "orbit",        "spread",            "look_at",        "activation",
+      "hlod",         "sky_light",         "pcg_world",      "viewer",
+      "volume",       "mesh_renderer",     "sky_disk"};
   return keys;
 }
 
@@ -304,9 +315,11 @@ nlohmann::json SceneSerializer::ComponentDefaults(const std::string& key) {
       {"volumetric_cloud", VolumetricCloudComponent{}},
       {"point_light", PointLightComponent{}},
       {"spotlight", SpotlightComponent{}},
+      {"sky_disk", SkyDiskComponent{}},
       {"fade", FadeComponent{}},
       {"spin", SpinComponent{}},
       {"orbit", OrbitComponent{}},
+      {"spread", SpreadComponent{}},
       {"look_at", LookAtComponent{}},
       {"activation", ActivationComponent{}},
       {"hlod", HlodComponent{}},
@@ -331,9 +344,11 @@ void SceneSerializer::ReadComponents(ECS& world, Entity entity,
   _Read<VolumetricCloudComponent>(world, entity, in, "volumetric_cloud");
   _Read<PointLightComponent>(world, entity, in, "point_light");
   _Read<SpotlightComponent>(world, entity, in, "spotlight");
+  _Read<SkyDiskComponent>(world, entity, in, "sky_disk");
   _Read<FadeComponent>(world, entity, in, "fade");
   _Read<SpinComponent>(world, entity, in, "spin");
   _Read<OrbitComponent>(world, entity, in, "orbit");
+  _Read<SpreadComponent>(world, entity, in, "spread");
   _Read<LookAtComponent>(world, entity, in, "look_at");
   _Read<ActivationComponent>(world, entity, in, "activation");
   _Read<HlodComponent>(world, entity, in, "hlod");

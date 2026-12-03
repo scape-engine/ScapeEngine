@@ -113,19 +113,43 @@ void TestSpawner() {
     std::cout << planets.size() << " planets, the first "
               << planets.front().attributes.dump() << "\n";
 
-    // Its suns: one or more, unplaced ones on the day's angle-0 direction
-    // 1 m out, each with the day's axis
+    // Its suns: one or more, all on the day's angle-0 direction (unplaced
+    // ones 1 m out), each with the day's axis and its spread; each planet
+    // has the same axis for its own day, and a sun of its own among them
     auto& system = static_cast<ProcWorld::StarSystemSource&>(*spawner.source);
     system.suns = true;
     assert(ProcWorld::CreatePointSource(system.Write())->Write() ==
            system.Write());
     std::vector<PCG::Point> suns;
     assert(spawner.source->Build(example, suns, error) && !suns.empty());
+    const glm::vec3 direction = glm::normalize(suns.front().position);
     for (const PCG::Point& sun : suns) {
       assert(sun.attributes.at("axis").size() == 3);
+      assert(sun.attributes.contains("spread"));
+      assert(glm::length(glm::normalize(sun.position) - direction) < 1e-5f);
       if (!sun.attributes.at("placed").get<bool>())
         assert(std::abs(glm::length(sun.position) - 1.0f) < 1e-4f);
     }
+    for (const PCG::Point& planet : planets) {
+      assert(planet.attributes.at("axis") ==
+             suns.front().attributes.at("axis"));
+      assert(planet.attributes.at("sun").get<int>() <
+             static_cast<int>(suns.size()));
+    }
+
+    // Its sky rules make systems of two and three suns too: the first of
+    // each, for scenes to show
+    int found[4] = {-1, -1, -1, -1};
+    for (int index = 0; index < 256; ++index) {
+      system.address.index = index;
+      std::vector<PCG::Point> some;
+      assert(system.Build(example, some, error));
+      if (some.size() < 4 && found[some.size()] < 0)
+        found[some.size()] = index;
+    }
+    assert(found[2] >= 0 && found[3] >= 0);
+    std::cout << "two suns at index " << found[2] << ", three at "
+              << found[3] << "\n";
     std::cout << suns.size() << " suns, the first "
               << suns.front().attributes.dump() << "\n";
   }

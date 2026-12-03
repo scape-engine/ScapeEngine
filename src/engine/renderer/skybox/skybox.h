@@ -30,6 +30,9 @@ public:
   const AtmosphereView& GetView() const { return view_; }
 
   void SetParams(const SkyboxParams& params) { params_ = params; }
+  // Whether it draws its sun's disk (not when the sun shows its own: a
+  // SkyDiskComponent)
+  void SetSunDisk(bool sun_disk) { sun_disk_ = sun_disk; }
   const SkyboxParams& GetParams() const { return params_; }
 
   // Submit a draw for the skybox to the given view.
@@ -72,6 +75,7 @@ private:
   Atmosphere::Uniforms atmosphere_uniforms_;
 
   SkyboxParams params_;
+  bool sun_disk_ = true;
   AtmosphereView view_;
   glm::vec3 viewpoint_ = glm::vec3(0.0f);
 };

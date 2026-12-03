@@ -6,6 +6,7 @@
 
 #include "engine/ecs/components/motion_component.h"
 #include "engine/transform/transform.h"
+#include "world/day_cycle.h"
 
 namespace Motion {
 namespace {
@@ -45,14 +46,16 @@ void Update(ECS& ecs, double clock, double delta) {
       continue;
     if (spin.paused_)
       spin.offset_ -= delta;
+    spin.turn_ =
+        Turn(spin.axis_, clock, spin.period_, spin.offset_, spin.phase_);
+    // Its lighting is turned where it is read (Atmosphere::Gather)
+    if (spin.target_ == SpinTarget::Lighting)
+      continue;
     if (!spin.started_) {
       spin.start_ = transform.rotation_;
       spin.started_ = true;
     }
-    Transform::SetRotation(transform,
-                           Turn(spin.axis_, clock, spin.period_,
-                                spin.offset_, spin.phase_) *
-                               spin.start_);
+    Transform::SetRotation(transform, spin.turn_ * spin.start_);
   }
 
   for (auto [entity, orbit, transform] :
@@ -69,6 +72,22 @@ void Update(ECS& ecs, double clock, double delta) {
                            Turn(orbit.axis_, clock, orbit.period_,
                                 orbit.offset_, orbit.phase_) *
                                orbit.start_);
+  }
+
+  for (auto [entity, spread, transform] :
+       ecs.View<SpreadComponent, TransformComponent>().each()) {
+    if (!spread.enabled_ || spread.index_ < 1)
+      continue;
+    if (transform.position_ != spread.to_)
+      spread.from_ = transform.position_;
+    const float distance = glm::length(spread.from_);
+    if (distance <= 0.0f)
+      continue;
+    const glm::vec3 d = spread.from_ / distance;
+    const Worldgen::Vec4 off = Worldgen::SunOffset(
+        {d.x, d.y, d.z, 1.0f}, spread.index_, spread.spread_);
+    spread.to_ = glm::vec3(off.x, off.y, off.z) * distance;
+    Transform::SetPosition(transform, spread.to_);
   }
 
   for (auto [entity, look, transform] :

@@ -94,5 +94,21 @@
     "light_clamp": 60.0,
     "clamp_fade_start": 3000.0,
     "clamp_fade_length": 4000.0
+  },
+  "sky": {
+    "made": true,
+    "stream_skips": 0,
+    "rare_above": 1.0,
+    "colour_counts": [
+      1,
+      1
+    ],
+    "own_skips": 0,
+    "fields": [],
+    "extra_sun_chances": [
+      0.4,
+      0.15
+    ],
+    "sun_spread": 0.3
   }
 }

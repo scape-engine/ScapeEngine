@@ -13,12 +13,15 @@ NLOHMANN_JSON_SERIALIZE_ENUM(
     {{AtmosphereTransformMode::PlanetTopAtComponentTransform, "planet_top"},
      {AtmosphereTransformMode::PlanetCenterAtComponentTransform,
       "planet_center"}})
+NLOHMANN_JSON_SERIALIZE_ENUM(SunLighting,
+                             {{SunLighting::Position, "position"},
+                              {SunLighting::Direction, "direction"}})
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     SkyAtmosphereComponent, enabled_, transform_mode_, ground_radius_,
     atmosphere_height_, ground_albedo_, rayleigh_scattering_,
     rayleigh_scattering_scale_, rayleigh_scale_height_, mie_scattering_,
     mie_scattering_scale_, mie_absorption_scale_, mie_anisotropy_,
-    mie_scale_height_)
+    mie_scale_height_, sun_index_, sun_lighting_, all_suns_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     VolumetricCloudComponent, enabled_, layer_bottom_altitude_, layer_height_,
     height_profile_, planet_radius_, coverage_, density_, shape_scale_, detail_scale_,

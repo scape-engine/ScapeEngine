@@ -171,6 +171,14 @@ void Create() {
       "Orbit", InspectableComponents::DrawOrbitComponent, std::nullopt,
       false);
 
+  RegisterComponent<SkyDiskComponent>(
+      "Sky Disk", InspectableComponents::DrawSkyDiskComponent, std::nullopt,
+      false);
+
+  RegisterComponent<SpreadComponent>(
+      "Spread", InspectableComponents::DrawSpreadComponent, std::nullopt,
+      false);
+
   RegisterComponent<LookAtComponent>(
       "Look At", InspectableComponents::DrawLookAtComponent, std::nullopt,
       false);

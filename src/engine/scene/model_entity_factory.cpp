@@ -1,5 +1,6 @@
 #include "model_entity_factory.h"
 
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <unordered_map>
@@ -73,7 +74,8 @@ static const Model* _LoadModel(const std::string& source,
   return model;
 }
 
-// Each shape's mesh is created once and shared by its entities
+// Each shape's mesh is created once and shared by its entities.
+// "sphere:N": a sphere of N segments round its equator
 static const Mesh* _LoadPrimitive(const std::string& shape) {
   static std::unordered_map<std::string, const Mesh*> cache;
   if (auto it = cache.find(shape); it != cache.end())
@@ -85,6 +87,11 @@ static const Mesh* _LoadPrimitive(const std::string& shape) {
   else if (shape == "capsule")  mesh = Shapes::CreateCapsule();
   else if (shape == "cylinder") mesh = Shapes::CreateCylinder();
   else if (shape == "pyramid")  mesh = Shapes::CreatePyramid();
+  else if (shape.rfind("sphere:", 0) == 0) {
+    const int segments = std::atoi(shape.c_str() + 7);
+    if (segments >= 4 && segments <= 1024)
+      mesh = Shapes::CreateSphere(static_cast<uint32_t>(segments));
+  }
   else if (shape == "plane")    mesh = Shapes::CreatePlane();
 
   if (mesh)

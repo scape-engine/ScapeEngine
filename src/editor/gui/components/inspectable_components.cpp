@@ -361,6 +361,12 @@ void MakeSkySun(Entity light) {
   }
 }
 
+// Where the scene view's camera is: whose sky the panels describe
+static glm::vec3 _Viewpoint() {
+  return std::get<0>(Runtime::GetSceneViewPipeline().GetGodCamera())
+      .position_;
+}
+
 void DrawDirectionalLightComponent(
     Entity entity, DirectionalLightComponent& directional_light) {
   bool removed = false;
@@ -376,6 +382,20 @@ void DrawDirectionalLightComponent(
         "Atmosphere Sun", directional_light.atmosphere_sun_,
         "The sky's sun: its disk and the sky's light follow this light, and "
         "the day cycle turns it. Without one, any directional light");
+    IMComponents::Input("Sun Index", directional_light.sun_index_, 0.05f,
+                        "Which sun of a star system this light is (-1: "
+                        "none). A planet's atmosphere picks its sun by this "
+                        "index; the system's other suns light nothing there");
+    directional_light.sun_index_ = std::max(directional_light.sun_index_, -1);
+    IMComponents::BeginDisabledIf(directional_light.sun_index_ < 0,
+                                  "Not a star system's sun (Sun Index -1)");
+    IMComponents::Drag("Reference Distance",
+                       directional_light.reference_distance_, 1000.0f, 0.0f,
+                       1e12f, "%.0f m",
+                       "For planets lit by Position: its intensity is the "
+                       "one at this distance, falling off with the square "
+                       "of a planet's distance beyond (0: no falloff)");
+    IMComponents::EndDisabledIf();
     IMComponents::Drag("Light Clamp", directional_light.light_clamp_, 0.5f,
                        0.0f, 180.0f, "%.1f deg",
                        "Near the ground, surfaces are lit from within this "
@@ -391,12 +411,24 @@ void DrawDirectionalLightComponent(
                        1e7f, "%.0f m", "Height over which it fades out");
     IMComponents::EndDisabledIf();
 
-    // Another light is the sky's: this one only lights surfaces
-    const Entity sky_sun =
-        Atmosphere::Gather(ECS::Main(), glm::vec3(0.0f)).sun_light;
-    if (directional_light.enabled_ && sky_sun != entt::null &&
-        sky_sun != entity &&
+    // Another light is the sky's: this one only lights surfaces, or, one of
+    // a system's suns, maybe nothing at the camera's planet
+    const AtmosphereView sky = Atmosphere::Gather(ECS::Main(), _Viewpoint());
+    const Entity sky_sun = sky.sun_light;
+    const bool lights_here = sky_sun == entity || std::any_of(
+        sky.suns.begin(), sky.suns.end(),
+        [&](const AtmosphereView::Sun& sun) {
+          return sun.light == entity && sun.lights;
+        });
+    if (directional_light.sun_index_ >= 0) {
+      if (directional_light.enabled_ && !lights_here)
         IMComponents::HelpBox(
+            "The camera's planet isn't lit by this sun: its atmosphere's Sun "
+            "Index is another, and it lights by Direction or with All Suns "
+            "off");
+    } else if (directional_light.enabled_ && sky_sun != entt::null &&
+               sky_sun != entity &&
+               IMComponents::HelpBox(
             "The sky follows " +
                 ECS::Main().Get<TransformComponent>(sky_sun).name_ +
                 "; this light only lights surfaces",
@@ -445,6 +477,47 @@ void DrawSkyAtmosphereSettings(SkyAtmosphereComponent& atmosphere,
     IMComponents::Drag("Ground Radius", atmosphere.ground_radius_, 1000.0f,
                        1.0f, 1.0e9f, "%.0f m");
   }
+
+  // The system's sun lighting it: the light with this Sun Index
+  bool suns = false, found = false;
+  for (auto [entity, light] :
+       ECS::Main().View<DirectionalLightComponent>().each()) {
+    suns |= light.sun_index_ >= 0;
+    found |= light.sun_index_ == atmosphere.sun_index_;
+  }
+  IMComponents::BeginDisabledIf(!suns, "No light is a star system's sun "
+                                       "(their Sun Index is -1)");
+  const char* lightings[] = {"Position", "Direction"};
+  int lighting = static_cast<int>(atmosphere.sun_lighting_);
+  if (IMComponents::Choice("Sun Lighting", lighting, lightings,
+                           IM_ARRAYSIZE(lightings),
+                           "Position: each sun lights it from where it is, "
+                           "so planets around a sun see it from different "
+                           "sides; its day comes from a Spin turning its "
+                           "lighting. Direction: along each sun light's own "
+                           "direction, the same for every planet (the "
+                           "reference game's one day per system)"))
+    atmosphere.sun_lighting_ = static_cast<SunLighting>(lighting);
+  IMComponents::Input("Sun Index", atmosphere.sun_index_, 0.05f,
+                      "Its main sun, the one its sky draws and shadows "
+                      "come from: the directional light with this Sun "
+                      "Index. 0, the system's first, by default; another "
+                      "gives it a sun of its own");
+  atmosphere.sun_index_ = std::max(atmosphere.sun_index_, 0);
+  IMComponents::BeginDisabledIf(
+      atmosphere.sun_lighting_ != SunLighting::Position,
+      "Lit by Direction: only the main sun lights it");
+  IMComponents::Input("All Suns", atmosphere.all_suns_,
+                      "Every sun of the system lights it (a planet of a "
+                      "binary system lit by both); off: only the main one");
+  IMComponents::EndDisabledIf();
+  IMComponents::EndDisabledIf();
+  if (suns && !found &&
+      IMComponents::HelpBox("No light has Sun Index " +
+                                std::to_string(atmosphere.sun_index_) +
+                                ": the sky uses the Atmosphere Sun instead",
+                            IMComponents::Message::Warning, "Use Sun Index 0"))
+    atmosphere.sun_index_ = 0;
   IMComponents::Drag("Atmosphere Height", atmosphere.atmosphere_height_,
                      100.0f, 1.0f, 1.0e8f, "%.0f m",
                      "From the ground to the top of the air");
@@ -1083,6 +1156,15 @@ void DrawSpinComponent(Entity entity, SpinComponent& spin) {
   bool removed = false;
 
   if (_BeginComponent("Spin", 0, &spin.enabled_, &removed)) {
+    IMComponents::BeginDisabledIf(!spin.enabled_, "Turned off (its checkbox)");
+    const char* targets[] = {"Entity", "Its Lighting"};
+    int target = static_cast<int>(spin.target_);
+    if (IMComponents::Choice("Turns", target, targets, IM_ARRAYSIZE(targets),
+                             "The entity, or the suns lighting it the other "
+                             "way while its ground stays put: a planet's "
+                             "own day"))
+      spin.target_ = static_cast<SpinTarget>(target);
+    IMComponents::EndDisabledIf();
     _DrawCycle(spin, "The entity's rotation now becomes its rotation at "
                      "angle 0");
     _EndComponent();
@@ -1103,6 +1185,72 @@ void DrawOrbitComponent(Entity entity, OrbitComponent& orbit) {
 
   if (removed)
     _EcsRemove<OrbitComponent>(entity);
+}
+
+void DrawSpreadComponent(Entity entity, SpreadComponent& spread) {
+  bool removed = false;
+
+  if (_BeginComponent("Spread", 0, &spread.enabled_, &removed)) {
+    IMComponents::BeginDisabledIf(!spread.enabled_,
+                                  "Turned off (its checkbox)");
+    IMComponents::Input("Index", spread.index_, 0.1f,
+                        "Which of the entities sharing a direction this is; "
+                        "0 stays on it");
+    IMComponents::BeginDisabledIf(spread.index_ < 1, "Index 0 stays put");
+    IMComponents::Drag("Spread", spread.spread_, 0.005f, 0.0f, 2.0f, "%.3f",
+                       "How far off the direction it goes, sideways (as a "
+                       "fraction of its distance)");
+    IMComponents::EndDisabledIf();
+    IMComponents::EndDisabledIf();
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<SpreadComponent>(entity);
+}
+
+void DrawSkyDiskComponent(Entity entity, SkyDiskComponent& disk) {
+  bool removed = false;
+
+  if (_BeginComponent("Sky Disk", 0, &disk.enabled_, &removed)) {
+    IMComponents::BeginDisabledIf(!disk.enabled_, "Turned off (its checkbox)");
+    IMComponents::Drag("Angular Diameter", disk.angular_diameter_, 0.05f,
+                       0.01f, 90.0f, "%.2f deg",
+                       "How wide it looks in the sky (Earth's sun: 0.53)");
+    static const IMComponents::AssetKind model = {
+        "Sphere", ICON_FA_CUBE,
+        EditorIcons::GetAssetExtensions(EditorIcons::AssetKind::Model)};
+    std::string mesh =
+        disk.mesh_ == "primitive:sphere" ? std::string() : disk.mesh_;
+    if (IMComponents::AssetField(
+            "Mesh", mesh, model,
+            [] { return Runtime::Project().Files(model.extensions); },
+            "What it draws, its bounds spanning the angular diameter; none: "
+            "a sphere")) {
+      disk.mesh_ = mesh.empty() ? "primitive:sphere" : mesh;
+      Runtime::Project().MarkSceneDirty();
+    }
+    static const IMComponents::AssetKind material = {
+        "Unlit White", ICON_FA_CIRCLE_HALF_STROKE, {".material", ".mat"}};
+    if (IMComponents::AssetField(
+            "Material", disk.material_, material,
+            [] { return Runtime::Project().Files(material.extensions); },
+            "What it draws with: unlit glows, lit is lit by the scene's "
+            "suns; none: unlit white"))
+      Runtime::Project().MarkSceneDirty();
+    IMComponents::EndDisabledIf();
+
+    if (disk.enabled_ && !ECS::Main().Has<DirectionalLightComponent>(entity) &&
+        IMComponents::HelpBox("Shows nothing: it shows its entity's "
+                              "directional light",
+                              IMComponents::Message::Warning,
+                              "Add Directional Light"))
+      ECS::Main().Add<DirectionalLightComponent>(entity);
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<SkyDiskComponent>(entity);
 }
 
 void DrawLookAtComponent(Entity entity, LookAtComponent& look) {

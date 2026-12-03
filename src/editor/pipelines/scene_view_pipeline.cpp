@@ -1,5 +1,7 @@
 #include "scene_view_pipeline.h"
 
+#include <algorithm>
+
 #include <bgfx/bgfx.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -9,6 +11,7 @@
 #include "editor/editor_ui.h"
 #include "editor/gizmos/component_gizmos.h"
 #include "editor/runtime/runtime.h"  // TODO: Remove this once pipeline is done
+#include "engine/diagnostics/frame_stats.h"
 #include "engine/animation/animation.h"
 #include "engine/core/engine_globals.h"
 #include "engine/core/logger.h"
@@ -18,9 +21,11 @@
 #include "engine/ecs/world.h"
 #include "engine/fade/fade_system.h"
 #include "engine/math/transformation.h"
+#include "engine/scene/model_entity_factory.h"
 #include "engine/renderer/compute/compute_system.h"
 #include "engine/renderer/lighting/light.h"
 #include "engine/renderer/lighting/sky_light.h"
+#include "engine/renderer/material/material_library.h"
 #include "engine/renderer/material/material_registry.h"
 #include "engine/renderer/model/mesh.h"
 #include "engine/renderer/shadows/shadow_map.h"
@@ -406,6 +411,11 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
   viewpoint_ = viewpoint;
   if (context.globals.skybox)
     context.globals.skybox->SetView(sky, viewpoint);
+  GatherSkyDisks(world, viewpoint, camera_component.far_plane_);
+  if (context.globals.skybox) {
+    const auto* disk = world.Reg().try_get<SkyDiskComponent>(sky.sun_light);
+    context.globals.skybox->SetSunDisk(!disk || !disk->enabled_);
+  }
 
   // A changed sky is captured again, as UE recaptures on atmosphere edits:
   // its settings, its sun, or the camera's height in it
@@ -439,11 +449,30 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
   for (auto [e, light, transform] : dir_view.each()) {
     if (!light.enabled_)
       continue;
+    // A star system's suns light as the planet sees them (the sky's view);
+    // those not lighting it only show in its sky
+    glm::vec3 toward =
+        -glm::normalize(Transform::Forward(transform, Space::WORLD));
+    glm::vec3 radiance = light.color_ * light.intensity_;
+    if (e == sky.sun_light) {
+      toward = sky.sun_direction;
+      radiance = sky.sun_radiance;
+    } else if (light.sun_index_ >= 0) {
+      const auto sun = std::find_if(
+          sky.suns.begin(), sky.suns.end(),
+          [&](const AtmosphereView::Sun& each) { return each.light == e; });
+      if (sun == sky.suns.end() || !sun->lights)
+        continue;
+      toward = sun->direction;
+      radiance = sun->radiance;
+    }
 
-    glm::vec3 dir = LitDirection(light, transform);
-    glm::vec3 amb = light.color_ * 0.1f;
-    glm::vec3 diff = light.color_ * light.intensity_;
-    glm::vec3 spec = glm::vec3(1.0f) * light.intensity_;
+    glm::vec3 dir = LitDirection(light, toward);
+    glm::vec3 amb = radiance * 0.1f;
+    glm::vec3 diff = radiance;
+    // White highlights as bright as the light reaching here
+    glm::vec3 spec = glm::vec3(glm::length(radiance) /
+                               std::max(glm::length(light.color_), 1e-6f));
     // The sky's sun reaches each surface through the air (lit.sh)
     if (e == sky.sun_light)
       sun_index = dir_count;
@@ -518,7 +547,7 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
         continue;
       DrawList::Bind(batch);
       SubmitLit(*batch.mesh, batch.material, nullptr, nullptr, 0,
-                batch.mirrored);
+                batch.mirrored, ViewID::SCENE_FORWARD, &batch);
     }
     for (const DrawList::Single& single : draws_.singles) {
       if (!wanted(single.material) ||
@@ -528,6 +557,12 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
       DrawList::SetFade(single.fade);
       SubmitLit(*single.mesh, single.material, single.model, single.pose,
                 single.pose_count);
+    }
+    for (const SkyDisk& disk : sky_disks_) {
+      if (!wanted(disk.material))
+        continue;
+      DrawList::SetFade({});
+      SubmitLit(*disk.mesh, disk.material, &disk.model, nullptr, 0);
     }
   };
   submit(false);
@@ -557,6 +592,63 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
   viewMatrix,
     //         projMatrix, camPos);
   }*/
+}
+
+void SceneViewPipeline::GatherSkyDisks(ECS& world, const glm::vec3& viewpoint,
+                                       float far) {
+  sky_disks_.clear();
+  // Just inside the far plane: whatever the camera sees is in front
+  const float distance = far * 0.99f;
+  const std::filesystem::path root = Runtime::Project().AbsolutePath("");
+  // Registered again after the registry is cleared (its handles reused)
+  static MaterialHandle unlit = INVALID_MATERIAL;
+  const Material* registered = MaterialRegistry::Instance().Get(unlit);
+  if (!registered || registered->name != "Sky Disk") {
+    Content::MaterialData white;
+    white.name = "Sky Disk";
+    white.unlit = true;
+    unlit = MaterialRegistry::Instance().Register(white);
+  }
+  for (auto [e, disk, light, transform] :
+       world.View<SkyDiskComponent, DirectionalLightComponent,
+                  TransformComponent>()
+           .each()) {
+    if (!disk.enabled_ || !light.enabled_)
+      continue;
+    // Where the sky shows it: a system's sun as the planet sees it, else
+    // against its light's direction
+    glm::vec3 toward =
+        -glm::normalize(Transform::Forward(transform, Space::WORLD));
+    if (e == sky_.sun_light) {
+      toward = sky_.sun_direction;
+    } else if (light.sun_index_ >= 0) {
+      const auto sun = std::find_if(
+          sky_.suns.begin(), sky_.suns.end(),
+          [&](const AtmosphereView::Sun& each) { return each.light == e; });
+      if (sun == sky_.suns.end())
+        continue;
+      toward = sun->direction;
+    }
+    const MaterialHandle material =
+        disk.material_.empty()
+            ? unlit
+            : MaterialLibrary::Instance().Get(root, disk.material_);
+    const glm::vec3 at = viewpoint + toward * distance;
+    const glm::mat4 facing = glm::translate(glm::mat4(1.0f), at) *
+                             glm::mat4_cast(Transform::LookAt(at, viewpoint));
+    const float half =
+        distance * std::tan(glm::radians(disk.angular_diameter_) * 0.5f);
+    for (const auto& [mesh, own] :
+         ModelEntityFactory::Meshes(disk.mesh_, root)) {
+      if (!mesh || mesh->BoundsRadius() <= 0.0f)
+        continue;
+      const float scale = half / mesh->BoundsRadius();
+      sky_disks_.push_back(
+          {mesh, material,
+           facing * glm::scale(glm::mat4(1.0f), glm::vec3(scale)) *
+               glm::translate(glm::mat4(1.0f), -mesh->BoundsCenter())});
+    }
+  }
 }
 
 void SceneViewPipeline::RenderCloudsNode(const Node::Context& context) {
@@ -628,16 +720,13 @@ void SceneViewPipeline::RenderSelectionOutlineNode(
 }
 
 glm::vec3 SceneViewPipeline::LitDirection(
-    const DirectionalLightComponent& light,
-    TransformComponent& transform) const {
-  const glm::vec3 forward =
-      glm::normalize(Transform::Forward(transform, Space::WORLD));
+    const DirectionalLightComponent& light, const glm::vec3& toward) const {
   // Up and height over the nearest atmosphere's ground (the sky's view)
   const glm::vec3 out = viewpoint_ - sky_.centre;
   if (glm::length(out) <= 0.0f)
-    return forward;
+    return -toward;
   const float height = glm::length(out) - sky_.settings.ground_radius_;
-  return -Light::Held(-forward, glm::normalize(out), height,
+  return -Light::Held(toward, glm::normalize(out), height,
                       light.light_clamp_, light.clamp_fade_start_,
                       light.clamp_fade_length_);
 }
@@ -648,11 +737,17 @@ void SceneViewPipeline::UpdateLightMatrices() {
   // Get directional light
   glm::vec3 light_dir(0.0f, -1.0f, 0.0f);
 
+  // The sky's sun casts them, as the planet sees it, else the first light
   auto light_view = world.View<DirectionalLightComponent, TransformComponent>();
   for (auto [e, light, transform] : light_view.each()) {
-    if (!light.enabled_)
+    if (!light.enabled_ ||
+        (sky_.sun_light != entt::null && e != sky_.sun_light))
       continue;
-    light_dir = LitDirection(light, transform);
+    light_dir = LitDirection(
+        light, e == sky_.sun_light
+                   ? sky_.sun_direction
+                   : -glm::normalize(Transform::Forward(transform,
+                                                        Space::WORLD)));
     break;
   }
 
@@ -711,10 +806,10 @@ void SceneViewPipeline::RenderShadowNode(const Node::Context& context) {
     const Material* material = MaterialRegistry::Instance().Get(batch.material);
     if (material && bgfx::isValid(material->shadow_program)) {
       MaterialRegistry::Instance().Bind(batch.material, true);
-      bgfx::submit(ViewID::SHADOW_PASS, material->shadow_program);
+      DrawList::Submit(ViewID::SHADOW_PASS, material->shadow_program, &batch);
       continue;
     }
-    bgfx::submit(ViewID::SHADOW_PASS, shadow_instanced_program_);
+    DrawList::Submit(ViewID::SHADOW_PASS, shadow_instanced_program_, &batch);
   }
   for (const DrawList::Single& single : shadow_draws_.singles) {
     if (DrawList::BlendOf(single.material) != Content::MaterialBlend::Opaque)
@@ -853,7 +948,8 @@ void SceneViewPipeline::SubmitLit(const Mesh& mesh, MaterialHandle material,
                                   const glm::mat4* model,
                                   const glm::mat4* pose,
                                   uint32_t pose_count, bool mirrored,
-                                  bgfx::ViewId view) {
+                                  bgfx::ViewId view,
+                                  const DrawList::Batch* batch) {
   auto* graphics = static_cast<GraphicsRenderer*>(Runtime::Renderer());
 
   // Textures are per-draw in bgfx
@@ -883,7 +979,8 @@ void SceneViewPipeline::SubmitLit(const Mesh& mesh, MaterialHandle material,
   // Bind mesh
   if (model)
     bgfx::setTransform(glm::value_ptr(*model));
-  mesh.Bind();
+  if (!batch)
+    mesh.Bind();
 
   // Set culling/state; blended surfaces test depth without writing it
   uint64_t render_state =
@@ -909,7 +1006,7 @@ void SceneViewPipeline::SubmitLit(const Mesh& mesh, MaterialHandle material,
 
   // Render mesh, the unlit view mode overrides the material's program
   bgfx::setState(render_state);
-  bgfx::submit(view, unlit_ ? default_program_ : material_program);
+  DrawList::Submit(view, unlit_ ? default_program_ : material_program, batch);
 }
 
 void SceneViewPipeline::BuildReferenceGrid(const glm::mat4& view_projection) {
@@ -1020,7 +1117,10 @@ void SceneViewPipeline::Render() {
   // TRANSFORM PASS
   // Evaluate and update transforms, before any node renders meshes
   //
-  transform_system_.Perform(view_projection);
+  {
+    Diagnostics::ScopedSection section("Transforms");
+    transform_system_.Perform(view_projection);
+  }
   // The camera's and the shadow map's draws, in one pass over the scene. The
   // unlit program has no instanced version
   if (render_shadows_) {

@@ -87,8 +87,8 @@ void Skybox::Submit(bgfx::ViewId viewId, const float* viewMatrix,
   bgfx::setUniform(_paramsUniform, parameters);
 
   // Display: tonemapped with sun disk; capture: linear, no sun disk
-  const float output[4] = {capture ? 0.0f : 1.0f, capture ? 0.0f : 1.0f, 0.0f,
-                           0.0f};
+  const float output[4] = {capture ? 0.0f : 1.0f,
+                           capture || !sun_disk_ ? 0.0f : 1.0f, 0.0f, 0.0f};
   auto& graphics = static_cast<GraphicsRenderer&>(EngineContext::Renderer());
   bgfx::setUniform(graphics.GetSkyOutputUniform(), output);
 

@@ -3,6 +3,8 @@
 #include <fstream>
 #include <sstream>
 
+#include <glm/glm.hpp>
+
 #include "content_json.h"
 #include "world/day_cycle.h"
 
@@ -48,18 +50,25 @@ bool StarSystemSource::Build(const std::filesystem::path& root,
 
   const Worldgen::StarSystem system = Worldgen::BuildSystem(content, address);
   if (suns) {
+    // Every sun starts on the day's direction at angle 0; turned by the day,
+    // the others are spread off it each frame (SpreadComponent), as the
+    // reference game moves its stars
     const Worldgen::Vec4 noon = Worldgen::SunDirection(system.day_axis, 0.0f);
+    const glm::vec3 direction =
+        glm::normalize(glm::vec3(noon.x, noon.y, noon.z));
     for (size_t i = 0; i < system.suns.size(); ++i) {
       const Worldgen::StarSystem::Sun& sun = system.suns[i];
       PCG::Point& point = points.emplace_back();
       point.name = "Sun " + std::to_string(i + 1);
-      const Worldgen::Vec4 at =
-          sun.placed ? sun.position
-                     : Worldgen::SunOffset(noon, static_cast<int>(i),
-                                           content.sky.sun_spread);
+      const float distance =
+          sun.placed ? glm::length(glm::vec3(sun.position.x, sun.position.y,
+                                             sun.position.z))
+                     : 1.0f;
+      const glm::vec3 at = direction * distance;
       point.position = {at.x, at.y, at.z};
       point.attributes = {
           {"index", i},
+          {"spread", content.sky.sun_spread},
           {"scale", sun.scale},
           {"look", sun.look},
           {"placed", sun.placed},
@@ -100,6 +109,16 @@ bool StarSystemSource::Build(const std::filesystem::path& root,
     }
     attributes["star_type"] = system.star.type;
     attributes["race"] = system.star.race;
+    // Its own day (a Spin turning its lighting): the system's day axis and
+    // length, as the reference game turns every planet's sky
+    attributes["axis"] = {system.day_axis.x, system.day_axis.y,
+                          system.day_axis.z};
+    if (content.day.day_length > 0)
+      attributes["day_length"] = content.day.day_length;
+    // A sun of its own, for scenes that give each planet one (the reference
+    // game's main sun is sun 0 for all)
+    attributes["sun"] =
+        system.suns.empty() ? 0 : static_cast<int>(slot % system.suns.size());
   }
   return true;
 }

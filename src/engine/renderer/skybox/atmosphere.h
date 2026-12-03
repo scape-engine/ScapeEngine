@@ -16,11 +16,26 @@ struct AtmosphereView {
   SkyAtmosphereComponent settings;
   glm::vec3 centre = glm::vec3(0.0f, -settings.ground_radius_, 0.0f);
 
-  // The directional light flagged Atmosphere Sun, else any enabled one;
+  // The main sun: the system's sun the atmosphere picks (its sun_index_),
+  // else the directional light flagged Atmosphere Sun, else any enabled one;
   // none: no sun (a night sky)
   Entity sun_light = entt::null;
   glm::vec3 sun_direction = glm::vec3(0.0f, 1.0f, 0.0f);  // towards the sun
   glm::vec3 sun_radiance = glm::vec3(0.0f);               // colour * intensity
+
+  // The star system's suns, each as this planet's sky shows it; those
+  // lighting it (by its SunLighting) include the main one
+  struct Sun {
+    Entity light = entt::null;
+    glm::vec3 direction = glm::vec3(0.0f, 1.0f, 0.0f);  // towards it
+    glm::vec3 radiance = glm::vec3(0.0f);
+    bool lights = true;
+  };
+  std::vector<Sun> suns;
+
+  // The entity whose Spin turns this planet's lighting (its own day); none:
+  // the suns' own cycles make the day
+  Entity day = entt::null;
 };
 
 namespace Atmosphere {
