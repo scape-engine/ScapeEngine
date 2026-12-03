@@ -27,6 +27,9 @@
 #include "engine/ecs/components/volumetric_cloud_component.h"
 #include "engine/scene/sky_json.h"
 #include "engine/pcg/pcg_engine.h"
+#include "engine/pcg/procworld/generator_settings.h"
+#include "engine/ecs/components/procedural_instance_component.h"
+#include "engine/pcg/procworld/planet_generator.h"
 #include "engine/ecs/world.h"
 
 namespace InstanceEdits {
@@ -489,15 +492,106 @@ void DrawSettingsOverrides(Entity entity) {
     }
   ImGui::PushTextWrapPos(0.0f);
   ImGui::TextDisabled(
-      "Its components' edits override its stage's settings for this planet "
-      "only, kept in the generator's edits; the stage holds the defaults");
+      "Edit its components: the edits are this planet's only, kept in its "
+      "generator's edits, over the defaults its Sky stage gives every planet");
   ImGui::PopTextWrapPos();
   IMComponents::KeyValue("Overrides", std::to_string(count));
-  if (count > 0 &&
-      IMComponents::ButtonBig("Revert All", "Back to its stage's settings"))
+  if (count == 0)
+    return;
+  if (IMComponents::ButtonBig("Revert All", "Back to the stage's defaults"))
     _ChangeSettings(*target, [](nlohmann::json& overrides) {
       overrides = nlohmann::json::object();
     });
+  ImGui::SameLine();
+  auto* planet =
+      target->resource->Get() &&
+              target->resource->Get()->GetType() == PCG::GeneratorType::Planet
+          ? static_cast<ProcWorld::PlanetGenerator*>(target->resource->Get())
+          : nullptr;
+  if (planet && IMComponents::ButtonBig(
+                    "Make Defaults",
+                    "These edits become the Sky stage's defaults, for every "
+                    "planet of its generator (its profile's, when saved)")) {
+    nlohmann::json settings = {{"atmosphere", planet->sky.atmosphere},
+                               {"clouds", planet->sky.clouds}};
+    settings.merge_patch(layer->settings_.at(target->stage));
+    planet->sky.atmosphere = settings["atmosphere"].get<SkyAtmosphereComponent>();
+    planet->sky.clouds = settings["clouds"].get<VolumetricCloudComponent>();
+    _ChangeSettings(*target, [](nlohmann::json& overrides) {
+      overrides = nlohmann::json::object();
+    });
+    Runtime::Project().MarkSceneDirty();
+  }
+}
+
+// The spawned generator's resource and its edit layer's key for its own
+// settings; none for another entity
+static std::optional<SettingsTarget> _GeneratorTarget(Entity entity) {
+  auto& ecs = ECS::Main();
+  const auto* instance = ecs.Reg().try_get<ProceduralInstanceComponent>(entity);
+  const auto* volume = ecs.Reg().try_get<VolumeComponent>(entity);
+  if (!instance || !volume || instance->source_ == entt::null)
+    return std::nullopt;
+  auto resource =
+      EngineContext::resourceManager().GetResourceAs<PCG::GeneratorResource>(
+          volume->generator_id);
+  if (!resource || !resource->Get() || resource->edits_.empty())
+    return std::nullopt;
+  return SettingsTarget{entity, resource.get(),
+                        PCG::EditLayer::generator_settings};
+}
+
+std::optional<nlohmann::json> GeneratorSettings(Entity entity) {
+  const auto target = _GeneratorTarget(entity);
+  if (!target)
+    return std::nullopt;
+  return ProcWorld::WriteSettings(*target->resource->Get());
+}
+
+void OverrideGenerator(Entity entity, const nlohmann::json& before) {
+  const auto target = _GeneratorTarget(entity);
+  if (!target)
+    return;
+  const nlohmann::json after =
+      ProcWorld::WriteSettings(*target->resource->Get());
+  if (after == before)
+    return;
+  const nlohmann::json patch = PCG::SettingsPatch(before, after);
+  _ChangeSettings(*target, [&](nlohmann::json& overrides) {
+    overrides.merge_patch(patch);
+  });
+}
+
+void DrawGeneratorOverrides(Entity entity) {
+  const auto target = _GeneratorTarget(entity);
+  if (!target)
+    return;
+  size_t count = 0;
+  if (const auto& layer = target->resource->edit_layer_)
+    if (const auto it = layer->settings_.find(target->stage);
+        it != layer->settings_.end()) {
+      PCG::EditLayer just;
+      just.settings_[target->stage] = it->second;
+      count = just.Count();
+    }
+  IMComponents::HelpBox(
+      "Spawned by its parent from a template profile and its point. Edits "
+      "here are this one's only, kept in " +
+      target->resource->edits_ + " (" + std::to_string(count) +
+      " settings overridden)");
+  if (count > 0 &&
+      IMComponents::ButtonBig("Revert All",
+                              "Back to its template and point: its spawner "
+                              "makes it again")) {
+    _ChangeSettings(*target, [](nlohmann::json& overrides) {
+      overrides = nlohmann::json::object();
+    });
+    auto& ecs = ECS::Main();
+    const Entity spawner =
+        ecs.Get<ProceduralInstanceComponent>(entity).source_;
+    if (auto* volume = ecs.Reg().try_get<VolumeComponent>(spawner))
+      volume->dirty = true;
+  }
 }
 
 void Update() {

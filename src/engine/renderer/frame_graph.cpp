@@ -28,6 +28,10 @@
 #include "frame_graph.h"
 
 #include <algorithm>
+#include <set>
+#include <string>
+
+#include "engine/diagnostics/frame_stats.h"
 #include "engine/core/logger.h"
 
 void FrameGraph::AddAttachment(const AttachmentDesc& desc) {
@@ -93,9 +97,14 @@ void FrameGraph::Render() {
       },
       .globals = globals_};
 
+  // Each node is a profiler section; names kept for as long as the sections
+  static std::set<std::string> section_names;
   for (Node* node : exec_order_) {
-    if (node && node->execute)
+    if (node && node->execute) {
+      Diagnostics::ScopedSection section(
+          section_names.insert(node->name).first->c_str());
       node->execute(context);
+    }
   }
 }
 

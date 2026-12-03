@@ -128,8 +128,21 @@ void SpawnerSystem::Spawn(Entity volume, SpawnerGenerator& spawner,
     if (build.profile.is_null())
       continue;
 
-    auto generator = ProcWorld::CreateGenerator(
-        SpawnSettings(build.profile, point, spawner.bindings));
+    // Its hand edits, when it has any yet: its own settings' overrides go
+    // over its template's and point's
+    const std::string edits = folder + "/" + point.name + ".edits";
+    std::shared_ptr<EditLayer> layer;
+    if (std::filesystem::exists(root / edits)) {
+      layer = std::make_shared<EditLayer>();
+      LoadEditLayer(root / edits, *layer);
+    }
+    nlohmann::json settings =
+        SpawnSettings(build.profile, point, spawner.bindings);
+    if (layer)
+      if (const auto it = layer->settings_.find(EditLayer::generator_settings);
+          it != layer->settings_.end())
+        settings.merge_patch(it->second);
+    auto generator = ProcWorld::CreateGenerator(settings);
     if (!generator) {
       spawner.error = "The template profile " + spawner.template_profile +
                       " isn't a generator's";
@@ -140,13 +153,8 @@ void SpawnerSystem::Spawn(Entity volume, SpawnerGenerator& spawner,
             GetGeneratorTypeName(generator->GetType()));
     resource->SetGenerator(std::move(generator));
     resource->profile_ = spawner.template_profile;
-    // Its hand edits, when it has any yet
-    resource->edits_ = folder + "/" + point.name + ".edits";
-    if (std::filesystem::exists(root / resource->edits_)) {
-      auto layer = std::make_shared<EditLayer>();
-      LoadEditLayer(root / resource->edits_, *layer);
-      resource->edit_layer_ = std::move(layer);
-    }
+    resource->edits_ = edits;
+    resource->edit_layer_ = std::move(layer);
 
     auto& spawned = ecs.Add<VolumeComponent>(entity);
     spawned.generator_id = id;

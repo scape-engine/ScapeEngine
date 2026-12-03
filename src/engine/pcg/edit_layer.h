@@ -104,8 +104,11 @@ public:
   // By stage, then cell
   std::map<std::string, std::map<uint64_t, CellEdits>> stages_;
   // Overrides on the settings of the one entity a stage makes (a planet's
-  // sky), by stage: JSON objects merged over its settings (merge patch)
+  // sky), by stage: JSON objects merged over its settings (merge patch).
+  // Under generator_settings, a spawned generator's own settings' overrides,
+  // over its template profile and point
   std::map<std::string, nlohmann::json> settings_;
+  static constexpr const char* generator_settings = "generator";
 };
 
 // The fields of `after` that differ from `before`, objects compared field

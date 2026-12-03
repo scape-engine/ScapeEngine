@@ -21,10 +21,16 @@ notice with a fix. Same idea as UE's `EditCondition` and Unity's `HelpBox`.
 ## Covered
 
 - Spawner: template + components, neither set, generator-only fields, bindings that do nothing
-- Directional Light: clamp fades, another light is the sky's sun, shadow placeholders
+- Directional Light: clamp fades, Reference Distance greyed out off a system, another light is the sky's sun, a system sun not lighting the camera's planet, shadow placeholders
 - Spin / Orbit / Look At: off, period 0
 - Skylight: extra sky lights ignored
 - Time of Day: sky follows another light, no length, no directional light
+- Sky Atmosphere: Sun Lighting / Sun Index greyed out without system suns, All Suns greyed out unless lit by Position, no light with that index
+- Spread: index 0 doesn't move
+- Sky Disk: no directional light on its entity (adds one)
+- Planet Terrain stage: Split Distance greyed out under Rings, Ladder greyed out under Split, Rings without a ladder
+- Level assets: unreadable file; a mask streaming nothing; Replaces Parent greyed out on a level that doesn't stream; a band's missing mask file; band set problems (none, overlaps, empty range, no mask, Cover Share below 1)
+- Planet sky stage: cloud scaling's Min Gap greyed out without a Reference Radius
 
 ## To add
 

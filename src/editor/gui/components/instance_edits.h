@@ -62,6 +62,19 @@ void Override(Entity entity, const nlohmann::json& before);
 // TODO: overridden fields marked, each with its own Revert
 void DrawSettingsOverrides(Entity entity);
 
+// A spawned generator's volume (a star system's planet): its generator's
+// settings as JSON, read before the Inspector draws them; none: not one
+std::optional<nlohmann::json> GeneratorSettings(Entity entity);
+
+// After the Inspector drew it: the settings changed since `before` become
+// this generator's own overrides in its edit layer, which its spawner applies
+// over its template and point whenever it spawns it again
+void OverrideGenerator(Entity entity, const nlohmann::json& before);
+
+// Says its edits are its own, how many, and Revert All (its spawner makes
+// it again from its template and point)
+void DrawGeneratorOverrides(Entity entity);
+
 }  // namespace InstanceEdits
 
 #endif  // INSTANCE_EDITS_H

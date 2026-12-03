@@ -130,21 +130,33 @@ void EntityInspectable::RenderDynamicContent(ImDrawList& draw_list) {
   const std::optional<nlohmann::json> settings =
       generated ? InstanceEdits::Settings(item.entity.Handle())
                 : std::nullopt;
+  // A spawned generator (a star system's planet): its settings' edits
+  // become its own overrides, over its template's and point's
+  const std::optional<nlohmann::json> generator_settings =
+      generated ? InstanceEdits::GeneratorSettings(item.entity.Handle())
+                : std::nullopt;
   for (const auto& key : keys_ordered) {
     auto it = registry.find(key);
     if (it != registry.end()) {
-      // A spawned generator's settings are its template's and its point's
-      // TODO: per-point overrides on a spawned generator's settings, kept
-      // with its spawner (the Edits foldout is locked with them for now)
+      if (key == "Volume" && generator_settings)
+        InstanceEdits::DrawGeneratorOverrides(item.entity.Handle());
       const bool locked =
-          generated && (key == "Transform" || key == "Volume");
-      ImGui::BeginDisabled(locked);
+          generated &&
+          (key == "Transform" || (key == "Volume" && !generator_settings));
+      IMComponents::BeginDisabledIf(
+          locked, key == "Transform"
+                      ? "Placed by its generator, which sets it again "
+                        "whenever it remakes it"
+                      : "Made by its generator, with no settings of its own");
       it->second.try_draw_inspectable(item.entity.Handle());
-      ImGui::EndDisabled();
+      IMComponents::EndDisabledIf();
     }
   }
   if (settings)
     InstanceEdits::Override(item.entity.Handle(), *settings);
+  if (generator_settings)
+    InstanceEdits::OverrideGenerator(item.entity.Handle(),
+                                     *generator_settings);
   InspectableComponents::AllowRemoving(true);
 }
 // Its meshes and its children's, in `space` (none past `room`); generators'
