@@ -528,6 +528,9 @@ void TestAtmosphere();
 void TestVolumetricClouds();
 void TestDrawSettings();
 void TestJobs();
+void TestHeightCube();
+void TestSkyShell();
+void TestLevelBands();
 int PrintPicks(int argc, char** argv);
 }
 
@@ -556,6 +559,10 @@ int main(int argc, char** argv) {
   Tests::TestAtmosphere();
   Tests::TestVolumetricClouds();
   Tests::TestDrawSettings();
+  Tests::TestSkyShell();
+  Tests::TestLevelBands();
+  // Before TestJobs, which shuts the workers down
+  Tests::TestHeightCube();
   Tests::TestJobs();
   Tests::RunAllGeneratorTests();
   return 0;

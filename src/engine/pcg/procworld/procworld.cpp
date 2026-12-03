@@ -1,6 +1,7 @@
 #include "procworld.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -8,12 +9,16 @@
 #include <limits>
 #include <sstream>
 
+#include <glm/gtc/type_ptr.hpp>
+
 #include "engine/diagnostics/frame_stats.h"
 #include "engine/context/engine_context.h"
 #include "engine/pcg/pcg_engine.h"
 #include "engine/core/logger.h"
+#include "engine/content/cache/image_cache.h"
 #include "engine/ecs/components/activation_component.h"
 #include "engine/ecs/components/fade_component.h"
+#include "engine/ecs/components/hidden_tag.h"
 #include "engine/ecs/components/hlod_component.h"
 #include "engine/ecs/components/mesh_renderer_component.h"
 #include "engine/ecs/components/procedural_instance_component.h"
@@ -26,6 +31,7 @@
 #include "engine/paging/jobs.h"
 #include "engine/paging/viewers.h"
 #include "engine/renderer/material/material_registry.h"
+#include "engine/renderer/texture/texture_registry.h"
 #include "engine/scene/model_entity_factory.h"
 #include "engine/scene/sky_json.h"
 #include "engine/pcg/generator_resource.h"
@@ -38,6 +44,7 @@
 #include "instancing/region_instancer.h"
 #include "planet_generator.h"
 #include "region_generator.h"
+#include "height_cube.h"
 
 namespace ProcWorld {
 
@@ -98,6 +105,25 @@ static bool _LoadContent(const std::filesystem::path& root,
 // TODO: the planet's sky colour tables (SkyColourIndices) for the scattering
 // colours; the three cloud layers (coverage2, coverage3, offsets) as layers;
 // rate_of_change as cover changing over time
+VolumetricCloudComponent ScaledClouds(const VolumetricCloudComponent& clouds,
+                                      float radius, float reference,
+                                      float min_gap) {
+  if (reference <= 0.0f || radius <= 0.0f)
+    return clouds;
+  float scale = radius / reference;
+  if (clouds.layer_bottom_altitude_ > 0.0f)
+    scale = std::max(scale, min_gap / clouds.layer_bottom_altitude_);
+  VolumetricCloudComponent scaled = clouds;
+  scaled.layer_bottom_altitude_ *= scale;
+  scaled.layer_height_ *= scale;
+  scaled.shape_scale_ *= scale;
+  scaled.detail_scale_ *= scale;
+  scaled.wind_ *= scale;
+  scaled.tracing_max_distance_ *= scale;
+  scaled.density_ /= scale;
+  return scaled;
+}
+
 static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
                     float radius, float cover,
                     const nlohmann::json* overrides) {
@@ -114,6 +140,8 @@ static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
     atmosphere = settings["atmosphere"].get<SkyAtmosphereComponent>();
     clouds = settings["clouds"].get<VolumetricCloudComponent>();
   }
+  clouds = ScaledClouds(clouds, radius, stage.cloud_reference_radius,
+                        stage.cloud_min_gap);
   atmosphere.transform_mode_ =
       AtmosphereTransformMode::PlanetCenterAtComponentTransform;
   atmosphere.ground_radius_ = radius;
@@ -242,6 +270,10 @@ void Subsystem::Init() {}
 void Subsystem::Shutdown() {
   crafts_.clear();
   meshes_.clear();
+  for (auto& [volume, state] : planets_) {
+    ReleaseFar(state);
+    ReleaseFarSky(state);
+  }
   planets_.clear();
   for (auto& [volume, look] : looks_)
     Release(look);
@@ -337,7 +369,7 @@ void Subsystem::Update() {
     Release(entry.second);
     return true;
   });
-  std::erase_if(planets_, [&](const auto& entry) {
+  std::erase_if(planets_, [&](auto& entry) {
     const Entity volume = entry.first;
     if (ecs.Reg().valid(volume) && ecs.Has<VolumeComponent>(volume) &&
         is_type(generator_of(ecs.Get<VolumeComponent>(volume)),
@@ -345,6 +377,8 @@ void Subsystem::Update() {
       return false;
     if (ecs.Reg().valid(volume))
       Clear(volume);
+    ReleaseFar(entry.second);
+    ReleaseFarSky(entry.second);
     return true;
   });
 
@@ -394,6 +428,8 @@ void Subsystem::Update() {
         state.loaded = true;
       if (auto* hlod = ecs.Reg().try_get<HlodComponent>(entity))
         hlod->loading_ = active && !state.loaded;
+      FarLook(entity, planet, state);
+      FarSky(entity, planet, state);
       HlodColour(entity, state);
       volume.dirty = false;
     } else if (is_type(generator, PCG::GeneratorType::Craft)) {
@@ -501,20 +537,204 @@ void Subsystem::Water(PlanetGenerator& generator, const PlanetState& state,
                             field.state < 0 ? 0.0f : rules.blend_time);
 }
 
-void Subsystem::HlodColour(Entity volume, const PlanetState& state) {
-  auto* hlod = ECS::Main().Reg().try_get<HlodComponent>(volume);
-  if (!hlod || !hlod->system_colour_ || !state.content)
-    return;
-  // The mean of its tile colours (sRGB), grey when it has none
+// The mean of tile colours (sRGB; alpha 0: none), linear; grey without any
+static glm::vec3 _MeanColour(const std::array<glm::vec4,
+                                              TerrainMaterialData::tile_count>&
+                                 tiles) {
   glm::vec3 sum(0.0f);
   int count = 0;
-  for (const glm::vec4& colour : state.tile_colours)
+  for (const glm::vec4& colour : tiles)
     if (colour.a > 0.0f) {
       sum += glm::pow(glm::vec3(colour), glm::vec3(2.2f));
       ++count;
     }
-  hlod->colour_ =
-      glm::vec4(count ? sum / static_cast<float>(count) : glm::vec3(0.5f), 1);
+  return count ? sum / static_cast<float>(count) : glm::vec3(0.5f);
+}
+
+void Subsystem::HlodColour(Entity volume, const PlanetState& state) {
+  auto* hlod = ECS::Main().Reg().try_get<HlodComponent>(volume);
+  if (!hlod || !hlod->system_colour_ || !state.content)
+    return;
+  hlod->colour_ = glm::vec4(_MeanColour(state.tile_colours), 1.0f);
+}
+
+void Subsystem::ReleaseFar(PlanetState& state) {
+  state.height_cube_job = {};  // a job still running finishes unread
+  if (state.far_material != INVALID_MATERIAL)
+    MaterialRegistry::Instance().Unregister(state.far_material);
+  if (state.height_cube != INVALID_TEXTURE)
+    TextureRegistry::Instance().Release(state.height_cube);
+  state.height_cube = INVALID_TEXTURE;
+  state.far_material = state.far_look = INVALID_MATERIAL;
+}
+
+void Subsystem::FarLook(Entity volume, const PlanetGenerator& generator,
+                        PlanetState& state) {
+  auto& ecs = ECS::Main();
+  if (auto* hlod = ecs.Reg().try_get<HlodComponent>(volume))
+    hlod->covered_ = generator.far_terrain.enabled;
+  if (state.height_cube_job.valid() &&
+      state.height_cube_job.wait_for(std::chrono::seconds(0)) ==
+          std::future_status::ready) {
+    // A new key each time: the registry keeps a texture per key
+    static uint64_t made = 0;
+    const std::string key = "procworld:height_cube/" + std::to_string(++made);
+    Content::ImageCache::Instance().Put(key, state.height_cube_job.get());
+    state.height_cube =
+        TextureRegistry::Instance().Acquire(key, TextureType::HEIGHT);
+    Content::ImageCache::Instance().Evict(key);  // uploaded
+  }
+  // Its sphere made again when its Segments change
+  const std::string shape =
+      "sphere:" + std::to_string(generator.far_terrain.segments);
+  if (const auto* renderer =
+          ecs.Reg().try_get<MeshRendererComponent>(state.far_terrain);
+      renderer && renderer->source_ != "primitive:" + shape) {
+    ecs.Reg().remove<MeshRendererComponent>(state.far_terrain);
+    ModelEntityFactory::AttachPrimitive(ecs, state.far_terrain, shape);
+    ecs.Get<MeshRendererComponent>(state.far_terrain).material_ =
+        state.far_material;
+  }
+  const TerrainLook& look = looks_[volume];
+  if (state.height_cube == INVALID_TEXTURE || look.material == state.far_look)
+    return;
+  // Made again with the look's tile textures, which go with the old look
+  if (state.far_material != INVALID_MATERIAL)
+    MaterialRegistry::Instance().Unregister(state.far_material);
+  FarTerrainMaterialData data = state.far_data;
+  data.roughness = look.data.roughness;
+  state.far_material = MaterialRegistry::Instance().Register(
+      FarTerrainMaterial::Build(data, look.tile_constants,
+                                look.images.texture, state.height_cube));
+  state.far_look = look.material;
+
+  if (!ecs.Reg().valid(state.far_terrain)) {
+    auto [sphere, transform] = ecs.CreateEntity("Far Terrain", volume);
+    ecs.Add<ProceduralInstanceComponent>(sphere, volume, "far_terrain");
+    ModelEntityFactory::AttachPrimitive(ecs, sphere, shape);
+    // Under the terrain, which covers it near the viewer
+    transform.scale_ = glm::vec3(std::max(data.radius - 1.0f, 1.0f));
+    transform.modified_ = true;
+    state.far_terrain = sphere;
+  }
+  ecs.Get<MeshRendererComponent>(state.far_terrain).material_ =
+      state.far_material;
+}
+
+void Subsystem::ReleaseFarSky(PlanetState& state) {
+  for (MaterialHandle* material :
+       {&state.cloud_material, &state.atmosphere_material}) {
+    if (*material != INVALID_MATERIAL)
+      MaterialRegistry::Instance().Unregister(*material);
+    *material = INVALID_MATERIAL;
+  }
+  for (TextureId* texture : {&state.cloud_map, &state.cloud_normal_map}) {
+    if (*texture != INVALID_TEXTURE)
+      TextureRegistry::Instance().Release(*texture);
+    *texture = INVALID_TEXTURE;
+  }
+  state.cloud_map_path.clear();
+  state.cloud_normal_map_path.clear();
+}
+
+void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
+                       PlanetState& state) {
+  const FarSkyStage& stage = generator.far_sky;
+  const float radius = state.far_data.radius;
+  if (radius <= 0.0f)
+    return;
+  auto& ecs = ECS::Main();
+
+  // The cover on the world clock, a weather event's strength once it has
+  // started; the game's gas giants (biome 15) take no events
+  if (state.clouds) {
+    const bool event =
+        generator.weather_event && !generator.weather_event_warning;
+    Worldgen::StepCloudCover(
+        state.cloud_cover, *state.clouds, Time::World(),
+        event ? generator.weather_event_strength : 0.0f,
+        generator.biome != 15, stage.cover_rules, Time::Deltaf());
+  }
+
+  // Textures loaded again when their paths change
+  bool textures_changed = false;
+  auto texture = [&](const std::string& path, std::string& held,
+                     TextureId& id, TextureType type) {
+    if (path == held)
+      return;
+    if (id != INVALID_TEXTURE)
+      TextureRegistry::Instance().Release(id);
+    held = path;
+    id = path.empty() ? INVALID_TEXTURE
+                      : TextureRegistry::Instance().Acquire(
+                            (root_ / path).string(), type);
+    textures_changed = true;
+  };
+  texture(stage.cloud_map, state.cloud_map_path, state.cloud_map,
+          TextureType::IMAGE);
+  texture(stage.cloud_normal_map, state.cloud_normal_map_path,
+          state.cloud_normal_map, TextureType::NORMAL);
+
+  // The shells' spheres, made again when their segments change; scaled to
+  // about their size, for culling (their shaders place them)
+  const std::string shape = "sphere:" + std::to_string(stage.segments);
+  auto shell = [&](Entity& entity, const char* name, const char* source,
+                   float scale, MaterialHandle material) {
+    if (!ecs.Reg().valid(entity)) {
+      auto [sphere, transform] = ecs.CreateEntity(name, volume);
+      ecs.Add<ProceduralInstanceComponent>(sphere, volume, source);
+      ModelEntityFactory::AttachPrimitive(ecs, sphere, shape);
+      transform.scale_ = glm::vec3(radius * scale);
+      transform.modified_ = true;
+      entity = sphere;
+    } else if (ecs.Get<MeshRendererComponent>(entity).source_ !=
+               "primitive:" + shape) {
+      ecs.Reg().remove<MeshRendererComponent>(entity);
+      ModelEntityFactory::AttachPrimitive(ecs, entity, shape);
+    }
+    ecs.Get<MeshRendererComponent>(entity).material_ = material;
+  };
+
+  // A planet without clouds in its content has no cloud shell
+  if (state.clouds) {
+    CloudShellMaterialData cloud = stage.cloud;
+    cloud.radius = radius;
+    const Worldgen::CloudShellParams params =
+        Worldgen::CloudShell(*state.clouds, state.cloud_cover.cover,
+                             state.cloud_cover.event_cover, state.atmosphere);
+    cloud.layers = glm::make_vec4(params.layers);
+    cloud.shape = glm::make_vec4(params.shape);
+    if (state.cloud_material == INVALID_MATERIAL || textures_changed ||
+        !(cloud == state.cloud_data)) {
+      Material material = CloudShellMaterial::Build(cloud, state.cloud_map,
+                                                    state.cloud_normal_map);
+      if (state.cloud_material == INVALID_MATERIAL)
+        state.cloud_material =
+            MaterialRegistry::Instance().Register(std::move(material));
+      else
+        MaterialRegistry::Instance().Replace(state.cloud_material,
+                                             std::move(material));
+      state.cloud_data = cloud;
+    }
+    shell(state.cloud_shell, "Cloud Shell", "cloud_shell", 1.01f,
+          state.cloud_material);
+  }
+
+  AtmosphereShellMaterialData air = stage.air;
+  air.radius = radius;
+  if (state.atmosphere_material == INVALID_MATERIAL ||
+      !(air == state.atmosphere_data)) {
+    Material material = AtmosphereShellMaterial::Build(air);
+    if (state.atmosphere_material == INVALID_MATERIAL)
+      state.atmosphere_material =
+          MaterialRegistry::Instance().Register(std::move(material));
+    else
+      MaterialRegistry::Instance().Replace(state.atmosphere_material,
+                                           std::move(material));
+    state.atmosphere_data = air;
+  }
+  shell(state.atmosphere_shell, "Atmosphere Shell", "atmosphere_shell", 1.1f,
+        state.atmosphere_material);
 }
 
 void Subsystem::Clear(Entity volume) {
@@ -790,6 +1010,70 @@ static bool _Shown(ECS& ecs, Entity entity) {
   return !fade || fade->visibility_ >= 1.0f;
 }
 
+// A project file's JSON; null when it can't be read
+static nlohmann::json _ReadJson(const std::filesystem::path& root,
+                                const std::string& path) {
+  std::ifstream file(root / path);
+  return file ? nlohmann::json::parse(file, nullptr, false) : nlohmann::json();
+}
+
+const LevelBands::Mask* Subsystem::LevelMask(
+    const TerrainStage& terrain, PlanetState& state, float nearest,
+    float sea_level,
+    const std::function<bool(const LevelBands::Gate&)>& holds) const {
+  const std::filesystem::path& root = root_;
+  if (state.read_ladder != terrain.ladder ||
+      state.read_bands != terrain.bands ||
+      state.level_revision != LevelBands::Revision()) {
+    state.read_ladder = terrain.ladder;
+    state.read_bands = terrain.bands;
+    state.level_revision = LevelBands::Revision();
+    state.ladder = {};
+    state.bands = {};
+    state.masks.clear();
+    state.band = -1;
+    if (!terrain.ladder.empty())
+      LevelBands::Read(_ReadJson(root, terrain.ladder), state.ladder);
+    if (!terrain.bands.empty())
+      LevelBands::Read(_ReadJson(root, terrain.bands), state.bands);
+    for (const LevelBands::Band& band : state.bands.bands)
+      if (!band.mask.empty() && !state.masks.count(band.mask))
+        LevelBands::Read(_ReadJson(root, band.mask), state.masks[band.mask]);
+  }
+  if (terrain.bands.empty())
+    return nullptr;
+  const float radius = state.content->radius;
+  float measure = nearest;
+  switch (state.bands.measure) {
+    case LevelBands::Measure::AltitudeAboveSea:
+      measure = nearest - radius - sea_level;
+      break;
+    case LevelBands::Measure::AltitudeAboveRadius:
+      measure = nearest - radius;
+      break;
+    case LevelBands::Measure::DistanceToCentre:
+      break;
+  }
+  const int was = state.band;
+  state.band = LevelBands::Select(state.bands, state.band, measure, holds);
+  if (state.band != was)
+    Logger::getInstance().Log(
+        LogLevel::Info,
+        "[ProcWorld] " + terrain.bands + ": band " +
+            (state.band < 0 ? std::string("none")
+                            : state.bands.bands[state.band].name) +
+            " at " + std::to_string(static_cast<int>(measure)) +
+            " (viewer " + std::to_string(static_cast<int>(nearest)) +
+            " from the centre, radius " +
+            std::to_string(static_cast<int>(radius)) + ", sea level " +
+            std::to_string(static_cast<int>(sea_level)) + ")");
+  static const LevelBands::Mask none;
+  if (state.band < 0)
+    return &none;
+  const auto mask = state.masks.find(state.bands.bands[state.band].mask);
+  return mask != state.masks.end() ? &mask->second : &none;
+}
+
 // The planet's regions form a quadtree per cube face: a region splits while
 // the viewer is near it, and the leaves are the regions wanted. They build on
 // worker threads, nearest first; a region stays until the regions replacing
@@ -836,6 +1120,13 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     state.water_waves = nullptr;
     state.sea = entt::null;  // destroyed by Clear
     state.sky = entt::null;
+    ReleaseFar(state);
+    state.far_terrain = entt::null;  // destroyed by Clear
+    ReleaseFarSky(state);
+    state.cloud_shell = state.atmosphere_shell = entt::null;  // destroyed by Clear
+    state.clouds.reset();
+    state.atmosphere = false;
+    state.cloud_cover = {};
     generator.water_state = generator.water_state_from = -1;
     state.weather_events = {.never = true};
     state.weather_event_kinds = {};
@@ -897,8 +1188,21 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
             generator.sea.water);
         state.sea = sea;
       }
+      // Its look from far: the height cube, its sea level and water colour
+      if (content->radius > 0.0f) {
+        state.height_cube_job = Jobs::Submit(
+            [terrain = content->terrain, radius = content->radius] {
+              return HeightCube(terrain, radius);
+            });
+        state.far_data.radius = content->radius;
+        state.far_data.liquid_level = content->terrain.sea_level;
+        state.far_data.height_scale = HeightCubeScale(content->terrain);
+        state.far_data.liquid_colour = generator.sea.water.look.colour;
+      }
       // Its sky; the content's cloud cover when it has cloud ranges
-      if (state.active && content->radius > 0.0f) {
+      // Made inactive too, so it can be edited from anywhere; the renderer
+      // draws only the nearest sky
+      if (content->radius > 0.0f) {
         auto [sky, transform] = ecs.CreateEntity("Sky", volume);
         ecs.Add<ProceduralInstanceComponent>(sky, volume, "sky");
         ecs.Add<SkyAtmosphereComponent>(sky);
@@ -909,6 +1213,9 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
             planet.clouds_max == Worldgen::Clouds{}
                 ? -1.0f
                 : std::clamp(built.clouds.coverage1, 0.0f, 1.0f);
+        if (!(planet.clouds_max == Worldgen::Clouds{}))
+          state.clouds = built.clouds;
+        state.atmosphere = built.weather.atmosphere != 0;
       }
       if (planet.buildings.active) {
         content->buildings = built.buildings;
@@ -1005,6 +1312,28 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
           state.instance_content = nullptr;
       state.edit_objects = nullptr;
     }
+  }
+  // A stage that is off shows nothing of what it keeps; the sky and the
+  // far terrain are there inactive too
+  const float fade = generator.fade_time;
+  // The sea is a grid round the viewer covering the half of the planet below
+  // them: drawn only while the planet streams, the far terrain's liquid
+  // showing it from far
+  _ShowStage(ecs, state.sea, generator.sea.enabled && state.active, fade);
+  _ShowStage(ecs, state.sky, generator.sky.enabled, fade);
+  _ShowStage(ecs, state.far_terrain, generator.far_terrain.enabled, fade);
+  _ShowStage(ecs, state.cloud_shell,
+             generator.far_sky.enabled && generator.far_sky.clouds, fade);
+  _ShowStage(ecs, state.atmosphere_shell,
+             generator.far_sky.enabled && generator.far_sky.atmosphere, fade);
+  if (ecs.Reg().valid(state.sky)) {
+    const nlohmann::json* overrides = nullptr;
+    if (state.edits)
+      if (const auto it = state.edits->settings_.find("sky");
+          it != state.edits->settings_.end())
+        overrides = &it->second;
+    _SetSky(ecs, state.sky, generator.sky, state.sky_radius, state.sky_cover,
+            overrides);
   }
   if (!state.content || !state.active) {
     generator.loaded_regions = generator.queued_regions =
@@ -1122,8 +1451,8 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
 
   const float radius = state.content->radius;
   const TerrainStage& terrain = generator.terrain;
-  const int finest = std::max(terrain.grid, 0);
-  const int coarsest = std::clamp(terrain.coarsest_level, finest, 9);
+  int finest = std::max(terrain.grid, 0);
+  int coarsest = std::clamp(terrain.coarsest_level, finest, 9);
   // The viewers in the planet's space; it loads around each of them
   const glm::mat4 to_planet =
       glm::inverse(ecs.Get<TransformComponent>(volume).model_);
@@ -1146,21 +1475,99 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
         glm::normalize(glm::vec3(centre[0], centre[1], centre[2])) * radius);
   };
 
-  // The leaves around the viewers, with their distance
+  // The levels that stream: the band's mask (LevelBands), within the stage's
+  // finest and coarsest; null: no band set, every level between
+  const LevelBands::Mask* mask = LevelMask(terrain, state, [&] {
+    float nearest = std::numeric_limits<float>::infinity();
+    for (const glm::vec3& viewer : viewers)
+      nearest = std::min(nearest, glm::length(viewer));
+    return nearest;
+  }(), state.content->terrain.sea_level, [&](const LevelBands::Gate& gate) {
+    // Ready: the regions of the level wanted last update are all loaded and
+    // shown; Idle: none of the level is loaded
+    int loaded = 0;
+    for (const auto& [key, region] : state.regions)
+      if (_CellOf(key).level == gate.level &&
+          (gate.kind == LevelBands::Gate::Kind::Idle ||
+           _Shown(ecs, region.entity)))
+        ++loaded;
+    if (gate.kind == LevelBands::Gate::Kind::Idle)
+      return loaded == 0;
+    const int wanted_before =
+        gate.level >= 0 &&
+                gate.level < static_cast<int>(state.wanted_per_level.size())
+            ? state.wanted_per_level[gate.level]
+            : 0;
+    return wanted_before > 0 && loaded >= wanted_before;
+  });
+  if (mask) {
+    finest = std::max(finest, mask->Finest());
+    coarsest = std::min(coarsest, mask->Coarsest());
+  }
+  const bool rings = terrain.selection == TerrainStage::Selection::Rings;
+  const auto streamed = [&](int level) {
+    return level >= finest && level <= coarsest &&
+           (!mask || mask->Streamed(level));
+  };
+  // Rings: how far a level's cells load (its ladder reach in its widths;
+  // none: it doesn't), and the farthest any finer streamed level loads
+  const auto ring = [&](int level) {
+    const auto& reach = state.ladder.reach;
+    return level < static_cast<int>(reach.size())
+               ? reach[level] * static_cast<float>(32 << level)
+               : 0.0f;
+  };
+  std::array<float, 11> finer_ring{};
+  for (int level = 1; level <= 10; ++level)
+    finer_ring[level] =
+        std::max(finer_ring[level - 1], streamed(level - 1) ? ring(level - 1)
+                                                            : 0.0f);
+
+  // The regions around the viewers, with their distance: Split's leaves, or
+  // each streamed level's ring (nested: finer rings hide what they cover)
   struct Wanted {
     Worldgen::PlanetCell cell;
     float distance;
   };
   std::vector<Wanted> wanted;
+  // Rings centred on the ground below the viewers: from the nearest such
+  // point to a cell's centre on the surface
+  std::vector<glm::vec3> grounds;
+  for (const glm::vec3& viewer : viewers)
+    if (glm::length(viewer) > 0.0f)
+      grounds.push_back(glm::normalize(viewer) * radius);
+  const auto ring_distance = [&](const Worldgen::PlanetCell& cell,
+                                 float distance) {
+    if (state.ladder.centre != LevelBands::Ladder::Centre::Ground)
+      return distance;
+    int centre[3];
+    Worldgen::PlanetGrid::CellCentre(cell, radius, centre);
+    const glm::vec3 point =
+        glm::normalize(glm::vec3(centre[0], centre[1], centre[2])) * radius;
+    float nearest = std::numeric_limits<float>::infinity();
+    for (const glm::vec3& ground : grounds)
+      nearest = std::min(nearest, glm::distance(ground, point));
+    return nearest;
+  };
   std::function<void(const Worldgen::PlanetCell&)> visit =
       [&](const Worldgen::PlanetCell& cell) {
         const float distance = distance_to(cell);
         const float width = static_cast<float>(32 << cell.level);
+        // Rings' distances are from their centre, the generation radius too
+        const float reach_distance =
+            rings ? ring_distance(cell, distance) : distance;
         if (terrain.generation_radius > 0.0f &&
-            distance - width > terrain.generation_radius)
+            reach_distance - width > terrain.generation_radius)
           return;
-        if (cell.level <= finest ||
-            distance >= terrain.split_distance * width) {
+        if (rings) {
+          if (streamed(cell.level) && reach_distance <= ring(cell.level))
+            wanted.push_back({cell, distance});
+          // A cell's ground lies within its width of its centre
+          if (cell.level <= finest ||
+              reach_distance - width > finer_ring[cell.level])
+            return;
+        } else if (cell.level <= finest ||
+                   distance >= terrain.split_distance * width) {
           wanted.push_back({cell, distance});
           return;
         }
@@ -1172,14 +1579,19 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       };
   // TODO: visits every root each update (about 220k on a real-size planet);
   // walk only the roots near the viewer
-  const int roots = Worldgen::PlanetGrid::CellsPerSide(radius, coarsest);
-  for (int face = 0; face < 6; face++)
-    for (int i = 0; i < roots; i++)
-      for (int j = 0; j < roots; j++)
-        visit({face, i, j, coarsest});
+  if (finest <= coarsest) {
+    const int roots = Worldgen::PlanetGrid::CellsPerSide(radius, coarsest);
+    for (int face = 0; face < 6; face++)
+      for (int i = 0; i < roots; i++)
+        for (int j = 0; j < roots; j++)
+          visit({face, i, j, coarsest});
+  }
   std::unordered_map<uint64_t, bool> is_wanted;
-  for (const Wanted& w : wanted)
+  state.wanted_per_level.assign(10, 0);
+  for (const Wanted& w : wanted) {
     is_wanted[_CellKey(w.cell)] = true;
+    ++state.wanted_per_level[std::clamp(w.cell.level, 0, 9)];
+  }
 
   // The herd-level cells over the wanted regions that fine or finer (coarser
   // ones are too far for creatures), within the stage's radius
@@ -1440,7 +1852,8 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
           RegionInstancer::Instance(ecs, region, content, entity,
                                     looks_[volume].material, root_,
                                     skirt_depth, &state.textures,
-                                    &build.objects, false);
+                                    &build.objects, false,
+                                    &generator.terrain.buffers);
       // Its buildings fade in and out with it; gathered with edits since
       // changed, they're gathered again
       LoadedRegion loaded{entity, std::move(result.terrain_mesh)};
@@ -1605,19 +2018,6 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
   starts.Run(busy);
   // TODO: a herd cell that is also a wanted region is built twice
 
-  // A stage that is off shows nothing of what it keeps
-  const float fade = generator.fade_time;
-  _ShowStage(ecs, state.sea, generator.sea.enabled, fade);
-  _ShowStage(ecs, state.sky, generator.sky.enabled, fade);
-  if (ecs.Reg().valid(state.sky)) {
-    const nlohmann::json* overrides = nullptr;
-    if (state.edits)
-      if (const auto it = state.edits->settings_.find("sky");
-          it != state.edits->settings_.end())
-        overrides = &it->second;
-    _SetSky(ecs, state.sky, generator.sky, state.sky_radius, state.sky_cover,
-            overrides);
-  }
   for (const auto& entry : state.herds)
     _ShowStage(ecs, entry.second.entity, herds.enabled, fade);
   for (const auto& entry : state.placements)
@@ -1636,6 +2036,51 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
                    fade);
       }
 
+  // Rings: a region hides while the next finer streamed level, when it may
+  // replace its parents, has shown enough of the ground under it (the band
+  // set's cover share). Split's regions don't overlap; those it hid show
+  std::unordered_map<uint64_t, int> shown_children;  // by the parent's key
+  const auto next_streamed = [&](int level, int step) {
+    for (level += step; level >= finest && level <= coarsest; level += step)
+      if (streamed(level))
+        return level;
+    return -1;
+  };
+  if (rings)
+    for (const auto& [key, region] : state.regions) {
+      const Worldgen::PlanetCell cell = _CellOf(key);
+      const int parent = next_streamed(cell.level, 1);
+      if (parent < 0 || (mask && !mask->ReplacesParent(cell.level)) ||
+          !_Shown(ecs, region.entity))
+        continue;
+      const int shift = parent - cell.level;
+      ++shown_children[_CellKey(
+          {cell.face, cell.i >> shift, cell.j >> shift, parent})];
+    }
+  for (auto& [key, region] : state.regions) {
+    bool covered = false;
+    if (const auto it = shown_children.find(key);
+        it != shown_children.end()) {
+      const Worldgen::PlanetCell cell = _CellOf(key);
+      const int finer = next_streamed(cell.level, -1);
+      const int shift = cell.level - finer;
+      const int cells = Worldgen::PlanetGrid::CellsPerSide(radius, finer);
+      const int across_i =
+          std::min((cell.i + 1) << shift, cells) - (cell.i << shift);
+      const int across_j =
+          std::min((cell.j + 1) << shift, cells) - (cell.j << shift);
+      covered = it->second >= state.bands.cover_share *
+                                  static_cast<float>(across_i * across_j);
+    }
+    if (covered == region.covered || !ecs.Reg().valid(region.entity))
+      continue;
+    region.covered = covered;
+    if (covered)
+      ecs.Reg().emplace_or_replace<HiddenTag>(region.entity);
+    else
+      ecs.Reg().remove<HiddenTag>(region.entity);
+  }
+
   const bool was_loading =
       generator.queued_regions + generator.building_regions > 0;
   generator.loaded_regions = state.regions.size();
@@ -1649,11 +2094,31 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
   generator.building_regions = state.building.Size();
   generator.queued_regions = wanted.size() - started;
   if (was_loading &&
-      generator.queued_regions + generator.building_regions == 0)
+      generator.queued_regions + generator.building_regions == 0) {
+    // By level, and how many of each are hidden under finer ones
+    std::array<int, 10> per_level{}, hidden{};
+    for (const auto& [key, region] : state.regions) {
+      const int level = std::clamp(_CellOf(key).level, 0, 9);
+      ++per_level[level];
+      hidden[level] += region.covered;
+    }
+    std::string levels;
+    for (int level = 0; level < 10; ++level)
+      if (per_level[level] > 0)
+        levels += " L" + std::to_string(level) + " " +
+                  std::to_string(per_level[level]) +
+                  (hidden[level] ? " (" + std::to_string(hidden[level]) +
+                                       " hidden)"
+                                 : "");
     Logger::getInstance().Log(
         LogLevel::Info, "[ProcWorld] " + generator.content_path + ": " +
                             std::to_string(generator.loaded_regions) +
-                            " regions loaded");
+                            " regions loaded:" + levels +
+                            (state.band >= 0
+                                 ? " (band " +
+                                       state.bands.bands[state.band].name + ")"
+                                 : ""));
+  }
 }
 
 }  // namespace ProcWorld

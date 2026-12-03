@@ -1,0 +1,18 @@
+{
+  "streamed": [
+    false,
+    false,
+    false,
+    true,
+    true,
+    true
+  ],
+  "replaces_parent": [
+    false,
+    false,
+    false,
+    false,
+    true,
+    true
+  ]
+}

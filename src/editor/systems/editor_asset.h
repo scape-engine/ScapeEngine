@@ -20,7 +20,8 @@ enum class AssetType {
   MATERIAL,
   AUDIO_CLIP,
   ANIMATION,
-  OBJECT
+  OBJECT,
+  LEVEL_BANDS
 };
 
 class EditorAsset {

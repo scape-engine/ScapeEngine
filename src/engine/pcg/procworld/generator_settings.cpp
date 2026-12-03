@@ -1,5 +1,7 @@
 #include "generator_settings.h"
 
+#include <algorithm>
+
 #include "engine/pcg/graph/generator_graph.h"
 #include "engine/pcg/points/spawner_generator.h"
 #include "engine/pcg/procworld/craft_generator.h"
@@ -8,6 +10,23 @@
 #include "engine/pcg/procworld/star_system_source.h"
 #include "engine/scene/glm_json.h"
 #include "engine/scene/sky_json.h"
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudShellMaterialData, colour,
+                                                ambient, tint, tint_mix,
+                                                fade_altitude, fade_length)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
+    AtmosphereShellMaterialData, fade_altitude, fade_length, fog_fade_height,
+    fog_fade_length, scattering, space_scattering, space_far_density,
+    sky_colour, sky_upper_colour, sky_upper_start, sky_solar_colour,
+    sky_gradient_speed, horizon_colour, sun_colour, space_sun_colour,
+    sun_strength, space_sun_strength, space_sun2_g, space_sun3_g, edge_scale)
+namespace Worldgen {
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudCoverRules, max_cover,
+                                                max_event_cover,
+                                                cover_smooth_time,
+                                                ratio_smooth_time,
+                                                event_smooth_time)
+}  // namespace Worldgen
 
 namespace ProcWorld {
 
@@ -179,16 +198,46 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
       terrain.value("coarsest_level", planet.terrain.coarsest_level);
   planet.terrain.split_distance =
       terrain.value("split_distance", planet.terrain.split_distance);
+  if (terrain.contains("selection"))
+    planet.terrain.selection = terrain["selection"] == "rings"
+                                   ? TerrainStage::Selection::Rings
+                                   : TerrainStage::Selection::Split;
+  planet.terrain.ladder = terrain.value("ladder", planet.terrain.ladder);
+  planet.terrain.bands = terrain.value("bands", planet.terrain.bands);
+  if (const auto buffers = terrain.find("buffers"); buffers != terrain.end()) {
+    MeshPool::Settings& pool = planet.terrain.buffers;
+    pool.page_vertices = std::max(
+        buffers->value("page_vertices", pool.page_vertices), 1u);
+    pool.page_indices =
+        std::max(buffers->value("page_indices", pool.page_indices), 1u);
+  }
   read("buildings", planet.buildings);
   planet.objects.assets =
       read("objects", planet.objects).value("assets", planet.objects.assets);
   _ReadCreatures(read("herds", planet.herds), planet.herds.creatures);
   _ReadWater(read("sea", planet.sea), planet.sea.water);
+  planet.far_terrain.segments = read("far_terrain", planet.far_terrain)
+                                     .value("segments",
+                                            planet.far_terrain.segments);
+  const nlohmann::json far_sky = read("far_sky", planet.far_sky);
+  FarSkyStage& f = planet.far_sky;
+  f.segments = far_sky.value("segments", f.segments);
+  f.clouds = far_sky.value("clouds", f.clouds);
+  f.atmosphere = far_sky.value("atmosphere", f.atmosphere);
+  f.cloud_map = far_sky.value("cloud_map", f.cloud_map);
+  f.cloud_normal_map = far_sky.value("cloud_normal_map", f.cloud_normal_map);
+  f.cover_rules = far_sky.value("cover_rules", f.cover_rules);
+  f.cloud = far_sky.value("cloud", f.cloud);
+  f.air = far_sky.value("air", f.air);
   const nlohmann::json sky = read("sky", planet.sky);
   planet.sky.content_cover =
       sky.value("content_cover", planet.sky.content_cover);
   planet.sky.atmosphere = sky.value("atmosphere", planet.sky.atmosphere);
   planet.sky.clouds = sky.value("clouds", planet.sky.clouds);
+  planet.sky.cloud_reference_radius = sky.value(
+      "cloud_reference_radius", planet.sky.cloud_reference_radius);
+  planet.sky.cloud_min_gap =
+      sky.value("cloud_min_gap", planet.sky.cloud_min_gap);
 }
 
 nlohmann::json WriteSettings(const PCG::Generator& generator) {
@@ -207,6 +256,15 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       nlohmann::json terrain = PCG::WriteStage(planet.terrain);
       terrain["coarsest_level"] = planet.terrain.coarsest_level;
       terrain["split_distance"] = planet.terrain.split_distance;
+      terrain["selection"] =
+          planet.terrain.selection == TerrainStage::Selection::Rings
+              ? "rings"
+              : "split";
+      terrain["ladder"] = planet.terrain.ladder;
+      terrain["bands"] = planet.terrain.bands;
+      terrain["buffers"] = {
+          {"page_vertices", planet.terrain.buffers.page_vertices},
+          {"page_indices", planet.terrain.buffers.page_indices}};
       nlohmann::json objects = PCG::WriteStage(planet.objects);
       objects["assets"] = planet.objects.assets;
       nlohmann::json herds = PCG::WriteStage(planet.herds);
@@ -217,6 +275,19 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       sky["content_cover"] = planet.sky.content_cover;
       sky["atmosphere"] = planet.sky.atmosphere;
       sky["clouds"] = planet.sky.clouds;
+      sky["cloud_reference_radius"] = planet.sky.cloud_reference_radius;
+      sky["cloud_min_gap"] = planet.sky.cloud_min_gap;
+      nlohmann::json far_terrain = PCG::WriteStage(planet.far_terrain);
+      far_terrain["segments"] = planet.far_terrain.segments;
+      nlohmann::json far_sky = PCG::WriteStage(planet.far_sky);
+      far_sky["segments"] = planet.far_sky.segments;
+      far_sky["clouds"] = planet.far_sky.clouds;
+      far_sky["atmosphere"] = planet.far_sky.atmosphere;
+      far_sky["cloud_map"] = planet.far_sky.cloud_map;
+      far_sky["cloud_normal_map"] = planet.far_sky.cloud_normal_map;
+      far_sky["cover_rules"] = planet.far_sky.cover_rules;
+      far_sky["cloud"] = planet.far_sky.cloud;
+      far_sky["air"] = planet.far_sky.air;
       return {{"type", "Planet"},
               {"content", planet.content_path},
               // By name, so a profile's overrides patch single settings
@@ -226,7 +297,9 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
                 {"objects", objects},
                 {"herds", herds},
                 {"sea", sea},
-                {"sky", sky}}},
+                {"sky", sky},
+                {"far_terrain", far_terrain},
+                {"far_sky", far_sky}}},
               {"worker_jobs", planet.worker_jobs},
               {"fade_time", planet.fade_time},
               {"planet", planet.planet_path},

@@ -7,6 +7,7 @@
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/world.h"
+#include "engine/paging/level_bands.h"
 #include "engine/pcg/graph/graph_serializer.h"
 #include "engine/renderer/material/material_library.h"
 #include "engine/scene/scene_serializer.h"
@@ -51,6 +52,21 @@ const std::vector<Template>& All() {
       {"Object", ICON_FA_TREE, "New Object.object",
        [](const std::filesystem::path& path) {
          return _WriteText(path, Worldgen::Json::SaveRegionObject({}));
+       }},
+      // Level streaming (LevelBands), empty: the project fills them
+      {"Level Ladder", ICON_FA_STAIRS, "New Ladder.levelladder",
+       [](const std::filesystem::path& path) {
+         return _WriteText(path,
+                           LevelBands::Write(LevelBands::Ladder{}).dump(2));
+       }},
+      {"Level Mask", ICON_FA_LAYER_GROUP, "New Mask.levelmask",
+       [](const std::filesystem::path& path) {
+         return _WriteText(path, LevelBands::Write(LevelBands::Mask{}).dump(2));
+       }},
+      {"Level Bands", ICON_FA_LAYER_GROUP, "New Bands.levelbands",
+       [](const std::filesystem::path& path) {
+         return _WriteText(path,
+                           LevelBands::Write(LevelBands::BandSet{}).dump(2));
        }},
   };
   return templates;

@@ -4,6 +4,7 @@
 #include "editor/systems/fallback_asset.h"
 #include "editor/systems/material_asset.h"
 #include "editor/systems/model_asset.h"
+#include "editor/systems/level_bands_asset.h"
 #include "editor/systems/object_asset.h"
 #include "editor/systems/texture_asset.h"
 #include "engine/core/logger.h"
@@ -62,6 +63,8 @@ void Create() {
       AssetType::TEXTURE, {"png", "jpg", "jpeg", "bmp", "tga", "gif", "hdr"});
   RegisterAsset<ModelAsset>(AssetType::MODEL, {"glb", "gltf", "fbx", "obj"});
   RegisterAsset<ObjectAsset>(AssetType::OBJECT, {"object"});
+  RegisterAsset<LevelBandsAsset>(AssetType::LEVEL_BANDS,
+                                 {"levelladder", "levelmask", "levelbands"});
   RegisterAsset<MaterialAsset>(AssetType::MATERIAL, {"material", "mat"});
 
   // TODO: add more asset types here when needed

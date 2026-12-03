@@ -12,18 +12,37 @@
 #include "engine/pcg/procworld/herd_movement.h"
 #include "engine/pcg/procworld/terrain_look.h"
 #include "engine/pcg/water/water_subsystem.h"
+#include "engine/renderer/material/sky_shell_material.h"
+#include "engine/renderer/model/mesh_pool.h"
+#include "world/planet_clouds.h"
 
 namespace ProcWorld {
 
 // The planet's grid: level L's cells are 32 << L metres wide
 
-// The terrain's regions: a quadtree from `grid` (the finest level) to
-// coarsest_level, out to the generation radius
+// The terrain's regions, out to the generation radius, from `grid` (the
+// finest level) to coarsest_level, picked by `selection`
 struct TerrainStage : PCG::Stage {
+  enum class Selection {
+    // A quadtree: a region splits into four finer ones when the viewer is
+    // closer than split_distance times its width; each spot has one level
+    Split,
+    // Each streamed level loads the cells within its ladder reach; finer
+    // ones hide the coarser cells they cover (the band set's cover share
+    // and the masks' replaces-parent)
+    Rings,
+  };
+  Selection selection = Selection::Split;
   int coarsest_level = 5;
-  // A region splits into four finer ones when the viewer is closer than this
-  // many times its width
   float split_distance = 2.0f;
+  // A .levelladder asset (Rings' reach per level) and a .levelbands asset
+  // (which levels stream by the viewer's altitude or distance), both
+  // project-relative. No bands: every level from grid to coarsest_level
+  // streams
+  std::string ladder;
+  std::string bands;
+  // The regions' meshes share the renderer's buffers, in pages this big
+  MeshPool::Settings buffers;
 };
 
 // Object kinds (.object assets, project-relative) placed after the region
@@ -44,6 +63,35 @@ struct HerdStage : PCG::Stage {
 // plus the sea level; its waves come from the planet content
 struct SeaStage : PCG::Stage {
   Water::SurfaceSettings water;
+};
+
+// The planet whole from far (FarTerrainMaterial), on a sphere of `segments`
+// round its equator. The reference game draws a cap facing the viewer of
+// 10100 vertices; 128 gives a whole sphere about as fine on the side seen
+struct FarTerrainStage : PCG::Stage {
+  int segments = 128;
+};
+
+// The planet's sky from far, as the reference game draws it from space: a
+// shell of clouds (CloudShellMaterial) and one of scattered light
+// (AtmosphereShellMaterial) on spheres of `segments`, drawn at any distance
+// and shown as the viewer rises. The planet sets their radius and, from its
+// content's clouds, the cloud layers and cover, stepped on the world clock
+// as the game steps them; the rest is these settings
+// TODO: the game's sky colour system sets the scattering colours and the
+// cloud colour per planet and time of day; these are one planet's, read live
+struct FarSkyStage : PCG::Stage {
+  int segments = 128;
+  bool clouds = true;
+  bool atmosphere = true;
+  // Texture assets: the cloud map (red) and its normal map (red and green)
+  std::string cloud_map;
+  std::string cloud_normal_map;
+  // The game's: covers up to 0.8, smoothed over 10 s (cover), 4 s (ratio)
+  // and 0.8 s (event)
+  Worldgen::CloudCoverRules cover_rules{0.8f, 0.8f, 10.0f, 4.0f, 0.8f};
+  CloudShellMaterialData cloud;
+  AtmosphereShellMaterialData air;
 };
 
 // The planet's sky: a Sky Atmosphere and a Volumetric Cloud layer round its
@@ -87,7 +135,23 @@ struct SkyStage : PCG::Stage {
     layer.wind_ = glm::vec3(1.0f, 0.0f, 0.3f);
     return layer;
   }();
+  // The planet radius the clouds' lengths are given for: each planet scales
+  // them by its radius over this, so a small planet gets the same layer in
+  // proportion. 0: as given on any planet (the reference game's, whose
+  // smallest planets are 64512 m)
+  float cloud_reference_radius = 0.0f;
+  // The least gap between the ground and a scaled layer's bottom (m); the
+  // layer is scaled up to keep it, so it never sits on the terrain
+  float cloud_min_gap = 150.0f;
 };
+
+// `clouds` for a planet of `radius`: altitudes, thickness, noise scales,
+// wind and tracing distance scaled by radius / reference (or up to keep
+// min_gap under the bottom), the density by the inverse, so the layer's
+// optical depth stays. Unchanged for reference 0
+VolumetricCloudComponent ScaledClouds(const VolumetricCloudComponent& clouds,
+                                      float radius, float reference,
+                                      float min_gap);
 
 // A volume's worldgen planet: regions of its content (JSON, project-relative)
 // load around the viewers, finer the closer they are, and its stages make
@@ -115,6 +179,10 @@ public:
       return &sea;
     if (name == "sky")
       return &sky;
+    if (name == "far_terrain")
+      return &far_terrain;
+    if (name == "far_sky")
+      return &far_sky;
     return nullptr;
   }
 
@@ -129,6 +197,12 @@ public:
   HerdStage herds{{PCG::StageType::EntitySpawner, "Creatures", true, 1}};
   SeaStage sea{{PCG::StageType::Surface, "Sea"}};
   SkyStage sky{{PCG::StageType::EntitySpawner, "Sky"}};
+  // The planet whole, as the reference game draws it from space: a sphere
+  // 1 m under its radius (FarTerrainMaterial: tile 1 and the height cube's
+  // sea), drawn at any distance, under the regions near the viewer. With
+  // it on, the planet needs no HLOD stand-in
+  FarTerrainStage far_terrain{{PCG::StageType::EntitySpawner, "Far Terrain"}};
+  FarSkyStage far_sky{{PCG::StageType::EntitySpawner, "Far Sky"}};
   // Regions building at once on worker threads, nearest first; 0: one per
   // core but one
   int worker_jobs = 0;

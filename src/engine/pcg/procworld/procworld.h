@@ -4,21 +4,27 @@
 #include <deque>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <glm/glm.hpp>
 #include <memory>
 #include <optional>
 #include <unordered_map>
 
+#include "engine/content/image_data.h"
 #include "engine/ecs/world.h"
 #include "engine/paging/cell_jobs.h"
+#include "engine/paging/level_bands.h"
 #include "engine/pcg/edit_layer.h"
+#include "engine/renderer/material/far_terrain_material.h"
+#include "engine/renderer/material/sky_shell_material.h"
 #include "engine/renderer/material/material_registry.h"
 #include "engine/renderer/material/terrain_material.h"
 #include "engine/renderer/model/mesh.h"
 
 #include "api/procedural_texture.h"
 #include "water/water_waves.h"
+#include "world/planet_clouds.h"
 #include "world/planet_water.h"
 #include "world/planet_weather_events.h"
 #include "api/region.h"
@@ -31,6 +37,7 @@ namespace ProcWorld {
 class RegionGenerator;
 class PlanetGenerator;
 class CraftGenerator;
+struct TerrainStage;
 
 // Builds worldgen terrain for the volumes whose generator is a
 // RegionGenerator (one region) or a PlanetGenerator (regions around the
@@ -77,6 +84,8 @@ private:
     glm::vec3 origin{0.0f};
     std::vector<Entity> building_entities;
     size_t orphan_edits = 0;
+    // Hidden under finer regions that cover it (Rings selection)
+    bool covered = false;
   };
   // A region built on a worker, with its buildings' pieces
   struct RegionBuild {
@@ -178,6 +187,31 @@ private:
     Entity sky = entt::null;
     float sky_radius = 0.0f;
     float sky_cover = -1.0f;
+    // Its look from far, for its HLOD: its height cube (HeightCube), made on
+    // a worker, then a registry cube texture, and the far terrain material
+    // made from it and the terrain look it was made with
+    std::future<Content::ImageData> height_cube_job;
+    TextureId height_cube = INVALID_TEXTURE;
+    FarTerrainMaterialData far_data;
+    MaterialHandle far_material = INVALID_MATERIAL;
+    MaterialHandle far_look = INVALID_MATERIAL;
+    // Its Far Terrain stage's sphere; null: not made yet
+    Entity far_terrain = entt::null;
+    // Its sky from far (the Far Sky stage): its content's clouds (none: no
+    // cloud shell) and air, the cloud cover stepped each frame, the shells
+    // and the materials, textures and data they were last made with
+    std::optional<Worldgen::Clouds> clouds;
+    bool atmosphere = false;
+    Worldgen::CloudCoverState cloud_cover;
+    Entity cloud_shell = entt::null;
+    Entity atmosphere_shell = entt::null;
+    MaterialHandle cloud_material = INVALID_MATERIAL;
+    MaterialHandle atmosphere_material = INVALID_MATERIAL;
+    CloudShellMaterialData cloud_data;
+    AtmosphereShellMaterialData atmosphere_data;
+    std::string cloud_map_path, cloud_normal_map_path;
+    TextureId cloud_map = INVALID_TEXTURE;
+    TextureId cloud_normal_map = INVALID_TEXTURE;
     // Its weather events: the schedule and kinds it was built with, the
     // events around the world clock, and the kind picked for the event that
     // warned at `picked_warning`
@@ -194,6 +228,17 @@ private:
     // Its regions have all been in since it activated: from then on old
     // regions stay until their new ones are made, so it has no gaps
     bool loaded = false;
+    // Its level streaming: the Terrain stage's ladder and band set and the
+    // bands' masks (by path), read again when their paths or
+    // LevelBands::Revision change; the band that holds (-1: none), and how
+    // many regions of each level were wanted last update (for the gates)
+    LevelBands::Ladder ladder;
+    LevelBands::BandSet bands;
+    std::unordered_map<std::string, LevelBands::Mask> masks;
+    std::string read_ladder, read_bands;
+    uint64_t level_revision = UINT64_MAX;
+    int band = -1;
+    std::vector<int> wanted_per_level;
   };
 
   // A craft volume's fleet: picked on a worker, then made a few craft per
@@ -226,6 +271,14 @@ private:
   // The water's state at `now`, blending into a new one; the sea's waves
   // move towards it
   void Water(PlanetGenerator& generator, const PlanetState& state, double now);
+  // The mask of the band that holds for a viewer `nearest` from the
+  // planet's centre (LevelBands), reading the stage's ladder, band set and
+  // masks again when they changed; null: the stage has no band set. A set
+  // with no band holding gives a mask that streams nothing
+  const LevelBands::Mask* LevelMask(
+      const TerrainStage& terrain, PlanetState& state, float nearest,
+      float sea_level,
+      const std::function<bool(const LevelBands::Gate&)>& holds) const;
   // Destroys the entities made from the volume, and their meshes
   void Clear(Entity volume);
 
@@ -239,6 +292,17 @@ private:
   };
   MaterialHandle Look(Entity volume, const TerrainMaterialData& data);
   static void Release(TerrainLook& look);
+  // Drops a planet's look from far: its material and height cube
+  static void ReleaseFar(PlanetState& state);
+  // Drops a planet's sky from far: its shells' materials and textures
+  static void ReleaseFarSky(PlanetState& state);
+  // Steps the planet's cloud cover and makes or updates its shells
+  void FarSky(Entity volume, const PlanetGenerator& generator,
+              PlanetState& state);
+  // Makes the planet's far material once its height cube is in, again when
+  // its terrain look changes
+  void FarLook(Entity volume, const PlanetGenerator& generator,
+               PlanetState& state);
 
   // The terrain mesh each region volume's terrain renders
   std::unordered_map<Entity, std::unique_ptr<Mesh>> meshes_;

@@ -1,0 +1,56 @@
+{
+  "measure": "Altitude Above Sea",
+  "cover_share": 1.0,
+  "bands": [
+    {
+      "name": "ground",
+      "mask": "streaming/ground.levelmask",
+      "from": null,
+      "to": 700,
+      "margin": 50,
+      "gates": []
+    },
+    {
+      "name": "low",
+      "mask": "streaming/low.levelmask",
+      "from": 700,
+      "to": 2000,
+      "margin": 100,
+      "gates": []
+    },
+    {
+      "name": "mid",
+      "mask": "streaming/mid.levelmask",
+      "from": 2000,
+      "to": 10000,
+      "margin": 500,
+      "gates": []
+    },
+    {
+      "name": "high",
+      "mask": "streaming/high.levelmask",
+      "from": 10000,
+      "to": 20000,
+      "margin": 1000,
+      "gates": [
+        {
+          "level": 4,
+          "kind": "ready"
+        }
+      ]
+    },
+    {
+      "name": "far",
+      "mask": "streaming/far.levelmask",
+      "from": 20000,
+      "to": null,
+      "margin": 0,
+      "gates": [
+        {
+          "level": 5,
+          "kind": "ready"
+        }
+      ]
+    }
+  ]
+}
