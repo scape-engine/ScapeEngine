@@ -174,7 +174,8 @@ RegionInstancer::InstanceResult RegionInstancer::Instance(
     const Worldgen::RegionContent& content, Entity source,
     MaterialHandle terrain_material, const std::filesystem::path& root,
     float skirt_depth, const Worldgen::TextureInput* planet,
-    const ObjectModels* models, bool objects) {
+    const ObjectModels* models, bool objects,
+    const MeshPool::Settings* pool) {
   Diagnostics::ScopedSection section("Terrain");
   InstanceResult result;
 
@@ -185,7 +186,7 @@ RegionInstancer::InstanceResult RegionInstancer::Instance(
         RegionMesher(region.mesh, origin, skirt_depth).Generate();
     result.terrain_mesh = std::make_unique<Mesh>(
         data.vertices.data(), static_cast<uint32_t>(data.vertices.size()),
-        RegionMeshData::Layout(), data.indices);
+        RegionMeshData::Layout(), data.indices, pool);
     auto [terrain, transform] = ecs.CreateEntity("Terrain", source);
     auto& renderer = ecs.Add<MeshRendererComponent>(terrain);
     renderer.mesh_ = result.terrain_mesh.get();

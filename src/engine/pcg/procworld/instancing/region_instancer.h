@@ -72,6 +72,8 @@ public:
     std::unique_ptr<Mesh> terrain_mesh;  // owned by the caller while in use
   };
 
+  // `pool`: the terrain mesh goes in the renderer's shared buffers (many
+  // streamed regions)
   static InstanceResult Instance(ECS& ecs, const Worldgen::Region& region,
                                  const Worldgen::RegionContent& content,
                                  Entity source, MaterialHandle terrain_material,
@@ -79,7 +81,8 @@ public:
                                  float skirt_depth = 0.0f,
                                  const Worldgen::TextureInput* planet = nullptr,
                                  const ObjectModels* models = nullptr,
-                                 bool objects = true);
+                                 bool objects = true,
+                                 const MeshPool::Settings* pool = nullptr);
 
   // How far InstanceObjects got through a region's objects
   struct ObjectProgress {

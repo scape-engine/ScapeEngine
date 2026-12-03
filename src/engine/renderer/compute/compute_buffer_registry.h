@@ -20,7 +20,8 @@ public:
 
   // INVALID_COMPUTE_BUFFER if the buffer can't be made
   ComputeBufferId Create(uint32_t vec4_count);
-  // Uploads the data, growing the buffer when it is bigger
+  // Uploads the data, growing the buffer when it is bigger. A buffer that
+  // can't grow (bgfx out of buffer handles) keeps its old contents
   void Update(ComputeBufferId id, const std::vector<glm::vec4>& data);
   void Release(ComputeBufferId id);
 
@@ -32,9 +33,13 @@ public:
 private:
   ComputeBufferRegistry() = default;
 
+  struct Buffer {
+    bgfx::DynamicVertexBufferHandle handle;
+    uint32_t vec4_count;
+  };
+
   mutable std::mutex mutex_;
-  std::unordered_map<ComputeBufferId, bgfx::DynamicVertexBufferHandle>
-      buffers_;
+  std::unordered_map<ComputeBufferId, Buffer> buffers_;
   ComputeBufferId next_id_{1};
 };
 

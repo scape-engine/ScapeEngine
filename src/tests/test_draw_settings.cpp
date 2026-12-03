@@ -5,7 +5,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <sstream>
+#include <vector>
 
 #include <bgfx/bgfx.h>
 
@@ -105,6 +107,36 @@ void TestDrawSettings() {
     assert(base.ForDistance(500.0f, drawn) == 1 && drawn[0].mesh == &lod2);
     base.SetDraw(0.0f, 0.0f, 0.0f, {{100.0f, &lod1}});
     assert(base.ForDistance(99.0f, drawn) == 1 && drawn[0].mesh == &base);
+  }
+
+  // Pooled meshes share pages, so more of them fit than bgfx has buffers;
+  // freed ranges are reused and empty pages go
+  {
+    bgfx::VertexLayout layout;
+    layout.begin()
+        .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
+        .end();
+    const std::vector<glm::vec3> vertices(100);
+    const std::vector<uint32_t> indices(300, 0);
+    const MeshPool::Settings pool{1000, 3000};  // ten meshes a page
+    std::vector<std::unique_ptr<Mesh>> meshes;
+    for (int i = 0; i < 6000; ++i)
+      meshes.push_back(std::make_unique<Mesh>(vertices.data(), 100, layout,
+                                              indices, &pool));
+    assert(MeshPool::Instance().PageCount() == 600);
+    assert(bgfx::getStats()->numDynamicVertexBuffers <= 600);
+    for (int i = 0; i < 6000; i += 2)
+      meshes[i].reset();
+    for (int i = 0; i < 3000; ++i)
+      meshes.push_back(std::make_unique<Mesh>(vertices.data(), 100, layout,
+                                              indices, &pool));
+    assert(MeshPool::Instance().PageCount() == 600);
+    // Too big for a page: buffers of its own
+    const std::vector<glm::vec3> big(1001);
+    Mesh own(big.data(), 1001, layout, indices, &pool);
+    assert(MeshPool::Instance().PageCount() == 600);
+    meshes.clear();
+    assert(MeshPool::Instance().PageCount() == 0);
   }
   bgfx::shutdown();
   std::cout << "Draw settings: OK" << std::endl;

@@ -3,18 +3,23 @@
 
 #include <bgfx/bgfx.h>
 #include <glm/glm.hpp>
+#include <optional>
 #include <vector>
 
 #include "engine/core/types/geometry_data.h"
+#include "engine/renderer/model/mesh_pool.h"
 
 class Mesh {
 public:
   explicit Mesh(const Geometry::MeshData& src);
   // Vertices in the caller's own layout (e.g. a terrain format). Passes that
   // draw every mesh read position, normal and, for the selection outline, a
-  // smoothed normal in TexCoord1: the layout must have them
+  // smoothed normal in TexCoord1: the layout must have them. With a pool: in
+  // ranges of MeshPool's shared buffers (many meshes, e.g. streamed terrain
+  // regions), own buffers when it doesn't fit a page
   Mesh(const void* vertices, uint32_t vertex_count,
-       const bgfx::VertexLayout& layout, const std::vector<uint32_t>& indices);
+       const bgfx::VertexLayout& layout, const std::vector<uint32_t>& indices,
+       const MeshPool::Settings* pool = nullptr);
   ~Mesh();
 
   Mesh(const Mesh&) = delete;
@@ -22,6 +27,10 @@ public:
 
   // bind VBO/IBO
   void Bind() const;
+  // Its range of the pool's buffers; null: buffers of its own
+  const MeshPool::Range* Pooled() const {
+    return pooled_ ? &*pooled_ : nullptr;
+  }
 
   uint32_t IndexCount() const { return index_count_; }  // TODO: remove this
 
@@ -83,6 +92,7 @@ public:
 private:
   bgfx::VertexBufferHandle vbo_ = BGFX_INVALID_HANDLE;
   bgfx::IndexBufferHandle ibo_ = BGFX_INVALID_HANDLE;
+  std::optional<MeshPool::Range> pooled_;  // in place of vbo_ and ibo_
   // Second stream of a skinned mesh: four bone slots and weights per vertex
   bgfx::VertexBufferHandle skin_vbo_ = BGFX_INVALID_HANDLE;
   std::vector<int> bone_nodes_;

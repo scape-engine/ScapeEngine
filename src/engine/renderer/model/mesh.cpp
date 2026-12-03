@@ -40,6 +40,20 @@ static std::vector<MeshVertex> BuildVertices(const Geometry::MeshData& src) {
   return vertices;
 }
 
+// bgfx has a fixed number of buffer handles (BGFX_CONFIG_MAX_VERTEX_BUFFERS
+// and _INDEX_BUFFERS); past it meshes don't draw. Said once
+static void _WarnIfNoBuffers(bgfx::VertexBufferHandle vbo,
+                             bgfx::IndexBufferHandle ibo) {
+  static bool warned = false;
+  if (warned || (bgfx::isValid(vbo) && bgfx::isValid(ibo)))
+    return;
+  warned = true;
+  Logger::getInstance().Log(
+      LogLevel::Warning,
+      "[Mesh] bgfx is out of vertex or index buffers: meshes past it don't "
+      "draw (fewer streamed regions or objects would fit)");
+}
+
 void Mesh::EnsureLayout() {
   if (layout_.getStride() != 0)
     return;
@@ -69,6 +83,7 @@ Mesh::Mesh(const Geometry::MeshData& src) {
   const bgfx::Memory* imem =
       bgfx::copy(src.indices.data(), sizeof(uint32_t) * src.indices.size());
   ibo_ = bgfx::createIndexBuffer(imem, BGFX_BUFFER_INDEX32);
+  _WarnIfNoBuffers(vbo_, ibo_);
 
   if (!src.bone_nodes.empty() && src.bone_nodes.size() <= max_bones &&
       src.joints.size() == src.vertices.size()) {
@@ -104,12 +119,20 @@ Mesh::Mesh(const Geometry::MeshData& src) {
 
 Mesh::Mesh(const void* vertices, uint32_t vertex_count,
            const bgfx::VertexLayout& layout,
-           const std::vector<uint32_t>& indices) {
-  vbo_ = bgfx::createVertexBuffer(
-      bgfx::copy(vertices, layout.getSize(vertex_count)), layout);
-  ibo_ = bgfx::createIndexBuffer(
-      bgfx::copy(indices.data(), sizeof(uint32_t) * indices.size()),
-      BGFX_BUFFER_INDEX32);
+           const std::vector<uint32_t>& indices,
+           const MeshPool::Settings* pool) {
+  if (pool)
+    pooled_ = MeshPool::Instance().Add(*pool, layout, vertices, vertex_count,
+                                       indices.data(),
+                                       static_cast<uint32_t>(indices.size()));
+  if (!pooled_) {
+    vbo_ = bgfx::createVertexBuffer(
+        bgfx::copy(vertices, layout.getSize(vertex_count)), layout);
+    ibo_ = bgfx::createIndexBuffer(
+        bgfx::copy(indices.data(), sizeof(uint32_t) * indices.size()),
+        BGFX_BUFFER_INDEX32);
+    _WarnIfNoBuffers(vbo_, ibo_);
+  }
   index_count_ = static_cast<uint32_t>(indices.size());
   SetBounds(static_cast<const uint8_t*>(vertices) +
                 layout.getOffset(bgfx::Attrib::Position),
@@ -141,6 +164,8 @@ void Mesh::SetBounds(const uint8_t* positions, uint32_t count,
 }
 
 Mesh::~Mesh() {
+  if (pooled_)
+    MeshPool::Instance().Remove(*pooled_);
   if (bgfx::isValid(vbo_))
     bgfx::destroy(vbo_);
   if (bgfx::isValid(ibo_))
@@ -150,6 +175,10 @@ Mesh::~Mesh() {
 }
 
 void Mesh::Bind() const {
+  if (pooled_) {
+    MeshPool::Bind(*pooled_);
+    return;
+  }
   bgfx::setVertexBuffer(0, vbo_);
   if (bgfx::isValid(skin_vbo_))
     bgfx::setVertexBuffer(1, skin_vbo_);
