@@ -59,6 +59,10 @@ bool GraphicsRenderer::InitBgfx() {
   Platform::SetupBGFXPlatformData(init, window_);
 
   init.type = bgfx::RendererType::Count;  // Auto-select backend
+  // Instance data comes from the transient vertex buffer too, every pass's
+  // (shadow cascades included): bgfx's 6 MB holds ~78k instances a frame,
+  // which a planet's objects pass
+  init.limits.maxTransientVbSize = 64 << 20;
   // debug/profile default to BGFX_CONFIG_DEBUG, don't force them in release
 
   if (!bgfx::init(init)) {

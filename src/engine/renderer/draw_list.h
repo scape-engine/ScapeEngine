@@ -9,13 +9,16 @@
 
 #include "engine/ecs/world.h"
 #include "engine/renderer/material/material_registry.h"
+#include "engine/renderer/model/mesh_pool.h"
 
 class Mesh;
 
 // The frame's meshes, grouped for drawing: meshes sharing a mesh and a
 // material that has an instanced program are drawn once per pass, their model
 // matrices in an instance buffer, as is each InstancedMeshComponent part (from
-// the component's buffer); the rest are drawn one by one
+// the component's buffer); meshes in one MeshPool page sharing such a
+// material, as one indirect submit of a draw each (where the renderer has
+// indirect draws and compute); the rest are drawn one by one
 struct DrawList {
   // How much of a draw the standard shaders show (dithered; fade.sh): it
   // fades out from `start` to `end` from the viewer (end <= start: it
@@ -38,6 +41,13 @@ struct DrawList {
     uint32_t count = 0;
     bool mirrored = false;  // its matrices turn triangles over
     Fade fade;  // each instance fades by its own origin
+    // Else a pool page's meshes: draws first_draw.. of the indirect buffer,
+    // one per mesh, instance i of `instances` for draw i (`mesh` is the
+    // first's)
+    const MeshPool::Page* page = nullptr;
+    bgfx::IndirectBufferHandle indirect = BGFX_INVALID_HANDLE;
+    uint32_t first_draw = 0;
+    uint32_t draw_count = 0;
   };
   struct Single {
     Entity entity;
@@ -52,6 +62,19 @@ struct DrawList {
 
   std::vector<Batch> batches;
   std::vector<Single> singles;
+
+  // The indirect draws of the page batches Build files in this list and the
+  // others it fills with it, and their arguments, kept between frames
+  struct Indirect {
+    bgfx::IndirectBufferHandle draws = BGFX_INVALID_HANDLE;
+    bgfx::DynamicVertexBufferHandle args = BGFX_INVALID_HANDLE;
+    uint32_t capacity = 0;  // draws both hold
+    Indirect() = default;
+    Indirect(const Indirect&) = delete;
+    Indirect& operator=(const Indirect&) = delete;
+    ~Indirect();
+  };
+  Indirect indirect;
 
   // A list to fill with what its view-projection sees
   struct Frustum {
@@ -70,8 +93,12 @@ struct DrawList {
                     const glm::vec3& viewer, const std::vector<Entity>& apart,
                     bool instanced = true);
 
-  // Binds the batch's instances, its fade and its mesh for the next submit
+  // Binds the batch's instances, its fade and its mesh (a page batch: its
+  // page) for the next submit
   static void Bind(const Batch& batch);
+  // Submits what's bound: a page batch as its indirect draws, else one draw
+  static void Submit(bgfx::ViewId view, bgfx::ProgramHandle program,
+                     const Batch* batch = nullptr);
   // Sets the fade of the next submit with the standard shaders: every draw
   // with them sets one (bgfx keeps a uniform's last value)
   static void SetFade(const Fade& fade);

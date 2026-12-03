@@ -11,16 +11,18 @@
 #include "engine/animation/animation.h"
 #include "engine/context/engine_context.h"
 #include "engine/core/logger.h"
+#include "engine/core/view_ids.h"
 #include "engine/diagnostics/frame_stats.h"
 #include "engine/ecs/components/instanced_mesh_component.h"
 #include "engine/fade/fade_system.h"
 #include "engine/renderer/graphics_renderer.h"
 #include "engine/renderer/model/mesh.h"
+#include "engine/renderer/shaders/shader_manager.h"
 
 namespace {
 
 struct BatchKey {
-  const Mesh* mesh;
+  const Mesh* mesh;  // null for a page's meshes
   MaterialHandle material;
   bool mirrored;
   // The draw settings' fade of the model it stands for (a LOD mesh can serve
@@ -28,24 +30,104 @@ struct BatchKey {
   float fade_start;
   float fade_end;
   glm::vec4 lod;  // the LOD's blends in its model's chain
+  const MeshPool::Page* page = nullptr;  // the meshes' pool page, if any
   bool operator==(const BatchKey& other) const {
     return mesh == other.mesh && material == other.material &&
            mirrored == other.mirrored && fade_start == other.fade_start &&
-           fade_end == other.fade_end && lod == other.lod;
+           fade_end == other.fade_end && lod == other.lod &&
+           page == other.page;
   }
 };
 
 struct BatchKeyHash {
   size_t operator()(const BatchKey& key) const {
     return (std::hash<const void*>()(key.mesh) ^
+            std::hash<const void*>()(key.page) ^
             (std::hash<MaterialHandle>()(key.material) * 0x9e3779b97f4a7c15ull)) +
            key.mirrored;
   }
 };
 
+// Per indirect draw, as cs_draw_args.sc reads it
+struct DrawArgs {
+  uint32_t index_count, first_index, first_vertex, instance;
+};
+
+// Whether page batches can draw: indirect draws, and compute to write them
+bool IndirectDraws() {
+  const uint64_t needed = BGFX_CAPS_DRAW_INDIRECT | BGFX_CAPS_COMPUTE;
+  return (bgfx::getCaps()->supported & needed) == needed &&
+         bgfx::isValid(
+             EngineContext::Shader().LoadComputeProgram("cs_draw_args.bin"));
+}
+
+void Release(DrawList::Indirect& indirect) {
+  if (bgfx::isValid(indirect.args))
+    bgfx::destroy(indirect.args);
+  if (bgfx::isValid(indirect.draws))
+    bgfx::destroy(indirect.draws);
+  indirect.args = BGFX_INVALID_HANDLE;
+  indirect.draws = BGFX_INVALID_HANDLE;
+  indirect.capacity = 0;
+}
+
+// Grows the list's buffers to hold `count` draws; false: bgfx can't make them
+bool Reserve(DrawList::Indirect& indirect, uint32_t count) {
+  if (count > indirect.capacity) {
+    Release(indirect);
+    indirect.capacity = std::max(count, indirect.capacity * 2);
+    static bgfx::VertexLayout layout;
+    if (layout.getStride() == 0)
+      layout.begin()
+          .add(bgfx::Attrib::TexCoord0, 4, bgfx::AttribType::Float)
+          .end();
+    indirect.args = bgfx::createDynamicVertexBuffer(
+        indirect.capacity, layout,
+        BGFX_BUFFER_COMPUTE_READ | BGFX_BUFFER_COMPUTE_FORMAT_32X4 |
+            BGFX_BUFFER_COMPUTE_TYPE_UINT);
+    indirect.draws = bgfx::createIndirectBuffer(indirect.capacity);
+    if (!bgfx::isValid(indirect.args) || !bgfx::isValid(indirect.draws)) {
+      Release(indirect);
+      return false;
+    }
+  }
+  return true;
+}
+
+// Writes the arguments into the list's indirect buffer (Reserve'd for them)
+// before any view draws with it
+void WriteDrawArgs(DrawList::Indirect& indirect,
+                   const std::vector<DrawArgs>& args) {
+  const auto count = static_cast<uint32_t>(args.size());
+  bgfx::update(indirect.args, 0,
+               bgfx::copy(args.data(), count * sizeof(DrawArgs)));
+  auto& graphics = static_cast<GraphicsRenderer&>(EngineContext::Renderer());
+  static const bgfx::UniformHandle uniform =
+      graphics.CreateUniform("u_drawArgs", bgfx::UniformType::Vec4);
+  const glm::vec4 values(static_cast<float>(count), 0.0f, 0.0f, 0.0f);
+  bgfx::setUniform(uniform, &values);
+  bgfx::setBuffer(0, indirect.args, bgfx::Access::Read);
+  bgfx::setBuffer(1, indirect.draws, bgfx::Access::Write);
+  bgfx::dispatch(ViewID::DRAW_ARGS,
+                 EngineContext::Shader().LoadComputeProgram("cs_draw_args.bin"),
+                 (count + 63) / 64);
+}
+
 // An instance: its world matrix, then the point it fades and switches LODs by
 // (InstancedMeshComponent::anchors_; w unused)
 constexpr uint16_t instance_stride = sizeof(glm::mat4) + sizeof(glm::vec4);
+// Instances left in the frame's transient buffer for what draws after the
+// scene (the editor UI, gizmos), which shares it: without room they don't draw
+constexpr uint32_t reserved_instances = (4u << 20) / instance_stride;
+
+// How many of `count` instances fit, leaving the reserve
+static uint32_t _InstanceRoom(uint32_t count) {
+  const uint32_t avail = bgfx::getAvailInstanceDataBuffer(
+      count + reserved_instances, instance_stride);
+  return avail > reserved_instances
+             ? std::min(count, avail - reserved_instances)
+             : 0;
+}
 
 void WriteInstance(uint8_t* out, const glm::mat4& world,
                    const glm::vec3& anchor) {
@@ -209,6 +291,11 @@ void DrawList::Build(std::initializer_list<Frustum> frusta,
                      bool instanced) {
   Diagnostics::ScopedSection section("Draw list");
   auto& registry = MaterialRegistry::Instance();
+  const FadeSystem::Visibilities visibilities =
+      FadeSystem::AllVisibilities(ECS::Main());
+  // Pooled meshes go in page batches; their draws' arguments, for all lists
+  const bool paged = instanced && IndirectDraws();
+  std::vector<DrawArgs> args;
   struct Group {
     BatchKey key;
     bool instanced;  // its material has an instanced program
@@ -234,7 +321,7 @@ void DrawList::Build(std::initializer_list<Frustum> frusta,
     if (!renderer.enabled_ || !renderer.mesh_ ||
         ECS::Main().Has<WaterSurfaceTag>(entity))
       continue;
-    const float visibility = FadeSystem::Visibility(ECS::Main(), entity);
+    const float visibility = FadeSystem::Visibility(visibilities, entity);
     if (visibility <= 0.0f)
       continue;
     const glm::mat4& model = transform.model_;
@@ -275,9 +362,16 @@ void DrawList::Build(std::initializer_list<Frustum> frusta,
           fill.list->singles.push_back(single);
           continue;
         }
-        // The material is looked up once per group, not per mesh
-        const BatchKey key{drawn[l].mesh, renderer.material_, Mirrored(model),
-                           mesh.FadeStart(), mesh.FadeEnd(), drawn[l].lod};
+        // The material is looked up once per group, not per mesh. Pooled
+        // meshes group by their page
+        const MeshPool::Range* pooled = drawn[l].mesh->Pooled();
+        const BatchKey key{paged && pooled ? nullptr : drawn[l].mesh,
+                           renderer.material_,
+                           Mirrored(model),
+                           mesh.FadeStart(),
+                           mesh.FadeEnd(),
+                           drawn[l].lod,
+                           paged && pooled ? pooled->page : nullptr};
         auto [it, added] = fill.group_of.try_emplace(key, fill.groups.size());
         if (added) {
           const Material* material = registry.Get(renderer.material_);
@@ -299,7 +393,7 @@ void DrawList::Build(std::initializer_list<Frustum> frusta,
        ECS::Main().View<TransformComponent, InstancedMeshComponent>().each()) {
     if (!set.enabled_ || set.locals_.empty())
       continue;
-    const float visibility = FadeSystem::Visibility(ECS::Main(), entity);
+    const float visibility = FadeSystem::Visibility(visibilities, entity);
     if (visibility <= 0.0f)
       continue;
     if (set.model_ != transform.model_ ||
@@ -367,8 +461,7 @@ void DrawList::Build(std::initializer_list<Frustum> frusta,
           }
         }
         for (Run& run : runs) {
-          run.room = bgfx::getAvailInstanceDataBuffer(
-              static_cast<uint32_t>(run.at.size()), instance_stride);
+          run.room = _InstanceRoom(static_cast<uint32_t>(run.at.size()));
           if (run.room == 0)
             continue;
           bgfx::allocInstanceDataBuffer(&run.instances, run.room,
@@ -428,14 +521,62 @@ void DrawList::Build(std::initializer_list<Frustum> frusta,
     }
   }
 
+  // Room for every page's meshes in the first list's indirect buffer, else
+  // they draw one by one
+  Indirect& indirect = frusta.begin()->list->indirect;
+  if (paged) {
+    uint32_t pooled = 0;
+    for (const Fill& fill : fills)
+      for (const Group& group : fill.groups)
+        if (group.key.page)
+          pooled += static_cast<uint32_t>(group.members.size());
+    if (pooled > 0 && !Reserve(indirect, pooled))
+      for (Fill& fill : fills)
+        for (Group& group : fill.groups)
+          if (group.key.page) {
+            fill.list->singles.insert(fill.list->singles.end(),
+                                      group.members.begin(),
+                                      group.members.end());
+            group.members.clear();
+          }
+  }
+
   // Each shared group's matrices into an instance buffer; lone meshes and what
   // the frame's buffer can't hold draw one by one
   for (Fill& fill : fills) {
     for (const Group& group : fill.groups) {
       const uint32_t count = static_cast<uint32_t>(group.members.size());
+      // A page's meshes: one indirect draw each, its matrix instance i
+      if (group.key.page) {
+        const uint32_t room = count > 0 ? _InstanceRoom(count) : 0;
+        if (room > 0) {
+          Batch batch{group.members[0].mesh, group.key.material, {}};
+          batch.mirrored = group.key.mirrored;
+          batch.fade = {viewer, group.key.fade_start, group.key.fade_end, 1.0f,
+                        group.key.lod};
+          batch.page = group.key.page;
+          batch.first_draw = static_cast<uint32_t>(args.size());
+          batch.draw_count = room;
+          bgfx::allocInstanceDataBuffer(&batch.instances, room,
+                                        instance_stride);
+          for (uint32_t i = 0; i < room; ++i) {
+            const Single& member = group.members[i];
+            WriteInstance(batch.instances.data + i * instance_stride,
+                          *member.model, glm::vec3((*member.model)[3]));
+            const MeshPool::Range& range = *member.mesh->Pooled();
+            args.push_back({range.index_count, range.first_index,
+                            range.first_vertex, i});
+          }
+          fill.list->batches.push_back(batch);
+        }
+        fill.list->singles.insert(fill.list->singles.end(),
+                                  group.members.begin() + room,
+                                  group.members.end());
+        continue;
+      }
       const uint32_t room =
           count < 2 ? 0
-                    : bgfx::getAvailInstanceDataBuffer(count, instance_stride);
+                    : _InstanceRoom(count);
       if (room > 0) {
         Batch batch{group.key.mesh, group.key.material, {}};
         batch.mirrored = group.key.mirrored;
@@ -453,6 +594,26 @@ void DrawList::Build(std::initializer_list<Frustum> frusta,
                                 group.members.end());
     }
   }
+
+  // The page batches' draws, written once for every list
+  if (args.empty())
+    return;
+  WriteDrawArgs(indirect, args);
+  for (Fill& fill : fills)
+    for (Batch& batch : fill.list->batches)
+      if (batch.page)
+        batch.indirect = indirect.draws;
+}
+
+DrawList::Indirect::~Indirect() { Release(*this); }
+
+void DrawList::Submit(bgfx::ViewId view, bgfx::ProgramHandle program,
+                      const Batch* batch) {
+  if (batch && batch->page)
+    bgfx::submit(view, program, batch->indirect, batch->first_draw,
+                 batch->draw_count);
+  else
+    bgfx::submit(view, program);
 }
 
 void DrawList::SetFade(const Fade& fade) {
@@ -476,7 +637,13 @@ void DrawList::Bind(const Batch& batch) {
     bgfx::setInstanceDataBuffer(batch.buffer, batch.first, batch.count);
   else
     bgfx::setInstanceDataBuffer(&batch.instances);
-  batch.mesh->Bind();
+  if (!batch.page) {
+    batch.mesh->Bind();
+    return;
+  }
+  // The whole page: each draw's arguments pick its mesh's range
+  bgfx::setVertexBuffer(0, batch.page->vbo);
+  bgfx::setIndexBuffer(batch.page->ibo);
 }
 
 Content::MaterialBlend DrawList::BlendOf(MaterialHandle material) {

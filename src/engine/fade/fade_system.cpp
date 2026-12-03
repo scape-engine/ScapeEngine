@@ -44,4 +44,50 @@ float Visibility(ECS& ecs, Entity entity) {
   return visibility;
 }
 
+Visibilities AllVisibilities(ECS& ecs) {
+  Visibilities all;
+  auto& reg = ecs.Reg();
+  // Down a subtree from an entity whose parents' visibility is `above`
+  const auto spread = [&](const auto& self, Entity entity, float above) -> void {
+    if (!reg.valid(entity))
+      return;
+    float visibility = above;
+    if (reg.all_of<HiddenTag>(entity))
+      visibility = 0.0f;
+    else if (const auto* fade = reg.try_get<FadeComponent>(entity))
+      visibility *= fade->visibility_;
+    const auto index = static_cast<size_t>(entt::to_entity(entity));
+    if (index >= all.by_index.size())
+      all.by_index.resize(index + 1, -1.0f);
+    all.by_index[index] = visibility;
+    if (const auto* transform = reg.try_get<TransformComponent>(entity))
+      for (const Entity child : transform->children_)
+        self(self, child, visibility);
+  };
+  // From each hidden or part-visible entity (one faded in all the way changes
+  // nothing), unless one above it already went through it
+  const auto from = [&](Entity entity) {
+    const auto index = static_cast<size_t>(entt::to_entity(entity));
+    if (index < all.by_index.size() && all.by_index[index] >= 0.0f)
+      return;
+    const auto* transform = reg.try_get<TransformComponent>(entity);
+    const Entity parent = transform ? transform->parent_ : entt::null;
+    spread(spread, entity,
+           parent != entt::null ? Visibility(ecs, parent) : 1.0f);
+  };
+  for (const Entity entity : reg.view<HiddenTag>())
+    from(entity);
+  for (auto [entity, fade] : reg.view<FadeComponent>().each())
+    if (fade.visibility_ < 1.0f)
+      from(entity);
+  return all;
+}
+
+float Visibility(const Visibilities& all, Entity entity) {
+  const auto index = static_cast<size_t>(entt::to_entity(entity));
+  return index < all.by_index.size() && all.by_index[index] >= 0.0f
+             ? all.by_index[index]
+             : 1.0f;
+}
+
 }  // namespace FadeSystem

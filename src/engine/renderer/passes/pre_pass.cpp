@@ -71,10 +71,10 @@ void PrePass::Render(const DrawList& draws, const glm::mat4& view,
     const Material* material = MaterialRegistry::Instance().Get(batch.material);
     if (material && bgfx::isValid(material->pre_pass_program)) {
       MaterialRegistry::Instance().Bind(batch.material, true);
-      bgfx::submit(ViewID::PRE_PASS, material->pre_pass_program);
+      DrawList::Submit(ViewID::PRE_PASS, material->pre_pass_program, &batch);
       continue;
     }
-    bgfx::submit(ViewID::PRE_PASS, instanced_program_);
+    DrawList::Submit(ViewID::PRE_PASS, instanced_program_, &batch);
   }
   for (const DrawList::Single& single : draws.singles) {
     if (DrawList::BlendOf(single.material) != Content::MaterialBlend::Opaque)

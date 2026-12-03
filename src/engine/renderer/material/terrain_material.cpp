@@ -98,6 +98,10 @@ Material TerrainMaterial::Build(const TerrainMaterialData& data,
   material.name = data.name;
   material.program = EngineContext::Shader().LoadProgram(
       "terrain_tiles", "vs_terrain_tiles.bin", "fs_terrain_tiles.bin");
+  // Drawn in batches by DrawList (streamed regions sharing a MeshPool page)
+  material.instanced_program = EngineContext::Shader().LoadProgram(
+      "terrain_tiles_instanced", "vs_terrain_tiles_instanced.bin",
+      "fs_terrain_tiles.bin");
 
   // Must match fs_terrain_tiles.sc
   material.params = {

@@ -45,6 +45,20 @@ void TestFade() {
   assert(Near(fade.visibility_, 0.5f));
   assert(Near(FadeSystem::Visibility(ecs, child), 0.25f));
 
+  // All at once agrees with the walk up, whichever of two fading entities
+  // it starts from, and under a hidden grandparent
+  auto [grandchild, grandchild_transform] = ecs.CreateEntity("Grandchild", child);
+  auto [other, other_transform] = ecs.CreateEntity("Other");
+  for (int hidden = 0; hidden < 2; ++hidden) {
+    if (hidden)
+      ecs.Reg().emplace<HiddenTag>(parent);
+    const FadeSystem::Visibilities all = FadeSystem::AllVisibilities(ecs);
+    for (const Entity entity : {parent, child, grandchild, other})
+      assert(Near(FadeSystem::Visibility(all, entity),
+                  FadeSystem::Visibility(ecs, entity)));
+  }
+  ecs.Reg().remove<HiddenTag>(parent);
+
   // Faded out and removed, with its child
   fade.target_ = 0.0f;
   fade.duration_ = 1.0f;
