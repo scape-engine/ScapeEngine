@@ -290,6 +290,9 @@
       "generation_radius": 8192.0,
       "grid": 0,
       "label": "Terrain",
+      "selection": "rings",
+      "ladder": "streaming/reference.levelladder",
+      "bands": "streaming/reference.levelbands",
       "split_distance": 2.0
     }
   },
