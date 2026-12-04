@@ -27,6 +27,11 @@ void TestSkyShell() {
   sky.night.gradient_speed[1] = 3.0f;
   sky.shading.sun_size = 0.5f;
   sky.blend.night_low = 0.6f;
+  sky.night_variation = false;
+  sky.dark.sky_upper.g = 0.4f;
+  sky.darkness_variation = 0.2f;
+  sky.night_hue.r = 0.9f;
+  sky.night_rules.ramp_width = 0.2f;
   ProcWorld::FarTerrainStage& far = planet.far_terrain;
   far.normal_map = "textures/tile1.normal.png";
   far.noise_map = "textures/noise.png";
@@ -46,6 +51,9 @@ void TestSkyShell() {
   assert(!read.sky_colours && read.day == sky.day && read.dusk == sky.dusk &&
          read.night == sky.night);
   assert(read.shading.sun_size == 0.5f && read.blend.night_low == 0.6f);
+  assert(!read.night_variation && read.dark == sky.dark &&
+         read.darkness_variation == 0.2f && read.night_hue.r == 0.9f &&
+         read.night_rules.ramp_width == 0.2f);
   const ProcWorld::FarTerrainStage& far_read =
       static_cast<ProcWorld::PlanetGenerator&>(*copy).far_terrain;
   assert(far_read.normal_map == far.normal_map &&
@@ -64,6 +72,20 @@ void TestSkyShell() {
   const Worldgen::SkyColours night = Worldgen::BlendSkyColours(
       defaults.day, defaults.dusk, defaults.night, ground, true);
   assert(std::fabs(night.sky.b - defaults.night.sky.b) < 1e-6f);
+
+  // The dark weight: largest at local midnight, only the seed's share at
+  // noon; a varied night darker than the plain one
+  const float u = 0.5f;
+  const float midnight =
+      Worldgen::DarkWeight(u, 0.0f, 1.0f, defaults.night_rules);
+  const float noon = Worldgen::DarkWeight(u, 0.5f, 1.0f, defaults.night_rules);
+  assert(std::fabs(midnight - 0.7f) < 1e-6f && std::fabs(noon - 0.3f) < 1e-6f);
+  assert(Worldgen::DarkWeight(u, 1.0f, 1.0f, defaults.night_rules) ==
+         midnight);
+  const Worldgen::SkyColours varied =
+      Worldgen::VaryNight(defaults.night, defaults.dark, midnight, u,
+                          defaults.night_hue, 1.0f, defaults.night_rules);
+  assert(varied.sky.r < defaults.night.sky.r);
 
   // The cover starts at its target and smooths toward it as the clock runs
   Worldgen::Clouds clouds;

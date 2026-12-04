@@ -58,6 +58,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SkyBlendRules, sunset_low,
                                                 dusk_high, night_low,
                                                 night_high, fade_height,
                                                 fade_length)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(NightVariationRules,
+                                                midnight_weight, random_weight,
+                                                ramp_width, hue_weight)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudCoverRules, max_cover,
                                                 max_event_cover,
                                                 cover_smooth_time,
@@ -275,6 +278,12 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
   f.night = far_sky.value("night", f.night);
   f.shading = far_sky.value("shading", f.shading);
   f.blend = far_sky.value("blend", f.blend);
+  f.night_variation = far_sky.value("night_variation", f.night_variation);
+  f.dark = far_sky.value("dark", f.dark);
+  f.darkness_variation =
+      far_sky.value("darkness_variation", f.darkness_variation);
+  f.night_hue = far_sky.value("night_hue", f.night_hue);
+  f.night_rules = far_sky.value("night_rules", f.night_rules);
   const nlohmann::json sky = read("sky", planet.sky);
   planet.sky.content_cover =
       sky.value("content_cover", planet.sky.content_cover);
@@ -343,6 +352,11 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       far_sky["night"] = planet.far_sky.night;
       far_sky["shading"] = planet.far_sky.shading;
       far_sky["blend"] = planet.far_sky.blend;
+      far_sky["night_variation"] = planet.far_sky.night_variation;
+      far_sky["dark"] = planet.far_sky.dark;
+      far_sky["darkness_variation"] = planet.far_sky.darkness_variation;
+      far_sky["night_hue"] = planet.far_sky.night_hue;
+      far_sky["night_rules"] = planet.far_sky.night_rules;
       return {{"type", "Planet"},
               {"content", planet.content_path},
               // By name, so a profile's overrides patch single settings

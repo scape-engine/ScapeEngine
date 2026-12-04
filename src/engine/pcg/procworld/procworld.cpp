@@ -771,18 +771,33 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
       }
     }
     float sun_low = 0.0f;
+    float local_time = 0.5f;  // noon
     if (viewer != centre) {
       const AtmosphereView view = Atmosphere::Gather(ecs, viewer);
       const float cosine = glm::clamp(
           glm::dot(glm::normalize(view.sun_direction),
                    glm::normalize(viewer - centre)),
           -1.0f, 1.0f);
-      sun_low = Worldgen::SunLow(glm::degrees(std::acos(cosine)));
+      const float degrees = glm::degrees(std::acos(cosine));
+      sun_low = Worldgen::SunLow(degrees);
+      // The midnight ramp is the same either side of midnight, so the sun's
+      // angle from up stands in for the day's (exact on the sun's plane)
+      local_time = 0.5f + degrees / 360.0f;
     }
     const Worldgen::SkyBlend blend =
         Worldgen::SkyBlendAt(sun_low, height, stage.blend);
+    Worldgen::SkyColours night = stage.night;
+    if (stage.night_variation) {
+      const float u = Worldgen::Random::FromSeed(generator.seed, true).NextFloat();
+      night = Worldgen::VaryNight(
+          stage.night, stage.dark,
+          Worldgen::DarkWeight(u, local_time, stage.darkness_variation,
+                               stage.night_rules),
+          u, state.night_hue.value_or(stage.night_hue), blend.night,
+          stage.night_rules);
+    }
     const Worldgen::AtmosphereShell sky = Worldgen::AtmosphereShellFor(
-        Worldgen::BlendSkyColours(stage.day, stage.dusk, stage.night, blend,
+        Worldgen::BlendSkyColours(stage.day, stage.dusk, night, blend,
                                   state.atmosphere),
         Worldgen::ShadingAt(stage.shading, blend));
     air.sky_colour = glm::make_vec4(sky.sky);
@@ -1199,6 +1214,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     state.cloud_shell = state.atmosphere_shell = entt::null;  // destroyed by Clear
     state.clouds.reset();
     state.atmosphere = false;
+    state.night_hue.reset();
     state.cloud_cover = {};
     generator.water_state = generator.water_state_from = -1;
     state.weather_events = {.never = true};
@@ -1221,6 +1237,9 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       built = Worldgen::BuildPlanet(planet, input);
       state.textures.seed = generator.seed;
       state.textures.palettes = built.palettes;
+      if (!planet.palettes.lists.empty())
+        state.night_hue = Worldgen::LookupColour(
+            planet.palettes, {generator.biome, generator.subtype}, 0, 0);
       generator.planet_terrain = !planet.terrain_types.empty();
       generator.planet_radius = built.radius;
       state.weather_events = built.weather_events;

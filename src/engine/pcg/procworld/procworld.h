@@ -209,6 +209,9 @@ private:
     // and the materials, textures and data they were last made with
     std::optional<Worldgen::Clouds> clouds;
     bool atmosphere = false;
+    // The hue the night's upper sky takes: the content's first palette
+    // colour (none: the stage's)
+    std::optional<Worldgen::Colour> night_hue;
     Worldgen::CloudCoverState cloud_cover;
     Entity cloud_shell = entt::null;
     Entity atmosphere_shell = entt::null;

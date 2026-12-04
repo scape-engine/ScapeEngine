@@ -131,6 +131,22 @@ struct FarSkyStage : PCG::Stage {
   Worldgen::SkyShading shading{0.3191f, 0.0f, 1.0f,   1.2f,  1.5549f, 1.0f,
                                0.25f,   0.2258f, 10.0f, 12.0f, 0.1f,  4.0f};
   Worldgen::SkyBlendRules blend;
+  // The night varied per planet and viewer, as the reference game does:
+  // toward `dark` near local midnight and by the seed's draw, both times
+  // darkness_variation (the biome's: 0.2 to 1 in the game), and the upper sky
+  // toward the hue of the content's first palette colour (`night_hue`
+  // without content). The defaults are the game's
+  bool night_variation = true;
+  Worldgen::SkyColours dark{
+      {0.009854f, 0.01875f, 0.1013f, 1}, {0.0473f, 0.08495f, 0.2014f, 1},
+      {0.03752f, 0.094f, 0.1409f, 1},    {0.207f, 0.207f, 0.207f, 1},
+      {0.019f, 0.024f, 0.147f, 1},       {0.03892f, 0.1212f, 0.2666f, 1},
+      {1, 1, 1, 1},                      {0.03244f, 0.1098f, 0.1618f, 0.1f},
+      {0.059f, 0.129f, 0.176f, 1},       {0.0368f, 0.1543f, 0.2922f, 1},
+      {0, 0, 0, 1}};
+  float darkness_variation = 1.0f;
+  Worldgen::Colour night_hue{0.133f, 0.426f, 0.77f, 1};
+  Worldgen::NightVariationRules night_rules;
 };
 
 // The planet's sky: a Sky Atmosphere and a Volumetric Cloud layer round its

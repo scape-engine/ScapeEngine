@@ -785,6 +785,37 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
         edited |= IMComponents::Drag("Fade Length", b.fade_length, 10.0f,
                                      1.0f, 1e6f, "%.0f m");
       }
+      if (IMComponents::Foldout("Night Variation")) {
+        edited |= IMComponents::Input(
+            "Night Variation", sky.night_variation,
+            "The night toward the dark colours near local midnight and by "
+            "the seed, and the upper sky toward a planet colour's hue");
+        IMComponents::BeginDisabledIf(!sky.night_variation,
+                                      "Night Variation is off");
+        Worldgen::NightVariationRules& n = sky.night_rules;
+        edited |= IMComponents::Drag(
+            "Darkness", sky.darkness_variation, 0.01f, 0.0f, 10.0f, "%.2f",
+            "Scales the whole dark weight (the biome's in the game)");
+        edited |= IMComponents::Drag("Midnight Weight", n.midnight_weight,
+                                     0.01f, 0.0f, 1.0f, "%.3f",
+                                     "How dark at local midnight");
+        edited |= IMComponents::Drag("Random Weight", n.random_weight, 0.01f,
+                                     0.0f, 1.0f, "%.3f",
+                                     "Times the seed's draw, at any hour");
+        edited |= IMComponents::Drag("Ramp Width", n.ramp_width, 0.01f, 0.01f,
+                                     0.5f, "%.3f days",
+                                     "The midnight darkening fades out this "
+                                     "far either side of midnight");
+        edited |= IMComponents::Drag("Hue Weight", n.hue_weight, 0.01f, 0.0f,
+                                     1.0f, "%.3f",
+                                     "How far the upper sky takes the hue, "
+                                     "times the seed's draw");
+        rgb("Hue", sky.night_hue,
+            "Used when the planet content has no palettes; with them, its "
+            "first palette colour");
+        set("Dark", sky.dark);
+        IMComponents::EndDisabledIf();
+      }
       IMComponents::EndDisabledIf();
     }
 
