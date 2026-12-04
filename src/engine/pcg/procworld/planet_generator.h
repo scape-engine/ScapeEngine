@@ -130,6 +130,9 @@ struct FarSkyStage : PCG::Stage {
       {0, 0, 0, 1}};
   Worldgen::SkyShading shading{0.3191f, 0.0f, 1.0f,   1.2f,  1.5549f, 1.0f,
                                0.25f,   0.2258f, 10.0f, 12.0f, 0.1f,  4.0f};
+  // A weather type with its own shading replaces `shading`, as the reference
+  // game's do
+  bool weather_shading = true;
   Worldgen::SkyBlendRules blend;
   // The night varied per planet and viewer, as the reference game does:
   // toward `dark` near local midnight and by the seed's draw, both times

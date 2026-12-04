@@ -26,6 +26,7 @@ void TestSkyShell() {
   sky.dusk.sky.r = 0.25f;
   sky.night.gradient_speed[1] = 3.0f;
   sky.shading.sun_size = 0.5f;
+  sky.weather_shading = false;
   sky.blend.night_low = 0.6f;
   sky.night_variation = false;
   sky.dark.sky_upper.g = 0.4f;
@@ -50,7 +51,8 @@ void TestSkyShell() {
   assert(read.cloud == sky.cloud && read.air == sky.air);
   assert(!read.sky_colours && read.day == sky.day && read.dusk == sky.dusk &&
          read.night == sky.night);
-  assert(read.shading.sun_size == 0.5f && read.blend.night_low == 0.6f);
+  assert(read.shading.sun_size == 0.5f && read.blend.night_low == 0.6f &&
+         !read.weather_shading);
   assert(!read.night_variation && read.dark == sky.dark &&
          read.darkness_variation == 0.2f && read.night_hue.r == 0.9f &&
          read.night_rules.ramp_width == 0.2f);

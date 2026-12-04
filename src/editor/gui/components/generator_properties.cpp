@@ -735,6 +735,10 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
       set("Dusk", sky.dusk);
       set("Night", sky.night);
       if (IMComponents::Foldout("Shading")) {
+        edited |= IMComponents::Input(
+            "Weather Shading", sky.weather_shading,
+            "A weather type with its own shading (from the planet content) "
+            "replaces these values");
         Worldgen::SkyShading& s = sky.shading;
         edited |= IMComponents::Drag("Thickness", s.atmosphere_thickness,
                                      0.001f, 0.0f, 10.0f, "%.4f");

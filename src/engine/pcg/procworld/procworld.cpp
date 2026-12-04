@@ -799,7 +799,10 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
     const Worldgen::AtmosphereShell sky = Worldgen::AtmosphereShellFor(
         Worldgen::BlendSkyColours(stage.day, stage.dusk, night, blend,
                                   state.atmosphere),
-        Worldgen::ShadingAt(stage.shading, blend));
+        Worldgen::ShadingAt(stage.weather_shading && state.weather_shading
+                                ? *state.weather_shading
+                                : stage.shading,
+                            blend));
     air.sky_colour = glm::make_vec4(sky.sky);
     air.sky_upper_colour = glm::make_vec4(sky.sky_upper);
     air.sky_solar_colour = glm::make_vec4(sky.sky_solar);
@@ -1215,6 +1218,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     state.clouds.reset();
     state.atmosphere = false;
     state.night_hue.reset();
+    state.weather_shading.reset();
     state.cloud_cover = {};
     generator.water_state = generator.water_state_from = -1;
     state.weather_events = {.never = true};
@@ -1240,6 +1244,10 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       if (!planet.palettes.lists.empty())
         state.night_hue = Worldgen::LookupColour(
             planet.palettes, {generator.biome, generator.subtype}, 0, 0);
+      if (built.weather.weather >= 0 &&
+          built.weather.weather < (int)planet.weather_types.size())
+        state.weather_shading =
+            planet.weather_types[built.weather.weather].sky_shading;
       generator.planet_terrain = !planet.terrain_types.empty();
       generator.planet_radius = built.radius;
       state.weather_events = built.weather_events;

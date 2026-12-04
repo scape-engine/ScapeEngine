@@ -25,6 +25,7 @@
 #include "api/procedural_texture.h"
 #include "water/water_waves.h"
 #include "world/planet_clouds.h"
+#include "world/planet_sky.h"
 #include "world/planet_water.h"
 #include "world/planet_weather_events.h"
 #include "api/region.h"
@@ -212,6 +213,8 @@ private:
     // The hue the night's upper sky takes: the content's first palette
     // colour (none: the stage's)
     std::optional<Worldgen::Colour> night_hue;
+    // Its weather type's own sky shading (none: the stage's)
+    std::optional<Worldgen::SkyShading> weather_shading;
     Worldgen::CloudCoverState cloud_cover;
     Entity cloud_shell = entt::null;
     Entity atmosphere_shell = entt::null;
