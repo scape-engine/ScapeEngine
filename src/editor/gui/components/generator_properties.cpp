@@ -526,16 +526,78 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
 
   if (_BeginStage(planet.far_terrain, "far_terrain", only, titled, nullptr, 0,
                   0, nullptr, false, changed)) {
+    // Applied as they are edited, without regenerating
+    ProcWorld::FarTerrainStage& far = planet.far_terrain;
+    FarTerrainMaterialData& look = far.look;
+    bool edited = false;
     IMComponents::Label(
-        "The planet whole, as the reference game draws it from space: tile 1 "
-        "of its look and the sea from its height cube, on a sphere just "
-        "under the terrain, drawn at any distance",
+        "The planet whole, as the reference game draws it from space: a tile "
+        "of its look, bumped, and the sea from its height cube, on a sphere "
+        "just under the terrain, drawn at any distance. The defaults are the "
+        "game's",
         EditorColor::text_dim);
-    changed |= IMComponents::Slider(
-        "Segments", planet.far_terrain.segments, 16, 512,
+    edited |= IMComponents::Slider(
+        "Segments", far.segments, 16, 512,
         "Round the sphere's equator, half as many rings: a finer silhouette "
         "and sea edge for more vertices. The reference game's cap is about "
         "as fine as 128");
+    edited |= IMComponents::Slider(
+        "Tile", look.tile, 0, TerrainMaterialData::tile_count - 1,
+        "The tile of the terrain look whose image and colour show (the "
+        "game's: 1)");
+    edited |= IMComponents::Drag("Near Size", look.near_size, 10.0f, 1.0f,
+                                 1e6f, "%.0f m",
+                                 "Metres per repeat of the image's finer "
+                                 "projection; the two are averaged");
+    edited |= IMComponents::Drag("Far Size", look.far_size, 10.0f, 1.0f, 1e6f,
+                                 "%.0f m",
+                                 "Metres per repeat of the coarser one");
+
+    if (IMComponents::Foldout("Bump")) {
+      static const IMComponents::AssetKind texture = {
+          "Texture", ICON_FA_IMAGE,
+          {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", ".hdr"}};
+      edited |= _Path("Normal Map", far.normal_map,
+                      "The tile's normal map: red and green the slope, alpha "
+                      "the roughness. None: no slope from it",
+                      texture);
+      edited |= _Path("Noise Map", far.noise_map,
+                      "Red and green a slope added on top, alpha taken off "
+                      "the roughness (the game's VALUENOISE2D.NORMAL). None: "
+                      "no noise",
+                      texture);
+      IMComponents::BeginDisabledIf(far.normal_map.empty() &&
+                                        far.noise_map.empty(),
+                                    "No normal or noise map to bump with");
+      edited |= IMComponents::Slider("Bump", look.bump, 0.0f, 1.0f, "%.2f",
+                                     "How far the land's normal bends to "
+                                     "the bumped one");
+      IMComponents::EndDisabledIf();
+      IMComponents::BeginDisabledIf(far.noise_map.empty(), "No noise map");
+      edited |= IMComponents::Drag("Noise Scale", look.noise_scale, 0.001f,
+                                   0.0f, 100.0f, "%.4f",
+                                   "Noise repeats per repeat of the image");
+      edited |= IMComponents::Slider("Noise Strength", look.noise_strength,
+                                     0.0f, 2.0f, "%.2f",
+                                     "The noise slope's share");
+      edited |= IMComponents::Slider("Noise Roughness", look.noise_roughness,
+                                     0.0f, 1.0f, "%.2f",
+                                     "How much the noise's alpha takes off "
+                                     "the normal map's roughness");
+      IMComponents::EndDisabledIf();
+    }
+    if (IMComponents::Foldout("Liquid")) {
+      edited |= IMComponents::Slider("Flatten", look.liquid_flatten, 0.0f,
+                                     1.0f, "%.2f",
+                                     "How far the liquid's normal goes back "
+                                     "to the sphere's");
+      edited |= IMComponents::Slider("Roughness", look.liquid_roughness, 0.0f,
+                                     1.0f, "%.2f", "The liquid's roughness");
+      IMComponents::Label("Its colour is the Sea stage's",
+                          EditorColor::text_dim);
+    }
+    if (edited)
+      Runtime::Project().MarkSceneDirty();
   }
 
   if (_BeginStage(planet.far_sky, "far_sky", only, titled, nullptr, 0, 0,
@@ -625,6 +687,107 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                                    "Smoothing toward an event's cover");
     }
 
+    if (IMComponents::Foldout("Sky Colours")) {
+      edited |= IMComponents::Input(
+          "Sky Colours", sky.sky_colours,
+          "The atmosphere shell's sky, horizon and sun colours and its "
+          "scattering from these, blended over the day; off: the shell's own");
+      IMComponents::BeginDisabledIf(!sky.sky_colours, "Sky Colours is off");
+      // A colour's rgb (sRGB)
+      const auto rgb = [&](const char* label, Worldgen::Colour& c,
+                           const char* tooltip = "") {
+        glm::vec3 value(c.r, c.g, c.b);
+        if (IMComponents::ColorPicker(label, value, tooltip)) {
+          c.r = value.r;
+          c.g = value.g;
+          c.b = value.b;
+          edited = true;
+        }
+      };
+      const auto set = [&](const char* name, Worldgen::SkyColours& c) {
+        if (!IMComponents::Foldout(name))
+          return;
+        ImGui::PushID(name);
+        rgb("Sky", c.sky);
+        edited |= IMComponents::Drag("Sky Alpha", c.sky.a, 0.01f, 0.0f, 1.0f);
+        rgb("Sky Upper", c.sky_upper);
+        rgb("Sky Solar", c.sky_solar, "Round the sun");
+        rgb("Horizon", c.horizon);
+        edited |= IMComponents::Drag("Horizon Alpha", c.horizon.a, 0.01f,
+                                     0.0f, 1.0f);
+        rgb("Sun", c.sun);
+        edited |= IMComponents::Row(
+            "Gradient Speed",
+            [&] {
+              ImGui::DragFloat3("##gradient", c.gradient_speed, 0.01f);
+              return ImGui::IsItemDeactivatedAfterEdit();
+            },
+            "Per channel");
+        // TODO: the cloud, fog and light colours once those take them
+        rgb("Cloud 1", c.cloud1, "Not drawn by the shells yet");
+        rgb("Cloud 2", c.cloud2, "Not drawn by the shells yet");
+        rgb("Fog", c.fog, "Not drawn by the shells yet");
+        rgb("Height Fog", c.height_fog, "Not drawn by the shells yet");
+        rgb("Light", c.light, "Not drawn by the shells yet");
+        ImGui::PopID();
+      };
+      set("Day", sky.day);
+      set("Dusk", sky.dusk);
+      set("Night", sky.night);
+      if (IMComponents::Foldout("Shading")) {
+        Worldgen::SkyShading& s = sky.shading;
+        edited |= IMComponents::Drag("Thickness", s.atmosphere_thickness,
+                                     0.001f, 0.0f, 10.0f, "%.4f");
+        edited |= IMComponents::Drag("Horizon Tightness",
+                                     s.day_horizon_tightness, 0.01f, 0.0f,
+                                     100.0f);
+        edited |= IMComponents::Drag("Horizon", s.horizon_multiplier, 0.01f,
+                                     0.0f, 100.0f, "%.4f",
+                                     "The horizon's brightness by day");
+        edited |= IMComponents::Drag("Dusk Horizon", s.dusk_horizon_multiplier,
+                                     0.01f, 0.0f, 100.0f, "%.4f");
+        edited |= IMComponents::Drag("Night Horizon",
+                                     s.night_horizon_multiplier, 0.01f, 0.0f,
+                                     100.0f, "%.4f");
+        edited |= IMComponents::Drag("Horizon Fade", s.horizon_fade_speed,
+                                     0.01f, 0.0f, 100.0f);
+        edited |= IMComponents::Drag("Sun Size", s.sun_size, 0.01f, 0.0f,
+                                     100.0f, "%.4f");
+        edited |= IMComponents::Drag("Sun Strength", s.sun_strength, 0.001f,
+                                     0.0f, 100.0f, "%.4f");
+        edited |= IMComponents::Drag("Surround Size", s.sun_surround_size,
+                                     0.01f, 0.0f, 100.0f);
+        edited |= IMComponents::Drag("Surround Strength",
+                                     s.sun_surround_strength, 0.01f, 0.0f,
+                                     100.0f);
+        edited |= IMComponents::Drag("Upper Fade Offset", s.upper_fade_offset,
+                                     0.001f, 0.0f, 10.0f, "%.3f");
+        edited |= IMComponents::Drag("Upper Fade Speed", s.upper_fade_speed,
+                                     0.01f, 0.0f, 100.0f);
+      }
+      if (IMComponents::Foldout("Blend")) {
+        Worldgen::SkyBlendRules& b = sky.blend;
+        IMComponents::Label("How low the sun stands: 0 overhead, 1 straight "
+                            "below the viewer",
+                            EditorColor::text_dim);
+        edited |= IMComponents::DragRange("Sunset", b.sunset_low,
+                                          b.sunset_high, 0.001f, 0.0f, 1.0f,
+                                          "%.3f", "The sky and upper sky");
+        edited |= IMComponents::DragRange("Dusk", b.dusk_low, b.dusk_high,
+                                          0.001f, 0.0f, 1.0f, "%.3f",
+                                          "The other colours");
+        edited |= IMComponents::DragRange("Night", b.night_low, b.night_high,
+                                          0.001f, 0.0f, 1.0f, "%.3f");
+        edited |= IMComponents::Drag("Fade Height", b.fade_height, 10.0f,
+                                     0.0f, 1e6f, "%.0f m",
+                                     "From here up the colours fade back to "
+                                     "the day ones");
+        edited |= IMComponents::Drag("Fade Length", b.fade_length, 10.0f,
+                                     1.0f, 1e6f, "%.0f m");
+      }
+      IMComponents::EndDisabledIf();
+    }
+
     if (IMComponents::Foldout("Atmosphere Shell")) {
       AtmosphereShellMaterialData& air = sky.air;
       edited |= IMComponents::Drag("Fade Altitude", air.fade_altitude, 10.0f,
@@ -639,12 +802,15 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                                    "space's");
       edited |= IMComponents::Drag("Fog Fade Length", air.fog_fade_length,
                                    10.0f, 1.0f, 1e6f, "%.0f m");
+      IMComponents::BeginDisabledIf(sky.sky_colours, "Set by Sky Colours");
       vec4("Scattering", air.scattering,
            "x: horizon, y: density, z: brightness, w: rayleigh weight");
+      IMComponents::EndDisabledIf();
       vec4("Space Scattering", air.space_scattering, "The same from space");
       edited |= IMComponents::Drag("Far Density", air.space_far_density,
                                    0.001f, 0.0f, 10.0f, "%.3f",
                                    "The density from 300 km up");
+      IMComponents::BeginDisabledIf(sky.sky_colours, "Set by Sky Colours");
       colour("Sky", air.sky_colour, "Sky Alpha", "");
       colour("Sky Upper", air.sky_upper_colour, "Solar Mie G", "");
       edited |= IMComponents::Drag("Upper Start", air.sky_upper_start, 0.001f,
@@ -654,10 +820,13 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
            "xyz: per channel speed, w: scale");
       colour("Horizon", air.horizon_colour, "Horizon Alpha", "");
       colour("Sun", air.sun_colour, "Sun Mie G", "Near the ground");
+      IMComponents::EndDisabledIf();
       colour("Space Sun", air.space_sun_colour, "Space Sun Mie G",
              "From space");
+      IMComponents::BeginDisabledIf(sky.sky_colours, "Set by Sky Colours");
       edited |= IMComponents::Drag("Sun Strength", air.sun_strength, 0.1f,
                                    0.0f, 1e4f, "%.2f");
+      IMComponents::EndDisabledIf();
       edited |= IMComponents::Drag("Space Sun Strength",
                                    air.space_sun_strength, 0.1f, 0.0f, 1e4f,
                                    "%.2f");

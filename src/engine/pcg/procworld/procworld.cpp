@@ -31,6 +31,7 @@
 #include "engine/paging/jobs.h"
 #include "engine/paging/viewers.h"
 #include "engine/renderer/material/material_registry.h"
+#include "engine/renderer/skybox/atmosphere.h"
 #include "engine/renderer/texture/texture_registry.h"
 #include "engine/scene/model_entity_factory.h"
 #include "engine/scene/sky_json.h"
@@ -562,9 +563,14 @@ void Subsystem::ReleaseFar(PlanetState& state) {
   state.height_cube_job = {};  // a job still running finishes unread
   if (state.far_material != INVALID_MATERIAL)
     MaterialRegistry::Instance().Unregister(state.far_material);
-  if (state.height_cube != INVALID_TEXTURE)
-    TextureRegistry::Instance().Release(state.height_cube);
-  state.height_cube = INVALID_TEXTURE;
+  for (TextureId* texture :
+       {&state.height_cube, &state.far_normal_map, &state.far_noise_map}) {
+    if (*texture != INVALID_TEXTURE)
+      TextureRegistry::Instance().Release(*texture);
+    *texture = INVALID_TEXTURE;
+  }
+  state.far_normal_map_path.clear();
+  state.far_noise_map_path.clear();
   state.far_material = state.far_look = INVALID_MATERIAL;
 }
 
@@ -595,18 +601,43 @@ void Subsystem::FarLook(Entity volume, const PlanetGenerator& generator,
     ecs.Get<MeshRendererComponent>(state.far_terrain).material_ =
         state.far_material;
   }
+  // Its maps loaded again when their paths change
+  bool maps_changed = false;
+  auto map = [&](const std::string& path, std::string& held, TextureId& id) {
+    if (path == held)
+      return;
+    if (id != INVALID_TEXTURE)
+      TextureRegistry::Instance().Release(id);
+    held = path;
+    id = path.empty() ? INVALID_TEXTURE
+                      : TextureRegistry::Instance().Acquire(
+                            (root_ / path).string(), TextureType::NORMAL);
+    maps_changed = true;
+  };
+  const FarTerrainStage& stage = generator.far_terrain;
+  map(stage.normal_map, state.far_normal_map_path, state.far_normal_map);
+  map(stage.noise_map, state.far_noise_map_path, state.far_noise_map);
+
   const TerrainLook& look = looks_[volume];
-  if (state.height_cube == INVALID_TEXTURE || look.material == state.far_look)
+  FarTerrainMaterialData data = stage.look;
+  data.radius = state.far_data.radius;
+  data.liquid_level = state.far_data.liquid_level;
+  data.height_scale = state.far_data.height_scale;
+  data.liquid_colour = state.far_data.liquid_colour;
+  data.roughness = look.data.roughness;
+  if (state.height_cube == INVALID_TEXTURE ||
+      (look.material == state.far_look && data == state.far_applied &&
+       !maps_changed))
     return;
   // Made again with the look's tile textures, which go with the old look
   if (state.far_material != INVALID_MATERIAL)
     MaterialRegistry::Instance().Unregister(state.far_material);
-  FarTerrainMaterialData data = state.far_data;
-  data.roughness = look.data.roughness;
   state.far_material = MaterialRegistry::Instance().Register(
       FarTerrainMaterial::Build(data, look.tile_constants,
-                                look.images.texture, state.height_cube));
+                                look.images.texture, state.height_cube,
+                                state.far_normal_map, state.far_noise_map));
   state.far_look = look.material;
+  state.far_applied = data;
 
   if (!ecs.Reg().valid(state.far_terrain)) {
     auto [sphere, transform] = ecs.CreateEntity("Far Terrain", volume);
@@ -722,6 +753,48 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
 
   AtmosphereShellMaterialData air = stage.air;
   air.radius = radius;
+  if (stage.sky_colours) {
+    // For the nearest viewer: how low the sun stands from where it is and
+    // its height over the radius (none: from far off, the day colours)
+    const glm::mat4& model = ecs.Get<TransformComponent>(volume).model_;
+    const glm::mat4 to_planet = glm::inverse(model);
+    const glm::vec3 centre = glm::vec3(model[3]);
+    float height = std::numeric_limits<float>::infinity();
+    glm::vec3 viewer = centre;
+    for (const glm::vec3& position : Viewers::Positions()) {
+      const float h =
+          glm::length(glm::vec3(to_planet * glm::vec4(position, 1.0f))) -
+          radius;
+      if (h < height) {
+        height = h;
+        viewer = position;
+      }
+    }
+    float sun_low = 0.0f;
+    if (viewer != centre) {
+      const AtmosphereView view = Atmosphere::Gather(ecs, viewer);
+      const float cosine = glm::clamp(
+          glm::dot(glm::normalize(view.sun_direction),
+                   glm::normalize(viewer - centre)),
+          -1.0f, 1.0f);
+      sun_low = Worldgen::SunLow(glm::degrees(std::acos(cosine)));
+    }
+    const Worldgen::SkyBlend blend =
+        Worldgen::SkyBlendAt(sun_low, height, stage.blend);
+    const Worldgen::AtmosphereShell sky = Worldgen::AtmosphereShellFor(
+        Worldgen::BlendSkyColours(stage.day, stage.dusk, stage.night, blend,
+                                  state.atmosphere),
+        Worldgen::ShadingAt(stage.shading, blend));
+    air.sky_colour = glm::make_vec4(sky.sky);
+    air.sky_upper_colour = glm::make_vec4(sky.sky_upper);
+    air.sky_solar_colour = glm::make_vec4(sky.sky_solar);
+    air.sky_gradient_speed = glm::make_vec4(sky.gradient_speed);
+    air.horizon_colour = glm::make_vec4(sky.horizon);
+    air.sun_colour = glm::make_vec4(sky.sun);
+    air.scattering = glm::make_vec4(sky.scattering);
+    air.sun_strength = sky.sun_strength;
+    air.sky_upper_start = sky.upper_fade_offset;
+  }
   if (state.atmosphere_material == INVALID_MATERIAL ||
       !(air == state.atmosphere_data)) {
     Material material = AtmosphereShellMaterial::Build(air);

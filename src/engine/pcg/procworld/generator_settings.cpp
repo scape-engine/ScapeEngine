@@ -20,7 +20,44 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     sky_colour, sky_upper_colour, sky_upper_start, sky_solar_colour,
     sky_gradient_speed, horizon_colour, sun_colour, space_sun_colour,
     sun_strength, space_sun_strength, space_sun2_g, space_sun3_g, edge_scale)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
+    FarTerrainMaterialData, liquid_roughness, tile, near_size, far_size, bump,
+    noise_scale, noise_strength, noise_roughness, liquid_flatten)
 namespace Worldgen {
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Colour, r, g, b, a)
+// By hand: the macro's defaults can't read an array (gradient_speed)
+static void to_json(nlohmann::json& j, const SkyColours& c) {
+  j = {{"cloud1", c.cloud1},       {"cloud2", c.cloud2},
+       {"fog", c.fog},             {"height_fog", c.height_fog},
+       {"horizon", c.horizon},     {"light", c.light},
+       {"light_underground", c.light_underground},
+       {"sky", c.sky},             {"sky_solar", c.sky_solar},
+       {"sky_upper", c.sky_upper}, {"sun", c.sun},
+       {"gradient_speed", c.gradient_speed},
+       {"cirrus_density", c.cirrus_density}};
+}
+static void from_json(const nlohmann::json& j, SkyColours& c) {
+  for (auto [name, colour] :
+       {std::pair{"cloud1", &c.cloud1}, {"cloud2", &c.cloud2}, {"fog", &c.fog},
+        {"height_fog", &c.height_fog}, {"horizon", &c.horizon},
+        {"light", &c.light}, {"light_underground", &c.light_underground},
+        {"sky", &c.sky}, {"sky_solar", &c.sky_solar},
+        {"sky_upper", &c.sky_upper}, {"sun", &c.sun}})
+    *colour = j.value(name, *colour);
+  if (j.contains("gradient_speed"))
+    j.at("gradient_speed").get_to(c.gradient_speed);
+  c.cirrus_density = j.value("cirrus_density", c.cirrus_density);
+}
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
+    SkyShading, atmosphere_thickness, day_horizon_tightness,
+    horizon_multiplier, dusk_horizon_multiplier, night_horizon_multiplier,
+    horizon_fade_speed, sun_size, sun_strength, sun_surround_size,
+    sun_surround_strength, upper_fade_offset, upper_fade_speed)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SkyBlendRules, sunset_low,
+                                                sunset_high, dusk_low,
+                                                dusk_high, night_low,
+                                                night_high, fade_height,
+                                                fade_length)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudCoverRules, max_cover,
                                                 max_event_cover,
                                                 cover_smooth_time,
@@ -216,9 +253,12 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
       read("objects", planet.objects).value("assets", planet.objects.assets);
   _ReadCreatures(read("herds", planet.herds), planet.herds.creatures);
   _ReadWater(read("sea", planet.sea), planet.sea.water);
-  planet.far_terrain.segments = read("far_terrain", planet.far_terrain)
-                                     .value("segments",
-                                            planet.far_terrain.segments);
+  const nlohmann::json far_terrain = read("far_terrain", planet.far_terrain);
+  FarTerrainStage& far = planet.far_terrain;
+  far.segments = far_terrain.value("segments", far.segments);
+  far.normal_map = far_terrain.value("normal_map", far.normal_map);
+  far.noise_map = far_terrain.value("noise_map", far.noise_map);
+  far.look = far_terrain.value("look", far.look);
   const nlohmann::json far_sky = read("far_sky", planet.far_sky);
   FarSkyStage& f = planet.far_sky;
   f.segments = far_sky.value("segments", f.segments);
@@ -229,6 +269,12 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
   f.cover_rules = far_sky.value("cover_rules", f.cover_rules);
   f.cloud = far_sky.value("cloud", f.cloud);
   f.air = far_sky.value("air", f.air);
+  f.sky_colours = far_sky.value("sky_colours", f.sky_colours);
+  f.day = far_sky.value("day", f.day);
+  f.dusk = far_sky.value("dusk", f.dusk);
+  f.night = far_sky.value("night", f.night);
+  f.shading = far_sky.value("shading", f.shading);
+  f.blend = far_sky.value("blend", f.blend);
   const nlohmann::json sky = read("sky", planet.sky);
   planet.sky.content_cover =
       sky.value("content_cover", planet.sky.content_cover);
@@ -279,6 +325,9 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       sky["cloud_min_gap"] = planet.sky.cloud_min_gap;
       nlohmann::json far_terrain = PCG::WriteStage(planet.far_terrain);
       far_terrain["segments"] = planet.far_terrain.segments;
+      far_terrain["normal_map"] = planet.far_terrain.normal_map;
+      far_terrain["noise_map"] = planet.far_terrain.noise_map;
+      far_terrain["look"] = planet.far_terrain.look;
       nlohmann::json far_sky = PCG::WriteStage(planet.far_sky);
       far_sky["segments"] = planet.far_sky.segments;
       far_sky["clouds"] = planet.far_sky.clouds;
@@ -288,6 +337,12 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       far_sky["cover_rules"] = planet.far_sky.cover_rules;
       far_sky["cloud"] = planet.far_sky.cloud;
       far_sky["air"] = planet.far_sky.air;
+      far_sky["sky_colours"] = planet.far_sky.sky_colours;
+      far_sky["day"] = planet.far_sky.day;
+      far_sky["dusk"] = planet.far_sky.dusk;
+      far_sky["night"] = planet.far_sky.night;
+      far_sky["shading"] = planet.far_sky.shading;
+      far_sky["blend"] = planet.far_sky.blend;
       return {{"type", "Planet"},
               {"content", planet.content_path},
               // By name, so a profile's overrides patch single settings

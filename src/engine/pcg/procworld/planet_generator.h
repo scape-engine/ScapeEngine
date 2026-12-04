@@ -12,9 +12,11 @@
 #include "engine/pcg/procworld/herd_movement.h"
 #include "engine/pcg/procworld/terrain_look.h"
 #include "engine/pcg/water/water_subsystem.h"
+#include "engine/renderer/material/far_terrain_material.h"
 #include "engine/renderer/material/sky_shell_material.h"
 #include "engine/renderer/model/mesh_pool.h"
 #include "world/planet_clouds.h"
+#include "world/planet_sky.h"
 
 namespace ProcWorld {
 
@@ -70,6 +72,14 @@ struct SeaStage : PCG::Stage {
 // 10100 vertices; 128 gives a whole sphere about as fine on the side seen
 struct FarTerrainStage : PCG::Stage {
   int segments = 128;
+  // Texture assets, project-relative: the far tile's normal map (RG slope,
+  // A roughness) and a noise map (RG slope, A off the roughness), the
+  // game's VALUENOISE2D.NORMAL. None: left out
+  std::string normal_map;
+  std::string noise_map;
+  // How it shades; the planet sets its radius, liquid level and colour,
+  // height scale and land roughness (its terrain look's)
+  FarTerrainMaterialData look;
 };
 
 // The planet's sky from far, as the reference game draws it from space: a
@@ -78,8 +88,6 @@ struct FarTerrainStage : PCG::Stage {
 // and shown as the viewer rises. The planet sets their radius and, from its
 // content's clouds, the cloud layers and cover, stepped on the world clock
 // as the game steps them; the rest is these settings
-// TODO: the game's sky colour system sets the scattering colours and the
-// cloud colour per planet and time of day; these are one planet's, read live
 struct FarSkyStage : PCG::Stage {
   int segments = 128;
   bool clouds = true;
@@ -92,6 +100,37 @@ struct FarSkyStage : PCG::Stage {
   Worldgen::CloudCoverRules cover_rules{0.8f, 0.8f, 10.0f, 4.0f, 0.8f};
   CloudShellMaterialData cloud;
   AtmosphereShellMaterialData air;
+  // The sky's colours over the day, as the reference game blends them: day
+  // toward dusk and night by how low the sun stands for the viewer, back to
+  // day with height (from 10 km up, day). When on, they and `shading` set
+  // the atmosphere shell's sky, horizon and sun colours and its scattering;
+  // off, `air`'s are used as they are. The defaults are the game's generic
+  // sets (sRGB)
+  bool sky_colours = true;
+  Worldgen::SkyColours day{
+      {0.274f, 0.426f, 0.582f, 1}, {0.248f, 0.501f, 0.7f, 1},
+      {0.365f, 0.455f, 0.604f, 1}, {0.925f, 0.965f, 0.973f, 1},
+      {0.772f, 0.892f, 0.953f, 1}, {1.0f, 1.0f, 0.904f, 1},
+      {1, 1, 1, 1},                {0.576f, 0.812f, 0.996f, 1},
+      {0.745f, 0.863f, 0.925f, 1}, {0.408f, 0.655f, 0.918f, 1},
+      {0.996f, 1.0f, 0.83f, 1}};
+  Worldgen::SkyColours dusk{
+      {0.062f, 0.219f, 0.396f, 1}, {0.029f, 0.243f, 0.483f, 1},
+      {0.35f, 0.322f, 0.191f, 1},  {0.987f, 0.767f, 0.681f, 1},
+      {1.0f, 0.726f, 0.627f, 1},   {0.943f, 0.579f, 0.452f, 1},
+      {1, 1, 1, 1},                {0.682f, 0.583f, 0.538f, 1},
+      {1.0f, 0.639f, 0.44f, 1},    {0.612f, 0.78f, 0.977f, 1},
+      {0.995f, 0.191f, 0.038f, 1}, {2, 1, 1}};
+  Worldgen::SkyColours night{
+      {0.02f, 0.031f, 0.133f, 1},  {0.114f, 0.157f, 0.29f, 1},
+      {0.016f, 0.063f, 0.102f, 1}, {0.207f, 0.207f, 0.207f, 1},
+      {0.019f, 0.024f, 0.147f, 1}, {0.275f, 0.537f, 1.0f, 1},
+      {1, 1, 1, 1},                {0.059f, 0.129f, 0.176f, 0.1f},
+      {0.059f, 0.129f, 0.176f, 1}, {0.133f, 0.426f, 0.77f, 1},
+      {0, 0, 0, 1}};
+  Worldgen::SkyShading shading{0.3191f, 0.0f, 1.0f,   1.2f,  1.5549f, 1.0f,
+                               0.25f,   0.2258f, 10.0f, 12.0f, 0.1f,  4.0f};
+  Worldgen::SkyBlendRules blend;
 };
 
 // The planet's sky: a Sky Atmosphere and a Volumetric Cloud layer round its

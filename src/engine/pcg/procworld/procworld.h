@@ -195,6 +195,13 @@ private:
     FarTerrainMaterialData far_data;
     MaterialHandle far_material = INVALID_MATERIAL;
     MaterialHandle far_look = INVALID_MATERIAL;
+    // The settings it was made with, and its normal and noise maps (and the
+    // paths they were loaded from)
+    FarTerrainMaterialData far_applied;
+    TextureId far_normal_map = INVALID_TEXTURE;
+    TextureId far_noise_map = INVALID_TEXTURE;
+    std::string far_normal_map_path;
+    std::string far_noise_map_path;
     // Its Far Terrain stage's sphere; null: not made yet
     Entity far_terrain = entt::null;
     // Its sky from far (the Far Sky stage): its content's clouds (none: no

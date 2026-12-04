@@ -10,8 +10,8 @@
 
 namespace Tests {
 
-// A planet's Far Sky stage keeps its settings through a save, and its cloud
-// cover settles on the target the clock gives
+// A planet's Far Sky and Far Terrain stages keep their settings through a
+// save, and its cloud cover settles on the target the clock gives
 void TestSkyShell() {
   ProcWorld::PlanetGenerator planet;
   ProcWorld::FarSkyStage& sky = planet.far_sky;
@@ -22,6 +22,18 @@ void TestSkyShell() {
   sky.cloud.tint = 0.7f;
   sky.air.scattering = glm::vec4(0.1f, 0.2f, 0.3f, 0.4f);
   sky.air.edge_scale = 2.0f;
+  sky.sky_colours = false;
+  sky.dusk.sky.r = 0.25f;
+  sky.night.gradient_speed[1] = 3.0f;
+  sky.shading.sun_size = 0.5f;
+  sky.blend.night_low = 0.6f;
+  ProcWorld::FarTerrainStage& far = planet.far_terrain;
+  far.normal_map = "textures/tile1.normal.png";
+  far.noise_map = "textures/noise.png";
+  far.look.tile = 3;
+  far.look.far_size = 1000.0f;
+  far.look.bump = 0.5f;
+  far.look.noise_strength = 0.25f;
   const nlohmann::json settings = ProcWorld::WriteSettings(planet);
   const auto copy = ProcWorld::CreateGenerator(settings);
   assert(copy);
@@ -31,7 +43,27 @@ void TestSkyShell() {
   assert(read.cloud_map == sky.cloud_map);
   assert(read.cover_rules.cover_smooth_time == 3.0f);
   assert(read.cloud == sky.cloud && read.air == sky.air);
+  assert(!read.sky_colours && read.day == sky.day && read.dusk == sky.dusk &&
+         read.night == sky.night);
+  assert(read.shading.sun_size == 0.5f && read.blend.night_low == 0.6f);
+  const ProcWorld::FarTerrainStage& far_read =
+      static_cast<ProcWorld::PlanetGenerator&>(*copy).far_terrain;
+  assert(far_read.normal_map == far.normal_map &&
+         far_read.noise_map == far.noise_map);
+  assert(far_read.look == far.look);
   assert(ProcWorld::WriteSettings(*copy) == settings);
+
+  // From far up a sky shows its day colours; on the ground with the sun
+  // straight below, its night ones
+  const ProcWorld::FarSkyStage defaults;
+  const Worldgen::SkyBlend space =
+      Worldgen::SkyBlendAt(1.0f, 1e5f, defaults.blend);
+  const Worldgen::SkyBlend ground =
+      Worldgen::SkyBlendAt(1.0f, 0.0f, defaults.blend);
+  assert(space.night == 0.0f && space.dusk == 0.0f && ground.night == 1.0f);
+  const Worldgen::SkyColours night = Worldgen::BlendSkyColours(
+      defaults.day, defaults.dusk, defaults.night, ground, true);
+  assert(std::fabs(night.sky.b - defaults.night.sky.b) < 1e-6f);
 
   // The cover starts at its target and smooths toward it as the clock runs
   Worldgen::Clouds clouds;
