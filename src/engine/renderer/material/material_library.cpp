@@ -12,8 +12,8 @@ namespace {
 using Content::MaterialBlend;
 using Content::MaterialData;
 
-constexpr std::array<const char*, 4> kBlends = {"Opaque", "Mask", "Blend",
-                                                 "Additive"};
+constexpr std::array<const char*, 5> kBlends = {"Opaque", "Mask", "Blend",
+                                                 "Additive", "AlphaAdditive"};
 
 // The material's texture slots, by their key in the file
 std::array<std::pair<const char*, std::string MaterialData::*>, 5> _Maps() {

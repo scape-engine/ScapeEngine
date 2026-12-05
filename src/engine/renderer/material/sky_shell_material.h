@@ -13,7 +13,14 @@
 // A cloud map (red: cloud) read three times across the shell, each scrolled
 // and shaped by a layer, lit through a normal map (red and green: x and y)
 struct CloudShellMaterialData {
-  float radius = 1.0f;  // the sphere's; the shell is 1.01 times out
+  float radius = 1.0f;  // the sphere's
+  // The shell's height over the radius, a share of it (the game's: 1.01
+  // times out)
+  float height = 0.01f;
+  // On a planet: the height scaled as the volumetric cloud layer is, so the
+  // shell meets the layer it replaces (small planets show it past their
+  // edge); off, `height` as it is (the game's proportion)
+  bool height_with_layer = true;
   // xyz: each layer's scroll along the map's width; w: the cover term
   // (cover x 1.5 - 0.5, -1 without an atmosphere)
   glm::vec4 layers{0.0f, 0.0f, 0.0f, -1.0f};
@@ -29,6 +36,16 @@ struct CloudShellMaterialData {
   // Altitudes over the radius: shown from fade_altitude + fade_length up
   float fade_altitude = 2000.0f;
   float fade_length = 1500.0f;
+  // How it covers what is behind, and when it draws among blended draws
+  // (the game's: blended by alpha, after the atmosphere shell and the shade)
+  Content::MaterialBlend blend = Content::MaterialBlend::Blend;
+  int order = 2;
+  // The shade drawn first under the clouds, black: its alpha at most
+  // `shade` (0: no shade), full from `shade_cover` cover up; drawn with the
+  // clouds' blend at `shade_order` (the game's: 0.7, 0.4, before them)
+  float shade = 0.7f;
+  float shade_cover = 0.4f;
+  int shade_order = 1;
 
   bool operator==(const CloudShellMaterialData&) const = default;
 };
@@ -66,17 +83,25 @@ struct AtmosphereShellMaterialData {
   // Above 1, the shell widens on screen to about this many pixels of a
   // 2160 high frame (the edge's resolution)
   float edge_scale = 1.0f;
+  // How it covers what is behind, and when it draws among blended draws
+  // (the game's: its colour times alpha added, before the cloud shell)
+  Content::MaterialBlend blend = Content::MaterialBlend::AlphaAdditive;
+  int order = 0;
+  // Its far side drawn, behind the planet: its light shows past the
+  // planet's edge only (the game's); off, its near side, over the planet too
+  bool far_side = true;
 
   bool operator==(const AtmosphereShellMaterialData&) const = default;
 };
 
 // Cloud shell material, shaded by vs_cloud_shell / fs_cloud_shell, on a
-// sphere mesh round the model's origin. Without a cloud map it shows no
-// clouds
+// sphere mesh round the model's origin: the clouds, or with `shade` their
+// shade. Without a cloud map it shows no clouds
 class CloudShellMaterial {
 public:
   static Material Build(const CloudShellMaterialData& data,
-                        TextureId cloud_map, TextureId normal_map);
+                        TextureId cloud_map, TextureId normal_map,
+                        bool shade = false);
 };
 
 // Atmosphere shell material, shaded by vs_atmosphere_shell /

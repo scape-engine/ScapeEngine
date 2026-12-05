@@ -132,6 +132,10 @@ private:
   // One lit draw: of `model`, or of the instances bound beforehand (`batch`,
   // already bound by DrawList::Bind, when they are a batch's)
   // `pose`: a skinned mesh's, of `pose_count` nodes (DrawList::SetBones)
+  // The gathered draws, opaque or blended, into `view`; blended ones by
+  // their materials' order, lowest first
+  void SubmitDraws(bool blended, bgfx::ViewId view);
+  void SubmitDraws(bool blended, bgfx::ViewId view, int order);
   void SubmitLit(const Mesh& mesh, MaterialHandle material,
                  const glm::mat4* model, const glm::mat4* pose = nullptr,
                  uint32_t pose_count = 0, bool mirrored = false,

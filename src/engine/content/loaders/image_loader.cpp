@@ -1,10 +1,15 @@
 #include "image_loader.h"
 
+#include <bimg/decode.h>
+#include <bx/allocator.h>
 #include <bx/math.h>
 #include <stb/stb_image.h>
 
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <vector>
 
 #include "engine/core/logger.h"
 
@@ -46,6 +51,30 @@ ImageData FromRGBA32F(float* pixels, int width, int height) {
   return image;
 }
 
+// What stb can't read (DDS, KTX), decoded by bimg to RGBA8; the first mip
+// only
+// TODO: keep compressed formats and their mips on the GPU
+ImageData FromContainer(const std::string& file) {
+  std::ifstream in(file, std::ios::binary);
+  const std::vector<char> bytes((std::istreambuf_iterator<char>(in)),
+                                std::istreambuf_iterator<char>());
+  if (bytes.empty())
+    return {};
+  bx::DefaultAllocator allocator;
+  bimg::ImageContainer* container =
+      bimg::imageParse(&allocator, bytes.data(), uint32_t(bytes.size()),
+                       bimg::TextureFormat::RGBA8);
+  if (!container)
+    return {};
+  ImageData image;
+  if (container->m_depth == 1 && container->m_numLayers == 1 &&
+      !container->m_cubeMap)
+    image = FromRGBA8(static_cast<stbi_uc*>(container->m_data),
+                      container->m_width, container->m_height);
+  bimg::imageFree(container);
+  return image;
+}
+
 }  // namespace
 
 ImageData ImageLoader::LoadFile(const std::filesystem::path& path, bool hdr) {
@@ -64,6 +93,8 @@ ImageData ImageLoader::LoadFile(const std::filesystem::path& path, bool hdr) {
     if (pixels) {
       image = FromRGBA8(pixels, width, height);
       stbi_image_free(pixels);
+    } else {
+      image = FromContainer(file);
     }
   }
 

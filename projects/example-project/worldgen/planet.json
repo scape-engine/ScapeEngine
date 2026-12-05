@@ -5957,12 +5957,17 @@
     }
   ],
   "weather": { "weights": [1], "roll_extreme": true, "extreme_chance": 0.1 },
-  "weather_types": [ { "low_events_chance": 0.4, "high_events_chance": 0.3 } ],
+  "weather_types": [ { "low_events_chance": 0.7, "high_events_chance": 0.3 } ],
   "weather_events": {
     "schedules": [
-      { "interval": 600, "jitter": 120, "min_length": 90, "max_length": 240, "warning": 20, "transition": 15 },
-      { "interval": 300, "jitter": 60, "min_length": 60, "max_length": 180, "warning": 20, "transition": 15 },
-      { "interval": 150, "jitter": 30, "min_length": 120, "max_length": 300, "warning": 30, "transition": 20 }
+      { "never": true },
+      { "interval": 1650, "jitter": 750, "min_length": 120, "max_length": 180, "warning": 25, "transition": 20 },
+      { "interval": 370, "jitter": 250, "min_length": 150, "max_length": 320, "warning": 25, "transition": 20 }
+    ],
+    "extreme_schedules": [
+      { "never": true },
+      { "interval": 430, "jitter": 190, "min_length": 120, "max_length": 320, "warning": 25, "transition": 20 },
+      { "interval": 370, "jitter": 250, "min_length": 150, "max_length": 320, "warning": 25, "transition": 20 }
     ],
     "kinds": [
       { "kinds": [ { "weight": 3, "intensity_min": 0.0, "intensity_max": 0.5 }, { "weight": 1, "intensity_min": 0.5, "intensity_max": 1.5 } ], "usable": 2 }

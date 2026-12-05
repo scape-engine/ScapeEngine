@@ -217,8 +217,10 @@ private:
     std::optional<Worldgen::SkyShading> weather_shading;
     Worldgen::CloudCoverState cloud_cover;
     Entity cloud_shell = entt::null;
+    Entity cloud_shade = entt::null;
     Entity atmosphere_shell = entt::null;
     MaterialHandle cloud_material = INVALID_MATERIAL;
+    MaterialHandle shade_material = INVALID_MATERIAL;
     MaterialHandle atmosphere_material = INVALID_MATERIAL;
     CloudShellMaterialData cloud_data;
     AtmosphereShellMaterialData atmosphere_data;

@@ -15,6 +15,7 @@ uniform vec4 u_cloudShape;    // xyz = each layer's exponent, w = event cover
 uniform vec4 u_cloudColour;   // rgb = colour, w = tint
 uniform vec4 u_cloudAmbient;  // rgb = ambient
 uniform vec4 u_cloudTintMix;  // xyz = the tint's mixes
+uniform vec4 u_cloudShade;    // x = shade, y = its full cover, z = 1: the shade
 
 uniform vec4 u_dirLight_direction[4];
 uniform vec4 u_dirLight_diffuse[4];  // color * intensity
@@ -71,6 +72,18 @@ void main()
     float cover = smoothstep(0.05, 0.8, clamp(clouds + cover_term, 0.0, 1.0) *
                                             (clamp(u_cloudLayers.w, -0.9, 0.0) + 1.0));
 
+    // Thinner towards the rim, by the cover term; shown with altitude
+    vec3 to_view = normalize(v_worldPos - mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz);
+    float shown = clamp((dot(-to_view, n) - 1.0) * (1.0 - cover_term) + 1.0, 0.0, 1.0) *
+                  clamp((v_shell.x - u_cloudShell.y) / u_cloudShell.z, 0.0, 1.0) * v_shell.z;
+
+    // The shade: black under the clouds, drawn before them
+    if (u_cloudShade.z > 0.5)
+    {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, smoothstep(0.0, u_cloudShade.y, cover) * u_cloudShade.x * shown);
+        return;
+    }
+
     // TODO: the game's tangent frame is its shell mesh's; this one runs east
     // and north, unchecked against it
     vec3 east = cross(vec3(0.0, 1.0, 0.0), n);
@@ -90,11 +103,7 @@ void main()
                     u_cloudTintMix.z) * u_cloudColour.w;
     colour *= tint * (1.0 - lit) + lit;
 
-    // Thinner towards the rim, by the cover term; shown with altitude
-    vec3 to_view = normalize(v_worldPos - mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz);
-    float alpha = cover * clamp((dot(-to_view, n) - 1.0) * (1.0 - cover_term) + 1.0, 0.0, 1.0);
-    alpha *= clamp((v_shell.x - u_cloudShell.y) / u_cloudShell.z, 0.0, 1.0) * v_shell.z;
-    // TODO: the game's blend state is its renderer pass's, unread; drawn
-    // alpha blended
-    gl_FragColor = vec4(toGamma(colour), alpha);
+    // TODO: the game writes this pass's colour only, keeping the shade's
+    // alpha in the target; Scape's blend writes both
+    gl_FragColor = vec4(toGamma(colour), cover * shown);
 }

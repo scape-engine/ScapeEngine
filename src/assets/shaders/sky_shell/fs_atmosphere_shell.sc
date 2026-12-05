@@ -181,8 +181,7 @@ void main()
 
     float alpha = mix(mix(u_atmosphereSky.w, u_atmosphereHorizon.w, smoothstep(0.1, 0.55, bright)),
                       smoothstep(0.0, 0.18, r), space);
-    // TODO: the game's blend state is its renderer pass's, unread; drawn
-    // alpha blended. The game discards behind its depth buffer; the depth
-    // test does that here
+    // The game draws its far side, its colour times alpha added; the depth
+    // test hides it behind the planet
     gl_FragColor = vec4(toGamma(colour * v_shell.y), alpha * v_shell.z);
 }

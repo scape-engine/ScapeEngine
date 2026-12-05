@@ -9,8 +9,9 @@ namespace Content {
 // How a surface covers what is behind it (glTF alphaMode): Mask cuts it away
 // where alpha is under the cutoff, Blend mixes it in by alpha, Additive adds
 // its colour (glTF has no additive mode: the loader reads an unlit Blend
-// material as one, e.g. an engine glow)
-enum class MaterialBlend { Opaque, Mask, Blend, Additive };
+// material as one, e.g. an engine glow), AlphaAdditive adds its colour times
+// its alpha (light that never hides what is behind, e.g. scattered air)
+enum class MaterialBlend { Opaque, Mask, Blend, Additive, AlphaAdditive };
 
 struct MaterialData {
   std::string name;

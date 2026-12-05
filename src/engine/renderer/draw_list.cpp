@@ -659,6 +659,8 @@ uint64_t DrawList::Cull(MaterialHandle material, bool mirrored) {
   const Material* found = MaterialRegistry::Instance().Get(material);
   if (found && found->double_sided)
     return 0;
+  if (found && found->inside)
+    mirrored = !mirrored;
   return mirrored ? BGFX_STATE_CULL_CCW : BGFX_STATE_CULL_CW;
 }
 

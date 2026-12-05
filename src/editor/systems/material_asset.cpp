@@ -97,13 +97,14 @@ void MaterialAsset::DrawInspectorUI() {
   }
 
   if (BeginSection("Rendering")) {
-    static constexpr std::array<const char*, 4> blends = {"Opaque", "Mask",
-                                                          "Blend", "Additive"};
+    static constexpr std::array<const char*, 5> blends = {
+        "Opaque", "Mask", "Blend", "Additive", "Alpha Additive"};
     int blend = static_cast<int>(data_.blend);
     if (IMComponents::Choice(
             "Blend", blend, blends.data(), static_cast<int>(blends.size()),
             "Mask: cut away under the cutoff alpha; Blend: mixed in by "
-            "alpha; Additive: its colour added"))
+            "alpha; Additive: its colour added; Alpha Additive: its colour "
+            "times alpha added"))
       data_.blend = static_cast<Content::MaterialBlend>(blend);
     if (data_.blend == Content::MaterialBlend::Mask)
       IMComponents::Slider("Alpha Cutoff", data_.alpha_cutoff, 0.0f, 1.0f);

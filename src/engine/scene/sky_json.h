@@ -28,6 +28,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     detail_strength_, wind_, albedo_, phase_g_, phase_g2_, phase_blend_,
     multi_scattering_contribution_, multi_scattering_occlusion_,
     multi_scattering_eccentricity_, tracing_max_distance_,
-    view_sample_count_scale_)
+    view_sample_count_scale_, fade_altitude_, fade_length_)
 
 #endif  // SKY_JSON_H

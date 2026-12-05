@@ -8,7 +8,8 @@
 
 namespace Content {
 
-// Decodes image files with stb_image (PNG, JPG, TGA, BMP, HDR, ...). Images
+// Decodes image files with stb_image (PNG, JPG, TGA, BMP, HDR, ...), and
+// DDS and KTX with bimg. Images
 // are always expanded to 4 channels, so the renderer gets one layout
 class ImageLoader {
 public:

@@ -110,7 +110,8 @@ struct DrawList {
   // Whether a matrix mirrors (turns triangles over: a negative determinant)
   static bool Mirrored(const glm::mat4& model);
   // The cull state for a material drawn mirrored or not: none for a
-  // double-sided one, else the back faces (front ones when mirrored)
+  // double-sided one, else the back faces (front ones when mirrored or
+  // drawn from inside)
   static uint64_t Cull(MaterialHandle material, bool mirrored);
 
   // Sets u_bones from a skinned mesh's pose for the next submit; false when

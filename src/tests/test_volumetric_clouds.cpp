@@ -89,11 +89,17 @@ void TestVolumetricClouds() {
   assert(std::abs(big.layer_height_ - 1352.0f) < 1e-2f);
   assert(std::abs(big.shape_scale_ - 2550.0f) < 1e-2f);
   assert(std::abs(big.density_ * 2.0f - game.density_) < 1e-6f);
+  // Faded out where the cloud shell fades in, scaled with the layer
+  assert(game.fade_altitude_ == 2000.0f && game.fade_length_ == 1500.0f);
+  assert(std::abs(big.fade_altitude_ - 4000.0f) < 1e-2f &&
+         std::abs(big.fade_length_ - 3000.0f) < 1e-2f);
   const VolumetricCloudComponent tiny =
       ProcWorld::ScaledClouds(game, 1000.0f, 64512.0f, 150.0f);
   assert(std::abs(tiny.layer_bottom_altitude_ - 150.0f) < 1e-3f);
   assert(std::abs(tiny.layer_height_ / tiny.layer_bottom_altitude_ -
                   676.0f / 600.0f) < 1e-4f);
+  assert(std::abs(tiny.fade_altitude_ - 500.0f) < 1e-2f &&
+         std::abs(tiny.fade_length_ - 375.0f) < 1e-2f);
   // The same optical depth through the layer
   assert(std::abs(tiny.density_ * tiny.layer_height_ -
                   game.density_ * game.layer_height_) < 1e-3f);

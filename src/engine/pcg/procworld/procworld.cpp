@@ -106,17 +106,25 @@ static bool _LoadContent(const std::filesystem::path& root,
 // TODO: the planet's sky colour tables (SkyColourIndices) for the scattering
 // colours; the three cloud layers (coverage2, coverage3, offsets) as layers;
 // rate_of_change as cover changing over time
-VolumetricCloudComponent ScaledClouds(const VolumetricCloudComponent& clouds,
-                                      float radius, float reference,
-                                      float min_gap) {
+float CloudScale(const VolumetricCloudComponent& clouds, float radius,
+                 float reference, float min_gap) {
   if (reference <= 0.0f || radius <= 0.0f)
-    return clouds;
+    return 1.0f;
   float scale = radius / reference;
   if (clouds.layer_bottom_altitude_ > 0.0f)
     scale = std::max(scale, min_gap / clouds.layer_bottom_altitude_);
+  return scale;
+}
+
+VolumetricCloudComponent ScaledClouds(const VolumetricCloudComponent& clouds,
+                                      float radius, float reference,
+                                      float min_gap) {
+  const float scale = CloudScale(clouds, radius, reference, min_gap);
   VolumetricCloudComponent scaled = clouds;
   scaled.layer_bottom_altitude_ *= scale;
   scaled.layer_height_ *= scale;
+  scaled.fade_altitude_ *= scale;
+  scaled.fade_length_ *= scale;
   scaled.shape_scale_ *= scale;
   scaled.detail_scale_ *= scale;
   scaled.wind_ *= scale;
@@ -654,7 +662,8 @@ void Subsystem::FarLook(Entity volume, const PlanetGenerator& generator,
 
 void Subsystem::ReleaseFarSky(PlanetState& state) {
   for (MaterialHandle* material :
-       {&state.cloud_material, &state.atmosphere_material}) {
+       {&state.cloud_material, &state.shade_material,
+        &state.atmosphere_material}) {
     if (*material != INVALID_MATERIAL)
       MaterialRegistry::Instance().Unregister(*material);
     *material = INVALID_MATERIAL;
@@ -671,9 +680,14 @@ void Subsystem::ReleaseFarSky(PlanetState& state) {
 void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
                        PlanetState& state) {
   const FarSkyStage& stage = generator.far_sky;
-  const float radius = state.far_data.radius;
-  if (radius <= 0.0f)
+  const float planet_radius = state.far_data.radius;
+  if (planet_radius <= 0.0f)
     return;
+  // The shells' radius: the planet's, or its sea level's
+  const float radius =
+      planet_radius + (stage.shells_from_sea
+                           ? std::max(state.far_data.liquid_level, 0.0f)
+                           : 0.0f);
   auto& ecs = ECS::Main();
 
   // The cover on the world clock, a weather event's strength once it has
@@ -730,6 +744,21 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
   if (state.clouds) {
     CloudShellMaterialData cloud = stage.cloud;
     cloud.radius = radius;
+    // Faded in as the volumetric layer fades out, scaled as it is; its
+    // height too, a share of the reference radius scaled (so it clears the
+    // ground the layer clears)
+    const SkyStage& sky = generator.sky;
+    const float scale = CloudScale(sky.clouds, planet_radius,
+                                   sky.cloud_reference_radius,
+                                   sky.cloud_min_gap);
+    cloud.fade_altitude *= scale;
+    cloud.fade_length *= scale;
+    // (the layer stands over the planet's radius, whatever the shells' is)
+    if (cloud.height_with_layer && sky.cloud_reference_radius > 0.0f)
+      cloud.height = (planet_radius + cloud.height *
+                                          sky.cloud_reference_radius * scale) /
+                         radius -
+                     1.0f;
     const Worldgen::CloudShellParams params =
         Worldgen::CloudShell(*state.clouds, state.cloud_cover.cover,
                              state.cloud_cover.event_cover, state.atmosphere);
@@ -737,18 +766,22 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
     cloud.shape = glm::make_vec4(params.shape);
     if (state.cloud_material == INVALID_MATERIAL || textures_changed ||
         !(cloud == state.cloud_data)) {
-      Material material = CloudShellMaterial::Build(cloud, state.cloud_map,
-                                                    state.cloud_normal_map);
-      if (state.cloud_material == INVALID_MATERIAL)
-        state.cloud_material =
-            MaterialRegistry::Instance().Register(std::move(material));
-      else
-        MaterialRegistry::Instance().Replace(state.cloud_material,
-                                             std::move(material));
+      for (const bool shade : {false, true}) {
+        MaterialHandle& handle =
+            shade ? state.shade_material : state.cloud_material;
+        Material material = CloudShellMaterial::Build(
+            cloud, state.cloud_map, state.cloud_normal_map, shade);
+        if (handle == INVALID_MATERIAL)
+          handle = MaterialRegistry::Instance().Register(std::move(material));
+        else
+          MaterialRegistry::Instance().Replace(handle, std::move(material));
+      }
       state.cloud_data = cloud;
     }
-    shell(state.cloud_shell, "Cloud Shell", "cloud_shell", 1.01f,
-          state.cloud_material);
+    shell(state.cloud_shell, "Cloud Shell", "cloud_shell",
+          1.0f + cloud.height, state.cloud_material);
+    shell(state.cloud_shade, "Cloud Shade", "cloud_shade",
+          1.0f + cloud.height, state.shade_material);
   }
 
   AtmosphereShellMaterialData air = stage.air;
@@ -1214,7 +1247,8 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     ReleaseFar(state);
     state.far_terrain = entt::null;  // destroyed by Clear
     ReleaseFarSky(state);
-    state.cloud_shell = state.atmosphere_shell = entt::null;  // destroyed by Clear
+    state.cloud_shell = state.cloud_shade = state.atmosphere_shell =
+        entt::null;  // destroyed by Clear
     state.clouds.reset();
     state.atmosphere = false;
     state.night_hue.reset();
@@ -1424,6 +1458,10 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
   _ShowStage(ecs, state.far_terrain, generator.far_terrain.enabled, fade);
   _ShowStage(ecs, state.cloud_shell,
              generator.far_sky.enabled && generator.far_sky.clouds, fade);
+  _ShowStage(ecs, state.cloud_shade,
+             generator.far_sky.enabled && generator.far_sky.clouds &&
+                 generator.far_sky.cloud.shade > 0.0f,
+             fade);
   _ShowStage(ecs, state.atmosphere_shell,
              generator.far_sky.enabled && generator.far_sky.atmosphere, fade);
   if (ecs.Reg().valid(state.sky)) {

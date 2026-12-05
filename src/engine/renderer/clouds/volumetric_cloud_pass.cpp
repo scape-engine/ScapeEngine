@@ -184,6 +184,21 @@ void VolumetricCloudPass::Render(const CloudLayerView& layer,
   const glm::mat4 camera = glm::inverse(view);
   const glm::vec3 viewpoint(camera[3]);
 
+  // Faded out with the viewer's height over the ground (gone: not marched,
+  // and the history starts again)
+  float fade = 1.0f;
+  if (clouds.fade_length_ > 0.0f) {
+    const float t = std::clamp(
+        (glm::length(viewpoint - layer.centre) - layer.ground_radius -
+         clouds.fade_altitude_) / clouds.fade_length_,
+        0.0f, 1.0f);
+    fade = 1.0f - ((t * 6.0f - 15.0f) * t + 10.0f) * t * t * t;
+  }
+  if (fade <= 0.0f) {
+    history_valid_ = false;
+    return;
+  }
+
   // The wind moves the noise, wrapped into a tile of each volume
   const double time = Time::Now();
   const auto offset = [&](float scale) {
@@ -200,7 +215,7 @@ void VolumetricCloudPass::Render(const CloudLayerView& layer,
   const float layer_params[4] = {bottom, bottom + clouds.layer_height_,
                                  layer.ground_radius,
                                  clouds.tracing_max_distance_};
-  const float shape[4] = {clouds.coverage_, clouds.density_,
+  const float shape[4] = {clouds.coverage_, clouds.density_ * fade,
                           1.0f / clouds.shape_scale_,
                           1.0f / clouds.detail_scale_};
   const float wind[4] = {shape_offset.x, shape_offset.y, shape_offset.z,

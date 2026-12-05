@@ -3,8 +3,12 @@
 #include <cassert>
 
 #include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 
+#include "engine/content/loaders/image_loader.h"
 #include "engine/pcg/procworld/generator_settings.h"
 #include "engine/pcg/procworld/planet_generator.h"
 
@@ -20,8 +24,23 @@ void TestSkyShell() {
   sky.cloud_map = "textures/clouds.png";
   sky.cover_rules.cover_smooth_time = 3.0f;
   sky.cloud.tint = 0.7f;
+  sky.cloud.height = 0.02f;
+  sky.cloud.height_with_layer = false;
+  assert(!sky.shells_from_sea);
+  sky.shells_from_sea = true;
   sky.air.scattering = glm::vec4(0.1f, 0.2f, 0.3f, 0.4f);
   sky.air.edge_scale = 2.0f;
+  // The game's draw: the air added before the clouds blend over it
+  assert(sky.air.blend == Content::MaterialBlend::AlphaAdditive &&
+         sky.cloud.blend == Content::MaterialBlend::Blend &&
+         sky.air.order < sky.cloud.shade_order &&
+         sky.cloud.shade_order < sky.cloud.order && sky.cloud.shade == 0.7f &&
+         sky.cloud.shade_cover == 0.4f);
+  sky.air.blend = Content::MaterialBlend::Blend;
+  assert(sky.air.far_side);
+  sky.air.far_side = false;
+  sky.cloud.order = -2;
+  sky.cloud.shade = 0.25f;
   sky.sky_colours = false;
   sky.dusk.sky.r = 0.25f;
   sky.night.gradient_speed[1] = 3.0f;
@@ -49,6 +68,7 @@ void TestSkyShell() {
   assert(read.cloud_map == sky.cloud_map);
   assert(read.cover_rules.cover_smooth_time == 3.0f);
   assert(read.cloud == sky.cloud && read.air == sky.air);
+  assert(read.shells_from_sea);
   assert(!read.sky_colours && read.day == sky.day && read.dusk == sky.dusk &&
          read.night == sky.night);
   assert(read.shading.sun_size == 0.5f && read.blend.night_low == 0.6f &&

@@ -87,6 +87,22 @@ static std::vector<std::string> _Folders() {
   return folders;
 }
 
+// A drawn material's blend and its order among the blended draws
+static bool _Blend(Content::MaterialBlend& blend, int& order) {
+  static const char* const kBlends[] = {"Opaque", "Mask", "Blend", "Additive",
+                                        "Alpha Additive"};
+  int index = static_cast<int>(blend);
+  bool edited = IMComponents::Choice(
+      "Blend", index, kBlends, 5,
+      "Blend: mixed in by alpha; Additive: its colour added; Alpha Additive: "
+      "its colour times alpha added");
+  if (edited)
+    blend = static_cast<Content::MaterialBlend>(index);
+  edited |= IMComponents::Slider("Draw Order", order, -8, 8,
+                                 "Blended draws go lowest first");
+  return edited;
+}
+
 static bool _Seed(uint64_t& seed) {
   return IMComponents::Row("Seed", [&] {
     ImGui::InputScalar("##seed", ImGuiDataType_U64, &seed);
@@ -638,11 +654,16 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                                   "has clouds");
     edited |= IMComponents::Input("Atmosphere", sky.atmosphere,
                                   "The shell of scattered light");
+    edited |= IMComponents::Input(
+        "Shells From Sea Level", sky.shells_from_sea,
+        "The shells' heights counted from the sea level, not the planet's "
+        "radius: for planets whose sea stands high over their radius");
 
     if (IMComponents::Foldout("Cloud Shell")) {
       static const IMComponents::AssetKind texture = {
           "Texture", ICON_FA_IMAGE,
-          {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", ".hdr"}};
+          {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", ".hdr", ".dds",
+           ".ktx"}};
       edited |= _Path("Cloud Map", sky.cloud_map,
                       "Red: cloud, read three times scrolled. None: no "
                       "clouds",
@@ -650,6 +671,14 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
       edited |= _Path("Normal Map", sky.cloud_normal_map,
                       "Red and green: the clouds' normal x and y", texture);
       CloudShellMaterialData& cloud = sky.cloud;
+      edited |= IMComponents::Drag("Height", cloud.height, 0.001f, 0.0f, 1.0f,
+                                   "%.3f",
+                                   "Over the radius, a share of it");
+      edited |= IMComponents::Input(
+          "Height With Cloud Layer", cloud.height_with_layer,
+          "On: scaled as the volumetric cloud layer is, meeting it (small "
+          "planets show the shell past their edge). Off: the height as it "
+          "is, as the game's");
       edited |= IMComponents::ColorPicker("Colour", cloud.colour,
                                           "Tints the clouds by its hue");
       edited |= IMComponents::ColorPicker("Ambient", cloud.ambient,
@@ -672,6 +701,15 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
       edited |= IMComponents::Drag("Fade Length", cloud.fade_length, 10.0f,
                                    1.0f, 1e6f, "%.0f m",
                                    "Shown whole this far above it");
+      edited |= _Blend(cloud.blend, cloud.order);
+      edited |= IMComponents::Slider("Shade", cloud.shade, 0.0f, 1.0f, "%.2f",
+                                     "Black drawn under the clouds first, "
+                                     "this much at most. 0: none");
+      edited |= IMComponents::Slider("Shade Cover", cloud.shade_cover, 0.01f,
+                                     1.0f, "%.2f",
+                                     "The cloud cover the shade is full at");
+      edited |= IMComponents::Slider("Shade Order", cloud.shade_order, -8, 8,
+                                     "Blended draws go lowest first");
       Worldgen::CloudCoverRules& rules = sky.cover_rules;
       edited |= IMComponents::Slider("Max Cover", rules.max_cover, 0.0f, 1.0f);
       edited |= IMComponents::Slider("Max Event Cover", rules.max_event_cover,
@@ -837,6 +875,11 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                                    "space's");
       edited |= IMComponents::Drag("Fog Fade Length", air.fog_fade_length,
                                    10.0f, 1.0f, 1e6f, "%.0f m");
+      edited |= _Blend(air.blend, air.order);
+      edited |= IMComponents::Input(
+          "Far Side", air.far_side,
+          "Its far side drawn, behind the planet: light past the planet's "
+          "edge only (the game's). Off: its near side, over the planet too");
       IMComponents::BeginDisabledIf(sky.sky_colours, "Set by Sky Colours");
       vec4("Scattering", air.scattering,
            "x: horizon, y: density, z: brightness, w: rayleigh weight");

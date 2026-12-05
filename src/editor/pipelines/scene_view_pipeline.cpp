@@ -193,6 +193,15 @@ void SceneViewPipeline::RegisterNodes() {
                              }
                            }});
 
+  // Node 6b: Blended surfaces, over the opaque scene and the water: in the
+  // water's view, after its meshes (the view draws in submit order)
+  frame_graph.AddNode(Node{.name = "forward_blended",
+                           .reads = {"scene_depth"},
+                           .writes = {"scene_color"},
+                           .execute = [this](const Node::Context&) {
+                             SubmitDraws(true, ViewID::WATER_PASS);
+                           }});
+
   // Node 7: Selected entities and their outline
   frame_graph.AddNode(Node{.name = "selection_outline",
                            .reads = {"scene_depth"},
@@ -534,38 +543,9 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
   }
 
   // Render each entity except selected ones (rendered with outline in the
-  // selection node): the opaque ones, then the sky, then blended ones over
-  // them (the view draws in submit order)
-  const auto submit = [&](bool blended) {
-    const auto wanted = [&](MaterialHandle material) {
-      const Content::MaterialBlend blend = DrawList::BlendOf(material);
-      return blended == (blend == Content::MaterialBlend::Blend ||
-                         blend == Content::MaterialBlend::Additive);
-    };
-    for (const DrawList::Batch& batch : draws_.batches) {
-      if (!wanted(batch.material))
-        continue;
-      DrawList::Bind(batch);
-      SubmitLit(*batch.mesh, batch.material, nullptr, nullptr, 0,
-                batch.mirrored, ViewID::SCENE_FORWARD, &batch);
-    }
-    for (const DrawList::Single& single : draws_.singles) {
-      if (!wanted(single.material) ||
-          std::find(selected_entities_.begin(), selected_entities_.end(),
-                    single.entity) != selected_entities_.end())
-        continue;
-      DrawList::SetFade(single.fade);
-      SubmitLit(*single.mesh, single.material, single.model, single.pose,
-                single.pose_count);
-    }
-    for (const SkyDisk& disk : sky_disks_) {
-      if (!wanted(disk.material))
-        continue;
-      DrawList::SetFade({});
-      SubmitLit(*disk.mesh, disk.material, &disk.model, nullptr, 0);
-    }
-  };
-  submit(false);
+  // selection node): the opaque ones, then the sky; the blended ones go over
+  // them and the water (SubmitDraws(true) in the blended node)
+  SubmitDraws(false, ViewID::SCENE_FORWARD);
 
   // Render skybox (after opaque meshes so depth test rejects covered pixels)
   if (show_skybox_ && context.globals.skybox) {
@@ -573,7 +553,6 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
                                    projMatrix,
                                    /*useInverseViewProj=*/true);
   }
-  submit(true);
 
   // Terrain
   /* if (context.globals.terrain) {
@@ -592,6 +571,73 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
   viewMatrix,
     //         projMatrix, camPos);
   }*/
+}
+
+void SceneViewPipeline::SubmitDraws(bool blended, bgfx::ViewId view) {
+  const auto order_of = [](MaterialHandle material) {
+    const Material* found = MaterialRegistry::Instance().Get(material);
+    return found ? found->order : 0;
+  };
+  const auto is_blended = [](MaterialHandle material) {
+    return DrawList::BlendOf(material) != Content::MaterialBlend::Opaque &&
+           DrawList::BlendOf(material) != Content::MaterialBlend::Mask;
+  };
+  // The orders drawn, lowest first (opaque draws: one pass)
+  std::vector<int> orders = {0};
+  if (blended) {
+    orders.clear();
+    const auto add = [&](MaterialHandle material) {
+      if (is_blended(material))
+        orders.push_back(order_of(material));
+    };
+    for (const DrawList::Batch& batch : draws_.batches)
+      add(batch.material);
+    for (const DrawList::Single& single : draws_.singles)
+      add(single.material);
+    for (const SkyDisk& disk : sky_disks_)
+      add(disk.material);
+    std::sort(orders.begin(), orders.end());
+    orders.erase(std::unique(orders.begin(), orders.end()), orders.end());
+  }
+  for (const int order : orders)
+    SubmitDraws(blended, view, order);
+}
+
+void SceneViewPipeline::SubmitDraws(bool blended, bgfx::ViewId view,
+                                    int order) {
+  const auto wanted = [&](MaterialHandle material) {
+    const Content::MaterialBlend blend = DrawList::BlendOf(material);
+    if (blended != (blend != Content::MaterialBlend::Opaque &&
+                    blend != Content::MaterialBlend::Mask))
+      return false;
+    if (!blended)
+      return true;
+    const Material* found = MaterialRegistry::Instance().Get(material);
+    return (found ? found->order : 0) == order;
+  };
+  for (const DrawList::Batch& batch : draws_.batches) {
+    if (!wanted(batch.material))
+      continue;
+    DrawList::Bind(batch);
+    SubmitLit(*batch.mesh, batch.material, nullptr, nullptr, 0,
+              batch.mirrored, view, &batch);
+  }
+  for (const DrawList::Single& single : draws_.singles) {
+    if (!wanted(single.material) ||
+        std::find(selected_entities_.begin(), selected_entities_.end(),
+                  single.entity) != selected_entities_.end())
+      continue;
+    DrawList::SetFade(single.fade);
+    SubmitLit(*single.mesh, single.material, single.model, single.pose,
+              single.pose_count, false, view);
+  }
+  for (const SkyDisk& disk : sky_disks_) {
+    if (!wanted(disk.material))
+      continue;
+    DrawList::SetFade({});
+    SubmitLit(*disk.mesh, disk.material, &disk.model, nullptr, 0, false,
+              view);
+  }
 }
 
 void SceneViewPipeline::GatherSkyDisks(ECS& world, const glm::vec3& viewpoint,
@@ -994,6 +1040,11 @@ void SceneViewPipeline::SubmitLit(const Mesh& mesh, MaterialHandle material,
       break;
     case Content::MaterialBlend::Additive:
       render_state = (render_state & ~BGFX_STATE_WRITE_Z) | BGFX_STATE_BLEND_ADD;
+      break;
+    case Content::MaterialBlend::AlphaAdditive:
+      render_state = (render_state & ~BGFX_STATE_WRITE_Z) |
+                     BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA,
+                                           BGFX_STATE_BLEND_ONE);
       break;
     default:
       break;

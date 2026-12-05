@@ -50,7 +50,12 @@ struct Material {
   // Additive draw after the opaque scene, without writing depth
   // TODO: masked depth and shadows (the depth programs sample no alpha)
   Content::MaterialBlend blend = Content::MaterialBlend::Opaque;
+  // Blended draws go lowest order first (equal: as gathered)
+  int order = 0;
   bool double_sided = false;  // drawn unculled (DrawList::Cull)
+  // Drawn from inside: its front faces culled, its back ones drawn (e.g. a
+  // shell's far side)
+  bool inside = false;
 };
 
 #endif  // MATERIAL_H

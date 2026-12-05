@@ -12,7 +12,8 @@ static bgfx::TextureHandle _Texel(uint8_t r, uint8_t g) {
 }
 
 Material CloudShellMaterial::Build(const CloudShellMaterialData& data,
-                                   TextureId cloud_map, TextureId normal_map) {
+                                   TextureId cloud_map, TextureId normal_map,
+                                   bool shade) {
   static bgfx::TextureHandle no_clouds = _Texel(0, 0);
   static bgfx::TextureHandle flat = _Texel(128, 128);
   auto& graphics = static_cast<GraphicsRenderer&>(EngineContext::Renderer());
@@ -22,20 +23,24 @@ Material CloudShellMaterial::Build(const CloudShellMaterialData& data,
   };
 
   Material material;
-  material.name = "Cloud Shell";
+  material.name = shade ? "Cloud Shade" : "Cloud Shell";
   material.program = EngineContext::Shader().LoadProgram(
       "cloud_shell", "vs_cloud_shell.bin", "fs_cloud_shell.bin");
-  material.blend = Content::MaterialBlend::Blend;
+  material.blend = data.blend;
+  material.order = shade ? data.shade_order : data.order;
 
   // Must match fs_cloud_shell.sc
   material.params = {
       vec4("u_cloudShell", glm::vec4(data.radius, data.fade_altitude,
-                                     data.fade_length, 0.0f)),
+                                     data.fade_length,
+                                     data.radius * (1.0f + data.height))),
       vec4("u_cloudLayers", data.layers),
       vec4("u_cloudShape", data.shape),
       vec4("u_cloudColour", glm::vec4(data.colour, data.tint)),
       vec4("u_cloudAmbient", glm::vec4(data.ambient, 0.0f)),
       vec4("u_cloudTintMix", glm::vec4(data.tint_mix, 0.0f)),
+      vec4("u_cloudShade",
+           glm::vec4(data.shade, data.shade_cover, shade ? 1.0f : 0.0f, 0.0f)),
   };
   material.textures = {
       MaterialTexture{
@@ -60,7 +65,9 @@ Material AtmosphereShellMaterial::Build(
   material.name = "Atmosphere Shell";
   material.program = EngineContext::Shader().LoadProgram(
       "atmosphere_shell", "vs_atmosphere_shell.bin", "fs_atmosphere_shell.bin");
-  material.blend = Content::MaterialBlend::Blend;
+  material.blend = data.blend;
+  material.order = data.order;
+  material.inside = data.far_side;
 
   // Must match fs_atmosphere_shell.sc
   material.params = {

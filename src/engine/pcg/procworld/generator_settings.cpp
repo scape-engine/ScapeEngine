@@ -11,15 +11,30 @@
 #include "engine/scene/glm_json.h"
 #include "engine/scene/sky_json.h"
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudShellMaterialData, colour,
-                                                ambient, tint, tint_mix,
-                                                fade_altitude, fade_length)
+namespace Content {
+// By name, as material files write it
+NLOHMANN_JSON_SERIALIZE_ENUM(MaterialBlend,
+                             {{MaterialBlend::Opaque, "Opaque"},
+                              {MaterialBlend::Mask, "Mask"},
+                              {MaterialBlend::Blend, "Blend"},
+                              {MaterialBlend::Additive, "Additive"},
+                              {MaterialBlend::AlphaAdditive, "AlphaAdditive"}})
+}  // namespace Content
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudShellMaterialData, height,
+                                                height_with_layer,
+                                                colour, ambient, tint,
+                                                tint_mix, fade_altitude,
+                                                fade_length, blend, order,
+                                                shade, shade_cover,
+                                                shade_order)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     AtmosphereShellMaterialData, fade_altitude, fade_length, fog_fade_height,
     fog_fade_length, scattering, space_scattering, space_far_density,
     sky_colour, sky_upper_colour, sky_upper_start, sky_solar_colour,
     sky_gradient_speed, horizon_colour, sun_colour, space_sun_colour,
-    sun_strength, space_sun_strength, space_sun2_g, space_sun3_g, edge_scale)
+    sun_strength, space_sun_strength, space_sun2_g, space_sun3_g, edge_scale,
+    blend, order, far_side)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     FarTerrainMaterialData, liquid_roughness, tile, near_size, far_size, bump,
     noise_scale, noise_strength, noise_roughness, liquid_flatten)
@@ -267,6 +282,7 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
   f.segments = far_sky.value("segments", f.segments);
   f.clouds = far_sky.value("clouds", f.clouds);
   f.atmosphere = far_sky.value("atmosphere", f.atmosphere);
+  f.shells_from_sea = far_sky.value("shells_from_sea", f.shells_from_sea);
   f.cloud_map = far_sky.value("cloud_map", f.cloud_map);
   f.cloud_normal_map = far_sky.value("cloud_normal_map", f.cloud_normal_map);
   f.cover_rules = far_sky.value("cover_rules", f.cover_rules);
@@ -342,6 +358,7 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       far_sky["segments"] = planet.far_sky.segments;
       far_sky["clouds"] = planet.far_sky.clouds;
       far_sky["atmosphere"] = planet.far_sky.atmosphere;
+      far_sky["shells_from_sea"] = planet.far_sky.shells_from_sea;
       far_sky["cloud_map"] = planet.far_sky.cloud_map;
       far_sky["cloud_normal_map"] = planet.far_sky.cloud_normal_map;
       far_sky["cover_rules"] = planet.far_sky.cover_rules;

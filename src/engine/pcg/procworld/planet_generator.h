@@ -92,6 +92,10 @@ struct FarSkyStage : PCG::Stage {
   int segments = 128;
   bool clouds = true;
   bool atmosphere = true;
+  // The shells count their heights from the planet's radius (the game's)
+  // or, on, from its sea level: for planets whose sea stands high over their
+  // radius (small ones), where the shells would sit under the land
+  bool shells_from_sea = false;
   // Texture assets: the cloud map (red) and its normal map (red and green)
   std::string cloud_map;
   std::string cloud_normal_map;
@@ -191,6 +195,10 @@ struct SkyStage : PCG::Stage {
     layer.density_ = 0.3f;
     layer.tracing_max_distance_ = 11165.0f;
     layer.wind_ = glm::vec3(1.0f, 0.0f, 0.3f);
+    // Gone from 3500 m up, where the cloud shell has faded in (both scaled
+    // with the layer)
+    layer.fade_altitude_ = 2000.0f;
+    layer.fade_length_ = 1500.0f;
     return layer;
   }();
   // The planet radius the clouds' lengths are given for: each planet scales
@@ -203,10 +211,14 @@ struct SkyStage : PCG::Stage {
   float cloud_min_gap = 150.0f;
 };
 
-// `clouds` for a planet of `radius`: altitudes, thickness, noise scales,
-// wind and tracing distance scaled by radius / reference (or up to keep
-// min_gap under the bottom), the density by the inverse, so the layer's
-// optical depth stays. Unchanged for reference 0
+// What ScaledClouds scales `clouds` by on a planet of `radius`: radius /
+// reference, or up to keep min_gap under the bottom; 1 for reference 0
+float CloudScale(const VolumetricCloudComponent& clouds, float radius,
+                 float reference, float min_gap);
+
+// `clouds` for a planet of `radius`: altitudes, thickness, fade, noise
+// scales, wind and tracing distance scaled by CloudScale, the density by the
+// inverse, so the layer's optical depth stays. Unchanged for reference 0
 VolumetricCloudComponent ScaledClouds(const VolumetricCloudComponent& clouds,
                                       float radius, float reference,
                                       float min_gap);

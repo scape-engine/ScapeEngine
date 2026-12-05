@@ -42,6 +42,10 @@ struct VolumetricCloudComponent {
   // Tracing
   float tracing_max_distance_ = 50000.0f;  // along a view ray in the layer
   float view_sample_count_scale_ = 1.0f;   // of 64 samples per view ray
+  // Faded out (a smootherstep) as the viewer rises from fade_altitude_ to
+  // fade_altitude_ + fade_length_ above the ground; 0 length: never
+  float fade_altitude_ = 2000.0f;
+  float fade_length_ = 0.0f;
 
   bool operator==(const VolumetricCloudComponent&) const = default;
 };

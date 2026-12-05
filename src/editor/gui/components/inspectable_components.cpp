@@ -637,6 +637,12 @@ void DrawVolumetricCloudSettings(VolumetricCloudComponent& clouds,
                        clouds.view_sample_count_scale_, 0.05f, 2.0f,
                        "%.2f", "Of 64 samples per view ray: quality "
                        "against cost");
+  IMComponents::Drag("Fade Altitude", clouds.fade_altitude_, 10.0f, 0.0f,
+                     1.0e7f, "%.0f m",
+                     "Above the ground: the layer starts fading out as the "
+                     "viewer rises past this");
+  IMComponents::Drag("Fade Length", clouds.fade_length_, 10.0f, 0.0f, 1.0e7f,
+                     "%.0f m", "Over which it fades out; 0: never");
 }
 
 void DrawSkylightComponent(Entity entity, SkyLightComponent& skylight) {
