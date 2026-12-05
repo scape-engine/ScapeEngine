@@ -782,6 +782,10 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
         rgb("Light", c.light, "Not drawn by the shells yet");
         ImGui::PopID();
       };
+      edited |= IMComponents::Input(
+          "Weather Colours", sky.weather_colours,
+          "The planet content's weather colours change these: its weather "
+          "type's in extreme weather, and a weather event's while it lasts");
       set("Day", sky.day);
       set("Dusk", sky.dusk);
       set("Night", sky.night);

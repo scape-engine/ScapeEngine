@@ -215,6 +215,9 @@ private:
     std::optional<Worldgen::Colour> night_hue;
     // Its weather type's own sky shading (none: the stage's)
     std::optional<Worldgen::SkyShading> weather_shading;
+    // Its weather type's colours in extreme weather (none: not extreme, or
+    // none given)
+    std::optional<Worldgen::SkyColourModifiers> extreme_colours;
     Worldgen::CloudCoverState cloud_cover;
     Entity cloud_shell = entt::null;
     Entity cloud_shade = entt::null;

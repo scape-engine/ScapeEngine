@@ -5970,7 +5970,15 @@
       { "interval": 370, "jitter": 250, "min_length": 150, "max_length": 320, "warning": 25, "transition": 20 }
     ],
     "kinds": [
-      { "kinds": [ { "weight": 3, "intensity_min": 0.0, "intensity_max": 0.5 }, { "weight": 1, "intensity_min": 0.5, "intensity_max": 1.5 } ], "usable": 2 }
+      { "kinds": [
+          { "weight": 3, "intensity_min": 0.0, "intensity_max": 0.5,
+            "colours": { "cloud1": { "value_scale": 0.8 }, "cloud2": { "value_scale": 0.5 }, "fog": { "value_scale": 0.6 },
+            "horizon": { "saturation_scale": 0.6, "value_scale": 0.8 }, "sky": { "saturation_scale": 0.3, "value_scale": 0.6, "value_offset": -0.5 },
+            "sky_upper": { "value_offset": -0.7 }, "sun": { "value_offset": -0.5 } } },
+          { "weight": 1, "intensity_min": 0.5, "intensity_max": 1.5,
+            "colours": { "cloud1": { "value_scale": 0.8 }, "cloud2": { "value_scale": 0.5 }, "fog": { "value_scale": 0.6 },
+            "horizon": { "saturation_scale": 0.6, "value_scale": 0.8 }, "sky": { "saturation_scale": 0.3, "value_scale": 0.6, "value_offset": -0.5 },
+            "sky_upper": { "value_offset": -0.7 }, "sun": { "value_offset": -0.5 } } } ], "usable": 2 }
     ]
   },
   "water_states": {

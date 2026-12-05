@@ -44,6 +44,8 @@ void TestSkyShell() {
   sky.air.far_side = false;
   sky.cloud.order = -2;
   sky.cloud.shade = 0.25f;
+  assert(sky.weather_colours);
+  sky.weather_colours = false;
   assert(sky.cloud.shade_height == 0.5f);
   sky.cloud.shade_height = 0.75f;
   sky.sky_colours = false;
@@ -77,7 +79,7 @@ void TestSkyShell() {
   assert(!read.sky_colours && read.day == sky.day && read.dusk == sky.dusk &&
          read.night == sky.night);
   assert(read.shading.sun_size == 0.5f && read.blend.night_low == 0.6f &&
-         !read.weather_shading);
+         !read.weather_shading && !read.weather_colours);
   assert(!read.night_variation && read.dark == sky.dark &&
          read.darkness_variation == 0.2f && read.night_hue.r == 0.9f &&
          read.night_rules.ramp_width == 0.2f);

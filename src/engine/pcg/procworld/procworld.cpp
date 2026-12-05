@@ -834,9 +834,22 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
           u, state.night_hue.value_or(stage.night_hue), blend.night,
           stage.night_rules);
     }
+    // The weather's colours: extreme, and the event's kind's by its strength
+    const Worldgen::SkyColourModifiers* extreme = nullptr;
+    const Worldgen::SkyColourModifiers* event = nullptr;
+    if (stage.weather_colours) {
+      if (state.extreme_colours)
+        extreme = &*state.extreme_colours;
+      const auto& kinds = state.weather_event_kinds.kinds;
+      const int kind = generator.weather_event_kind;
+      if (kind >= 0 && kind < static_cast<int>(kinds.size()) &&
+          kinds[kind].colours)
+        event = &*kinds[kind].colours;
+    }
     const Worldgen::AtmosphereShell sky = Worldgen::AtmosphereShellFor(
         Worldgen::BlendSkyColours(stage.day, stage.dusk, night, blend,
-                                  state.atmosphere),
+                                  state.atmosphere, extreme, event,
+                                  generator.weather_event_strength),
         Worldgen::ShadingAt(stage.weather_shading && state.weather_shading
                                 ? *state.weather_shading
                                 : stage.shading,
@@ -1258,6 +1271,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     state.atmosphere = false;
     state.night_hue.reset();
     state.weather_shading.reset();
+    state.extreme_colours.reset();
     state.cloud_cover = {};
     generator.water_state = generator.water_state_from = -1;
     state.weather_events = {.never = true};
@@ -1285,8 +1299,13 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
             planet.palettes, {generator.biome, generator.subtype}, 0, 0);
       if (built.weather.weather >= 0 &&
           built.weather.weather < (int)planet.weather_types.size())
+      {
         state.weather_shading =
             planet.weather_types[built.weather.weather].sky_shading;
+        if (built.weather.extreme == 1)
+          state.extreme_colours =
+              planet.weather_types[built.weather.weather].extreme_colours;
+      }
       generator.planet_terrain = !planet.terrain_types.empty();
       generator.planet_radius = built.radius;
       state.weather_events = built.weather_events;

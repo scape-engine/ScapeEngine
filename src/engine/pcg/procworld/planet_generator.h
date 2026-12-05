@@ -137,6 +137,10 @@ struct FarSkyStage : PCG::Stage {
   // A weather type with its own shading replaces `shading`, as the reference
   // game's do
   bool weather_shading = true;
+  // The planet content's weather colours: in extreme weather its weather
+  // type's, and a weather event's kind's in by the event's strength, as the
+  // reference game's do
+  bool weather_colours = true;
   Worldgen::SkyBlendRules blend;
   // The night varied per planet and viewer, as the reference game does:
   // toward `dark` near local midnight and by the seed's draw, both times
