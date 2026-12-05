@@ -23,11 +23,12 @@ NLOHMANN_JSON_SERIALIZE_ENUM(MaterialBlend,
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudShellMaterialData, height,
                                                 height_with_layer,
+                                                map_scale, map_with_layer,
                                                 colour, ambient, tint,
                                                 tint_mix, fade_altitude,
                                                 fade_length, blend, order,
                                                 shade, shade_cover,
-                                                shade_order)
+                                                shade_order, shade_height)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     AtmosphereShellMaterialData, fade_altitude, fade_length, fog_fade_height,
     fog_fade_length, scattering, space_scattering, space_far_density,

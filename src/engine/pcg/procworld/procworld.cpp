@@ -759,6 +759,11 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
                                           sky.cloud_reference_radius * scale) /
                          radius -
                      1.0f;
+    // Its map too, read over the reference planet's shell scaled
+    if (cloud.map_with_layer && sky.cloud_reference_radius > 0.0f)
+      cloud.map_scale *= (1.0f + cloud.height) * radius /
+                         ((1.0f + stage.cloud.height) *
+                          sky.cloud_reference_radius * scale);
     const Worldgen::CloudShellParams params =
         Worldgen::CloudShell(*state.clouds, state.cloud_cover.cover,
                              state.cloud_cover.event_cover, state.atmosphere);
@@ -781,7 +786,7 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
     shell(state.cloud_shell, "Cloud Shell", "cloud_shell",
           1.0f + cloud.height, state.cloud_material);
     shell(state.cloud_shade, "Cloud Shade", "cloud_shade",
-          1.0f + cloud.height, state.shade_material);
+          1.0f + cloud.height * cloud.shade_height, state.shade_material);
   }
 
   AtmosphereShellMaterialData air = stage.air;

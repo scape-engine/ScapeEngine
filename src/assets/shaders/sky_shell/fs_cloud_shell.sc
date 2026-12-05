@@ -15,7 +15,7 @@ uniform vec4 u_cloudShape;    // xyz = each layer's exponent, w = event cover
 uniform vec4 u_cloudColour;   // rgb = colour, w = tint
 uniform vec4 u_cloudAmbient;  // rgb = ambient
 uniform vec4 u_cloudTintMix;  // xyz = the tint's mixes
-uniform vec4 u_cloudShade;    // x = shade, y = its full cover, z = 1: the shade
+uniform vec4 u_cloudShade;    // x = shade, y = its full cover, z = 1: the shade, w = map scale
 
 uniform vec4 u_dirLight_direction[4];
 uniform vec4 u_dirLight_diffuse[4];  // color * intensity
@@ -57,12 +57,20 @@ void main()
     float cover_term = u_cloudLayers.w * 0.75 + u_cloudLayers.w * 0.3125 * u_cloudShape.w;
     vec3 n = normalize(v_normal);
 
-    // Equirect, the seam on the side the coordinate wraps by derivatives
+    // Equirect, the seam on the side the coordinate wraps by derivatives;
+    // scaled, a part round the map's middle read out over half the turn and
+    // mirrored back over the other (no seam)
     vec3 d = normalize(v_localPos);
     float u = ShellAtan2(-d.z, d.x) * 0.15915494;
     float u_wrap = fract(u);
-    vec2 uv = vec2(fwidth(u) - 0.0001 < fwidth(u_wrap) ? u : u_wrap,
-                   (1.5707964 - ShellAcos(-d.y)) * 0.31830987 + 0.5);
+    float v = (1.5707964 - ShellAcos(-d.y)) * 0.31830987 + 0.5;
+    vec2 uv = vec2(fwidth(u) - 0.0001 < fwidth(u_wrap) ? u : u_wrap, v);
+    float mirror = 1.0;
+    if (u_cloudShade.w != 1.0)
+    {
+        mirror = u_wrap < 0.5 ? 1.0 : -1.0;
+        uv = vec2((0.5 - abs(u_wrap - 0.5)) * u_cloudShade.w, (v - 0.5) * u_cloudShade.w + 0.5);
+    }
 
     vec2 uv3 = uv + vec2(u_cloudLayers.z, 0.0);
     float clouds =
@@ -90,6 +98,7 @@ void main()
     east = dot(east, east) > 1e-8 ? normalize(east) : vec3(1.0, 0.0, 0.0);
     vec3 north = cross(n, east);
     vec2 bump = texture2D(s_cloudNormalMap, uv3).xy * 1.9921875 - 1.0;
+    bump.x *= mirror;
     vec3 bent = east * bump.x + north * bump.y + n * sqrt(max(1.0 - bump.x * bump.x - bump.y * bump.y, 0.0));
     vec3 L = normalize(-u_dirLight_direction[0].xyz);
     float lit = clamp(dot(normalize(bent), L), 0.0, 1.0);

@@ -32,6 +32,8 @@ public:
   TextureId CreateStorage(uint16_t width, uint16_t height, uint16_t layers,
                           bgfx::TextureFormat::Enum format,
                           uint64_t sampler_flags = BGFX_SAMPLER_NONE);
+  // Destroys a texture; an acquired one is uploaded again on its next Acquire
+  // (every holder of its id loses it)
   void Release(TextureId id);
 
   // GPU handle, invalid for unknown ids

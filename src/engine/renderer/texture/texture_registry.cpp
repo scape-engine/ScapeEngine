@@ -55,6 +55,8 @@ TextureId TextureRegistry::CreateStorage(uint16_t width, uint16_t height,
 void TextureRegistry::Release(TextureId id) {
   std::scoped_lock lock(mutex_);
   textures_.erase(id);  // the shared pointer destroys the GPU handle
+  // Its keys forgotten too, so acquiring one again uploads it again
+  std::erase_if(ids_, [id](const auto& entry) { return entry.second == id; });
 }
 
 bgfx::TextureHandle TextureRegistry::Get(TextureId id) const {

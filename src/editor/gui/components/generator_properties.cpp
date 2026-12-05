@@ -679,6 +679,15 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
           "On: scaled as the volumetric cloud layer is, meeting it (small "
           "planets show the shell past their edge). Off: the height as it "
           "is, as the game's");
+      edited |= IMComponents::Drag(
+          "Map Scale", cloud.map_scale, 0.01f, 0.01f, 4.0f, "%.3f",
+          "How much of the cloud map one turn round reads: 1 all of it (the "
+          "game's); less, bigger clouds (a part mirrored back)");
+      edited |= IMComponents::Input(
+          "Map With Cloud Layer", cloud.map_with_layer,
+          "On: the map scaled as the volumetric cloud layer is, its clouds "
+          "the size they are next to the layer's on the reference planet. "
+          "Off: the map scale as it is");
       edited |= IMComponents::ColorPicker("Colour", cloud.colour,
                                           "Tints the clouds by its hue");
       edited |= IMComponents::ColorPicker("Ambient", cloud.ambient,
@@ -708,6 +717,10 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
       edited |= IMComponents::Slider("Shade Cover", cloud.shade_cover, 0.01f,
                                      1.0f, "%.2f",
                                      "The cloud cover the shade is full at");
+      edited |= IMComponents::Slider(
+          "Shade Height", cloud.shade_height, 0.0f, 1.0f, "%.2f",
+          "Its height over the radius, a share of the clouds' (the game's: "
+          "half)");
       edited |= IMComponents::Slider("Shade Order", cloud.shade_order, -8, 8,
                                      "Blended draws go lowest first");
       Worldgen::CloudCoverRules& rules = sky.cover_rules;

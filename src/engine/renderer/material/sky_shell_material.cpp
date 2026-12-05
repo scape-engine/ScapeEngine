@@ -30,17 +30,18 @@ Material CloudShellMaterial::Build(const CloudShellMaterialData& data,
   material.order = shade ? data.shade_order : data.order;
 
   // Must match fs_cloud_shell.sc
+  const float height = shade ? data.height * data.shade_height : data.height;
   material.params = {
       vec4("u_cloudShell", glm::vec4(data.radius, data.fade_altitude,
                                      data.fade_length,
-                                     data.radius * (1.0f + data.height))),
+                                     data.radius * (1.0f + height))),
       vec4("u_cloudLayers", data.layers),
       vec4("u_cloudShape", data.shape),
       vec4("u_cloudColour", glm::vec4(data.colour, data.tint)),
       vec4("u_cloudAmbient", glm::vec4(data.ambient, 0.0f)),
       vec4("u_cloudTintMix", glm::vec4(data.tint_mix, 0.0f)),
-      vec4("u_cloudShade",
-           glm::vec4(data.shade, data.shade_cover, shade ? 1.0f : 0.0f, 0.0f)),
+      vec4("u_cloudShade", glm::vec4(data.shade, data.shade_cover,
+                                     shade ? 1.0f : 0.0f, data.map_scale)),
   };
   material.textures = {
       MaterialTexture{

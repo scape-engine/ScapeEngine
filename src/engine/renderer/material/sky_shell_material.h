@@ -21,6 +21,15 @@ struct CloudShellMaterialData {
   // shell meets the layer it replaces (small planets show it past their
   // edge); off, `height` as it is (the game's proportion)
   bool height_with_layer = true;
+  // How much of the cloud map's width one turn round the shell reads, and
+  // of its height pole to pole: 1 the whole map (the game's); under 1 a
+  // part round its middle, bigger clouds, read out and mirrored back so it
+  // meets itself
+  float map_scale = 1.0f;
+  // On a planet: the map scaled as the volumetric cloud layer is too, so
+  // the shell's clouds keep the size they have next to the layer's on the
+  // reference planet; off, `map_scale` as it is
+  bool map_with_layer = true;
   // xyz: each layer's scroll along the map's width; w: the cover term
   // (cover x 1.5 - 0.5, -1 without an atmosphere)
   glm::vec4 layers{0.0f, 0.0f, 0.0f, -1.0f};
@@ -46,6 +55,9 @@ struct CloudShellMaterialData {
   float shade = 0.7f;
   float shade_cover = 0.4f;
   int shade_order = 1;
+  // The shade's height over the radius, a share of the clouds' (the game's:
+  // half, 1.005 times the radius under clouds at 1.01)
+  float shade_height = 0.5f;
 
   bool operator==(const CloudShellMaterialData&) const = default;
 };

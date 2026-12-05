@@ -26,6 +26,9 @@ void TestSkyShell() {
   sky.cloud.tint = 0.7f;
   sky.cloud.height = 0.02f;
   sky.cloud.height_with_layer = false;
+  assert(sky.cloud.map_scale == 1.0f && sky.cloud.map_with_layer);
+  sky.cloud.map_scale = 0.5f;
+  sky.cloud.map_with_layer = false;
   assert(!sky.shells_from_sea);
   sky.shells_from_sea = true;
   sky.air.scattering = glm::vec4(0.1f, 0.2f, 0.3f, 0.4f);
@@ -41,6 +44,8 @@ void TestSkyShell() {
   sky.air.far_side = false;
   sky.cloud.order = -2;
   sky.cloud.shade = 0.25f;
+  assert(sky.cloud.shade_height == 0.5f);
+  sky.cloud.shade_height = 0.75f;
   sky.sky_colours = false;
   sky.dusk.sky.r = 0.25f;
   sky.night.gradient_speed[1] = 3.0f;
