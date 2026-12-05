@@ -3,6 +3,7 @@
 
 #include <glm/glm.hpp>
 
+#include "engine/ecs/components/volumetric_cloud_component.h"
 #include "engine/renderer/material/material.h"
 
 // Shells round a sphere's centre (the model's origin) that show its sky from
@@ -55,9 +56,23 @@ struct CloudShellMaterialData {
   float shade = 0.7f;
   float shade_cover = 0.4f;
   int shade_order = 1;
-  // The shade's height over the radius, a share of the clouds' (the game's:
-  // half, 1.005 times the radius under clouds at 1.01)
-  float shade_height = 0.5f;
+  // How far under the clouds the shade is, a share of the radius (the
+  // game's: 0.005, 1.005 times the radius under clouds at 1.01), wherever
+  // the clouds are; never under the radius
+  float shade_gap = 0.005f;
+  // How much its cover follows the volumetric cloud layer's clouds: 0 the
+  // cloud map's alone (the game's); 1 the layer's, seen from above through
+  // `layer_samples` heights of it (at most 16), so the shell has clouds
+  // where the layer has them. From the layer's settings, not its drawing:
+  // shown from anywhere, the layer drawn or not
+  float follow_layer = 0.0f;
+  int layer_samples = 4;
+  // On a planet, each frame: its layer (scaled, as drawn), the ground
+  // radius under it, and the wind's offset of its shape volume
+  // (VolumetricClouds::WindOffset)
+  VolumetricCloudComponent layer;
+  float layer_ground = 0.0f;
+  glm::vec3 layer_offset{0.0f};
 
   bool operator==(const CloudShellMaterialData&) const = default;
 };
@@ -70,6 +85,11 @@ struct AtmosphereShellMaterialData {
   float radius = 1.0f;
   float fade_altitude = 2000.0f;
   float fade_length = 1500.0f;
+  // Shown from fade_altitude + fade_length up, as the cloud shell (the near
+  // sky draws the air below). Off: at every height, as the game's shader;
+  // on a planet much smaller than the game's the viewer then rises out of
+  // its 1.08 radii near the ground and sees its edge as a band
+  bool fade_in = true;
   // Heights over the radius the ground colours fade into space's over
   float fog_fade_height = 2000.0f;
   float fog_fade_length = 400.0f;

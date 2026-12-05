@@ -27,6 +27,17 @@ namespace VolumetricClouds {
 // with the ground at the entity; reads the world matrices (model_)
 CloudLayerView Gather(ECS& ecs, const glm::vec3& viewpoint);
 
+// Where the wind has moved a noise volume repeating over `scale` metres by
+// `time` (Time::Now), in tiles, wrapped into one
+glm::vec3 WindOffset(const glm::vec3& wind, float scale, double time);
+
+// The base shape noise volume (CloudNoise::Shape, kShapeSize³ with its
+// mips), made on first use: the layer and whatever shows it from far read
+// the same one. Released by the cloud pass
+constexpr uint16_t kShapeSize = 128;  // UE's default cloud material's
+bgfx::TextureHandle ShapeVolume();
+void ReleaseShapeVolume();
+
 }  // namespace VolumetricClouds
 
 // Draws a cloud layer over the scene, as UE's Volumetric Cloud: ray-marched
@@ -53,14 +64,13 @@ public:
 private:
   void CreateTarget(uint16_t width, uint16_t height);
 
-  // Noise volume sizes (CloudNoise), UE's default cloud material's
-  static constexpr uint16_t kShapeSize = 128;
+  // The detail noise volume's size (CloudNoise), UE's default cloud
+  // material's (the shape's: ShapeVolume)
   static constexpr uint16_t kDetailSize = 32;
 
   bgfx::ProgramHandle march_program_ = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle composite_program_ = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle temporal_program_ = BGFX_INVALID_HANDLE;
-  bgfx::TextureHandle shape_ = BGFX_INVALID_HANDLE;
   bgfx::TextureHandle detail_ = BGFX_INVALID_HANDLE;
   // The air's sky light (Atmosphere::IrradianceTable), remade when the
   // layer's air changes
@@ -83,6 +93,7 @@ private:
   bgfx::UniformHandle shape_params_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle wind_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle albedo_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle ambient_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle phase_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle camera_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle basis_ = BGFX_INVALID_HANDLE;

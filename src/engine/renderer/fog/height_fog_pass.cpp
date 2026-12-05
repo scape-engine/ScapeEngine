@@ -1,0 +1,140 @@
+#include "height_fog_pass.h"
+
+#include <algorithm>
+#include <limits>
+
+#include "engine/core/logger.h"
+#include "engine/core/view_ids.h"
+#include "engine/context/engine_context.h"
+#include "engine/fade/fade_system.h"
+#include "engine/renderer/primitives/global_quad.h"
+#include "engine/renderer/skybox/atmosphere.h"
+
+namespace HeightFog {
+
+HeightFogView Gather(ECS& ecs, const glm::vec3& viewpoint) {
+  HeightFogView view;
+  float nearest = std::numeric_limits<float>::infinity();
+  for (auto [entity, fog, transform] :
+       ecs.View<HeightFogComponent, TransformComponent>().each()) {
+    if (!fog.enabled_ || FadeSystem::Visibility(ecs, entity) <= 0.0f)
+      continue;
+
+    glm::vec3 centre;
+    float ground;
+    if (const auto* atmosphere =
+            ecs.Reg().try_get<SkyAtmosphereComponent>(entity)) {
+      centre = Atmosphere::Centre(*atmosphere, transform.model_);
+      ground = atmosphere->ground_radius_;
+    } else {
+      // The ground at the entity, below it along its up axis
+      const glm::vec3 up = glm::length(glm::vec3(transform.model_[1])) > 0.0f
+                               ? glm::normalize(glm::vec3(transform.model_[1]))
+                               : glm::vec3(0.0f, 1.0f, 0.0f);
+      centre = glm::vec3(transform.model_[3]) - up * fog.planet_radius_;
+      ground = fog.planet_radius_;
+    }
+
+    const float away = std::max(
+        glm::length(viewpoint - centre) - ground * fog.shell_scale_, 0.0f);
+    if (away < nearest) {
+      nearest = away;
+      view.enabled = true;
+      view.settings = fog;
+      view.centre = centre;
+      view.ground_radius = ground;
+    }
+  }
+  return view;
+}
+
+}  // namespace HeightFog
+
+void HeightFogPass::Create() {
+  program_ = EngineContext::Shader().LoadProgram(
+      "height_fog", "vs_volumetric_cloud.bin", "fs_height_fog.bin");
+  if (!bgfx::isValid(program_))
+    Logger::getInstance().Log(LogLevel::Error,
+                              "HeightFogPass: Failed to load shaders");
+  const auto vec4 = [](const char* name, uint16_t count = 1) {
+    return bgfx::createUniform(name, bgfx::UniformType::Vec4, count);
+  };
+  camera_ = vec4("u_fogCamera");
+  basis_ = vec4("u_fogBasis", 3);
+  screen_ = vec4("u_fogScreen");
+  colour_ = vec4("u_fogColour");
+  far_ = vec4("u_fogFar");
+  params_ = vec4("u_fogParams");
+  height_colour_ = vec4("u_fogHeightColour");
+  height_ = vec4("u_fogHeight");
+  depth_sampler_ =
+      bgfx::createUniform("s_fogDepth", bgfx::UniformType::Sampler);
+}
+
+void HeightFogPass::Destroy() {
+  for (bgfx::UniformHandle* handle :
+       {&camera_, &basis_, &screen_, &colour_, &far_, &params_,
+        &height_colour_, &height_, &depth_sampler_})
+    if (bgfx::isValid(*handle)) {
+      bgfx::destroy(*handle);
+      *handle = BGFX_INVALID_HANDLE;
+    }
+  if (bgfx::isValid(program_))
+    bgfx::destroy(program_);
+  program_ = BGFX_INVALID_HANDLE;
+}
+
+void HeightFogPass::Render(const HeightFogView& fog, const glm::mat4& view,
+                           const glm::mat4& projection,
+                           bgfx::TextureHandle depth, uint16_t width,
+                           uint16_t height, uint16_t target_width,
+                           uint16_t target_height,
+                           bgfx::FrameBufferHandle scene) {
+  if (!fog.enabled || !bgfx::isValid(program_) || !bgfx::isValid(depth) ||
+      !bgfx::isValid(scene) || width == 0 || height == 0)
+    return;
+
+  const HeightFogComponent& f = fog.settings;
+  const glm::mat4 camera = glm::inverse(view);
+  const glm::vec3 from_centre = glm::vec3(camera[3]) - fog.centre;
+  // A pixel's ray: forward + ndc.x * right + ndc.y * up
+  const glm::vec3 right = glm::vec3(camera[0]) / projection[0][0];
+  const glm::vec3 up = glm::vec3(camera[1]) / projection[1][1];
+  const glm::vec3 forward = glm::normalize(glm::vec3(camera[2]));
+  const float camera_params[4] = {from_centre.x, from_centre.y, from_centre.z,
+                                  fog.ground_radius};
+  const float basis[12] = {right.x,   right.y,   right.z,   0.0f,
+                           up.x,      up.y,      up.z,      0.0f,
+                           forward.x, forward.y, forward.z, 0.0f};
+  const float screen[4] = {1.0f / float(target_width),
+                           1.0f / float(target_height), f.fade_altitude_,
+                           f.fade_length_};
+  const float colour[4] = {f.colour_.r, f.colour_.g, f.colour_.b, f.density_};
+  const float far[4] = {f.far_colour_.r, f.far_colour_.g, f.far_colour_.b,
+                        f.far_density_};
+  const float params[4] = {f.max_opacity_, f.far_max_,
+                           fog.ground_radius * f.shell_scale_, f.sea_level_};
+  const float height_colour[4] = {f.height_colour_.r, f.height_colour_.g,
+                                  f.height_colour_.b, f.height_density_};
+  const float height_params[4] = {f.height_offset_, f.height_band_,
+                                  f.height_max_, f.height_fade_out_};
+
+  bgfx::setViewRect(ViewID::FOG, 0, 0, width, height);
+  bgfx::setViewFrameBuffer(ViewID::FOG, scene);
+  bgfx::setUniform(camera_, camera_params);
+  bgfx::setUniform(basis_, basis, 3);
+  bgfx::setUniform(screen_, screen);
+  bgfx::setUniform(colour_, colour);
+  bgfx::setUniform(far_, far);
+  bgfx::setUniform(params_, params);
+  bgfx::setUniform(height_colour_, height_colour);
+  bgfx::setUniform(height_, height_params);
+  bgfx::setTexture(0, depth_sampler_, depth,
+                   BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP |
+                       BGFX_SAMPLER_V_CLAMP);
+  GlobalQuad::Submit(
+      ViewID::FOG, program_,
+      BGFX_STATE_WRITE_RGB |
+          BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA,
+                                BGFX_STATE_BLEND_INV_SRC_ALPHA));
+}

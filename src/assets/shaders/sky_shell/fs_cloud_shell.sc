@@ -16,12 +16,58 @@ uniform vec4 u_cloudColour;   // rgb = colour, w = tint
 uniform vec4 u_cloudAmbient;  // rgb = ambient
 uniform vec4 u_cloudTintMix;  // xyz = the tint's mixes
 uniform vec4 u_cloudShade;    // x = shade, y = its full cover, z = 1: the shade, w = map scale
+// The volumetric cloud layer's (its settings, as fs_volumetric_cloud reads them)
+uniform vec4 u_cloudFollow;   // x = how much the cover follows it, y = samples, z = coverage, w = 1 / shape scale
+uniform vec4 u_cloudSpan;     // x = its bottom radius, y = its height, z = extinction per sample, w = shape volume size
+uniform vec4 u_cloudProfile;  // density over its height: rises x..y, falls z..w
+uniform vec4 u_cloudWind;     // xyz = the wind's shape offset
 
 uniform vec4 u_dirLight_direction[4];
 uniform vec4 u_dirLight_diffuse[4];  // color * intensity
 
 SAMPLER2D(s_cloudMap, 0);
 SAMPLER2D(s_cloudNormalMap, 1);
+SAMPLER3D(s_cloudShape, 2);
+
+#define LAYER_SAMPLES 16
+
+// fs_volumetric_cloud's weather lookup, skewed off the planet's axes
+vec3 WeatherAt(vec3 p)
+{
+    return vec3(p.x + 0.31 * p.z, p.y, p.z - 0.27 * p.x) * u_cloudFollow.w * 0.13;
+}
+
+// How much the volumetric layer's clouds cover along `dir` (from the
+// centre) seen from above: fs_volumetric_cloud's density without the detail,
+// summed up through the layer's height. Each lookup's mip by its footprint
+// at the layer's middle
+float LayerCover(vec3 dir)
+{
+    vec3 middle = dir * (u_cloudSpan.x + 0.5 * u_cloudSpan.y);
+    vec3 weather = WeatherAt(middle);
+    vec3 low = middle * u_cloudFollow.w;
+    float weatherLod = log2(max(max(length(dFdx(weather)), length(dFdy(weather))) * u_cloudSpan.w, 1e-8));
+    float lowLod = log2(max(max(length(dFdx(low)), length(dFdy(low))) * u_cloudSpan.w, 1e-8));
+
+    float depth = 0.0;
+    for (int i = 0; i < LAYER_SAMPLES; i++)
+    {
+        if (float(i) >= u_cloudFollow.y) break;
+        float h = (float(i) + 0.5) / u_cloudFollow.y;
+        vec3 p = dir * (u_cloudSpan.x + h * u_cloudSpan.y);
+        vec4 profile = u_cloudProfile;
+        float gradient = saturate((h - profile.x) / max(profile.y - profile.x, 1e-4)) *
+                         saturate((profile.w - h) / max(profile.w - profile.z, 1e-4));
+        vec4 weatherSample = texture3DLod(s_cloudShape, WeatherAt(p) + u_cloudWind.xyz * 0.13, weatherLod);
+        vec3 warp = (weatherSample.rba - 0.5) * 1.5;
+        vec4 shape = texture3DLod(s_cloudShape, p * u_cloudFollow.w + u_cloudWind.xyz + warp, lowLod);
+        float fbm = shape.g * 0.625 + shape.b * 0.25 + shape.a * 0.125;
+        float base = saturate((shape.r - (fbm - 1.0)) / (2.0 - fbm)) * gradient;
+        float coverage = saturate(u_cloudFollow.z * (weatherSample.g * 2.4 - 0.2));
+        depth += saturate((base - (1.0 - coverage)) / max(coverage, 1e-4));
+    }
+    return 1.0 - exp(-depth * u_cloudSpan.z);
+}
 
 // The game's atan2(y, x)
 float ShellAtan2(float y, float x)
@@ -79,6 +125,18 @@ void main()
         sin(pow(max(texture2D(s_cloudMap, uv3).x, 0.0), u_cloudShape.z) * 0.785398);
     float cover = smoothstep(0.05, 0.8, clamp(clouds + cover_term, 0.0, 1.0) *
                                             (clamp(u_cloudLayers.w, -0.9, 0.0) + 1.0));
+    // Following the layer: its clouds' cover, and their brightness in the
+    // map's range (three reads, each at most sin(pi / 4)); the map's bumps
+    // don't fit their shapes, so they flatten out
+    float follow = u_cloudFollow.x;
+    float bumps = 1.0;
+    if (follow > 0.0)
+    {
+        float layer = LayerCover(n);
+        cover = mix(cover, layer, follow);
+        clouds = mix(clouds, layer * 3.0 * 0.70710678, follow);
+        bumps = 1.0 - follow;
+    }
 
     // Thinner towards the rim, by the cover term; shown with altitude
     vec3 to_view = normalize(v_worldPos - mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz);
@@ -99,6 +157,7 @@ void main()
     vec3 north = cross(n, east);
     vec2 bump = texture2D(s_cloudNormalMap, uv3).xy * 1.9921875 - 1.0;
     bump.x *= mirror;
+    bump *= bumps;
     vec3 bent = east * bump.x + north * bump.y + n * sqrt(max(1.0 - bump.x * bump.x - bump.y * bump.y, 0.0));
     vec3 L = normalize(-u_dirLight_direction[0].xyz);
     float lit = clamp(dot(normalize(bent), L), 0.0, 1.0);

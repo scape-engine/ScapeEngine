@@ -586,7 +586,7 @@ const char* HierarchyPanel::EntityDataIcon(const HierarchyItem& item) const {
   if (e.Has<PointLightComponent>() || e.Has<DirectionalLightComponent>() ||
       e.Has<SkyLightComponent>() || e.Has<SkyAtmosphereComponent>())
     return ICON_FA_SUN;
-  if (e.Has<VolumetricCloudComponent>())
+  if (e.Has<VolumetricCloudComponent>() || e.Has<HeightFogComponent>())
     return ICON_FA_CLOUD;
   if (e.Has<MeshRendererComponent>())
     return ICON_FA_DRAW_POLYGON;
@@ -708,6 +708,10 @@ void HierarchyPanel::RenderPopupMenu() {
       if (PopupMenu::ItemLight("Volumetric Cloud"))
         CreateEntity("Volumetric Cloud", [](Entity e) {
           ECS::Main().Add<VolumetricCloudComponent>(e);
+        });
+      if (PopupMenu::ItemLight("Height Fog"))
+        CreateEntity("Height Fog", [](Entity e) {
+          ECS::Main().Add<HeightFogComponent>(e);
         });
 
       PopupMenu::EndMenu();

@@ -122,6 +122,32 @@ std::vector<uint8_t> Shape(int size) {
   return texels;
 }
 
+std::vector<uint8_t> WithMips(std::vector<uint8_t> texels, int size) {
+  size_t from = 0;
+  for (int s = size; s > 1; s /= 2) {
+    const int half = s / 2;
+    const size_t to = texels.size();
+    texels.resize(to + size_t(half) * half * half * 4);
+    for (int z = 0; z < half; ++z)
+      for (int y = 0; y < half; ++y)
+        for (int x = 0; x < half; ++x)
+          for (int c = 0; c < 4; ++c) {
+            int sum = 4;
+            for (int i = 0; i < 8; ++i)
+              sum += texels[from + ((size_t(z * 2 + (i >> 2)) * s +
+                                     (y * 2 + ((i >> 1) & 1))) *
+                                        s +
+                                    (x * 2 + (i & 1))) *
+                                       4 +
+                                   c];
+            texels[to + ((size_t(z) * half + y) * half + x) * 4 + c] =
+                uint8_t(sum / 8);
+          }
+    from = to;
+  }
+  return texels;
+}
+
 std::vector<uint8_t> Detail(int size) {
   std::vector<uint8_t> texels(size_t(size) * size * size * 4);
   Jobs::ForEach(size_t(size), [&](size_t z) {

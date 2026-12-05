@@ -22,6 +22,7 @@
 #include "engine/ecs/components/hlod_component.h"
 #include "engine/ecs/components/mesh_renderer_component.h"
 #include "engine/ecs/components/procedural_instance_component.h"
+#include "engine/ecs/components/height_fog_component.h"
 #include "engine/ecs/components/sky_atmosphere_component.h"
 #include "engine/ecs/components/volume_component.h"
 #include "engine/ecs/components/volumetric_cloud_component.h"
@@ -30,6 +31,7 @@
 #include "engine/paging/frame_budget.h"
 #include "engine/paging/jobs.h"
 #include "engine/paging/viewers.h"
+#include "engine/renderer/clouds/volumetric_cloud_pass.h"
 #include "engine/renderer/material/material_registry.h"
 #include "engine/renderer/skybox/atmosphere.h"
 #include "engine/renderer/texture/texture_registry.h"
@@ -133,28 +135,93 @@ VolumetricCloudComponent ScaledClouds(const VolumetricCloudComponent& clouds,
   return scaled;
 }
 
+HeightFogComponent ScaledFog(const HeightFogComponent& fog, float scale) {
+  HeightFogComponent scaled = fog;
+  scaled.height_band_ *= scale;
+  scaled.fade_altitude_ *= scale;
+  scaled.fade_length_ *= scale;
+  scaled.density_ /= scale;
+  scaled.far_density_ /= scale;
+  scaled.height_density_ /= scale;
+  scaled.height_fade_out_ /= scale;
+  return scaled;
+}
+
 static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
-                    float radius, float cover,
+                    float radius, float sea_level, float cover,
                     const nlohmann::json* overrides) {
   auto& atmosphere = ecs.Get<SkyAtmosphereComponent>(sky);
   auto& clouds = ecs.Get<VolumetricCloudComponent>(sky);
+  auto& fog = ecs.Get<HeightFogComponent>(sky);
   atmosphere = stage.atmosphere;
   clouds = stage.clouds;
+  fog = stage.fog_settings;
   if (stage.content_cover && cover >= 0.0f)
     clouds.coverage_ = cover;
   if (overrides) {
-    nlohmann::json settings = {{"atmosphere", atmosphere},
-                               {"clouds", clouds}};
+    nlohmann::json settings = {
+        {"atmosphere", atmosphere}, {"clouds", clouds}, {"fog", fog}};
     settings.merge_patch(*overrides);
     atmosphere = settings["atmosphere"].get<SkyAtmosphereComponent>();
     clouds = settings["clouds"].get<VolumetricCloudComponent>();
+    fog = settings["fog"].get<HeightFogComponent>();
   }
+  fog.enabled_ = fog.enabled_ && stage.fog;
+  fog.sea_level_ = sea_level;
+  const float scale = CloudScale(clouds, radius, stage.cloud_reference_radius,
+                                 stage.cloud_min_gap);
+  fog = ScaledFog(fog, scale);
   clouds = ScaledClouds(clouds, radius, stage.cloud_reference_radius,
                         stage.cloud_min_gap);
   atmosphere.transform_mode_ =
       AtmosphereTransformMode::PlanetCenterAtComponentTransform;
   atmosphere.ground_radius_ = radius;
   clouds.planet_radius_ = radius;
+}
+
+// A planet's sky entity lit and fogged from its blended colours (`sky`:
+// AtmosphereShellFor's), as SkyStage's colour settings say; the content's
+// fogs scaled by `fog_scale` (CloudScale)
+static void _SkyFromColours(ECS& ecs, Entity entity, const SkyStage& stage,
+                            const Worldgen::SkyColours& colours,
+                            const Worldgen::AtmosphereShell& sky,
+                            const std::optional<Worldgen::FogSets>& sets,
+                            bool extreme, float storm, float fog_scale) {
+  if (stage.cloud_colours) {
+    auto& clouds = ecs.Get<VolumetricCloudComponent>(entity);
+    const Worldgen::Colour ambient = Worldgen::CloudAmbient(
+        colours, stage.cloud_ambient_factor, stage.cloud_ambient);
+    clouds.fixed_ambient_ = true;
+    clouds.ambient_colour_ =
+        glm::vec3(ambient.r, ambient.g, ambient.b) * stage.cloud_ambient_scale;
+  }
+  if (stage.light_colour) {
+    float light[4];
+    Worldgen::Linear(colours.light, 1.0f, light);
+    ecs.Get<SkyAtmosphereComponent>(entity).sun_tint_ = glm::make_vec3(light);
+  }
+  if (stage.fog && stage.fog_colours) {
+    auto& fog = ecs.Get<HeightFogComponent>(entity);
+    // TODO: toward the flight fog while flying
+    const Worldgen::FogParams params = Worldgen::FogParamsFor(
+        colours, sets ? Worldgen::FogAt(*sets, extreme, 0.0f, storm)
+                      : Worldgen::FogSettings{});
+    fog.colour_ = glm::make_vec3(params.colour);
+    fog.far_colour_ = glm::make_vec3(sky.horizon);
+    fog.height_colour_ = glm::make_vec3(params.height_colour);
+    if (sets) {
+      fog.density_ = params.params[0];
+      fog.max_opacity_ = params.params[1];
+      fog.far_density_ = params.params[2];
+      fog.far_max_ = params.params[3];
+      fog.height_fade_out_ = params.height_colour[3];
+      fog.height_density_ = params.height_params[0];
+      fog.height_offset_ = params.height_params[1];
+      fog.height_band_ = params.height_params[2];
+      fog.height_max_ = params.height_params[3];
+      fog = ScaledFog(fog, fog_scale);
+    }
+  }
 }
 
 static uint64_t _CellKey(const Worldgen::PlanetCell& cell) {
@@ -769,6 +836,14 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
                              state.cloud_cover.event_cover, state.atmosphere);
     cloud.layers = glm::make_vec4(params.layers);
     cloud.shape = glm::make_vec4(params.shape);
+    // Following the volumetric layer: its settings as its sky entity has
+    // them (made with the planet, so from space too) and its wind now
+    if (cloud.follow_layer > 0.0f && ecs.Reg().valid(state.sky)) {
+      cloud.layer = ecs.Get<VolumetricCloudComponent>(state.sky);
+      cloud.layer_ground = state.sky_radius;
+      cloud.layer_offset = VolumetricClouds::WindOffset(
+          cloud.layer.wind_, cloud.layer.shape_scale_, Time::Now());
+    }
     if (state.cloud_material == INVALID_MATERIAL || textures_changed ||
         !(cloud == state.cloud_data)) {
       for (const bool shade : {false, true}) {
@@ -786,11 +861,21 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
     shell(state.cloud_shell, "Cloud Shell", "cloud_shell",
           1.0f + cloud.height, state.cloud_material);
     shell(state.cloud_shade, "Cloud Shade", "cloud_shade",
-          1.0f + cloud.height * cloud.shade_height, state.shade_material);
+          1.0f + std::max(cloud.height - cloud.shade_gap, 0.0f),
+          state.shade_material);
   }
 
   AtmosphereShellMaterialData air = stage.air;
   air.radius = radius;
+  // Its heights scaled as the cloud shell's
+  const float air_scale =
+      CloudScale(generator.sky.clouds, planet_radius,
+                 generator.sky.cloud_reference_radius,
+                 generator.sky.cloud_min_gap);
+  air.fade_altitude *= air_scale;
+  air.fade_length *= air_scale;
+  air.fog_fade_height *= air_scale;
+  air.fog_fade_length *= air_scale;
   if (stage.sky_colours) {
     // For the nearest viewer: how low the sun stands from where it is and
     // its height over the radius (none: from far off, the day colours)
@@ -846,14 +931,20 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
           kinds[kind].colours)
         event = &*kinds[kind].colours;
     }
+    // TODO: the storm's cloud colours (Worldgen::StormClouds)
+    const Worldgen::SkyColours colours = Worldgen::BlendSkyColours(
+        stage.day, stage.dusk, night, blend, state.atmosphere, extreme, event,
+        generator.weather_event_strength);
     const Worldgen::AtmosphereShell sky = Worldgen::AtmosphereShellFor(
-        Worldgen::BlendSkyColours(stage.day, stage.dusk, night, blend,
-                                  state.atmosphere, extreme, event,
-                                  generator.weather_event_strength),
+        colours,
         Worldgen::ShadingAt(stage.weather_shading && state.weather_shading
                                 ? *state.weather_shading
                                 : stage.shading,
                             blend));
+    if (ecs.Reg().valid(state.sky))
+      _SkyFromColours(ecs, state.sky, generator.sky, colours, sky,
+                      state.fog_sets, state.extreme_weather,
+                      generator.weather_event_strength, air_scale);
     air.sky_colour = glm::make_vec4(sky.sky);
     air.sky_upper_colour = glm::make_vec4(sky.sky_upper);
     air.sky_solar_colour = glm::make_vec4(sky.sky_solar);
@@ -1272,6 +1363,8 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     state.night_hue.reset();
     state.weather_shading.reset();
     state.extreme_colours.reset();
+    state.fog_sets.reset();
+    state.extreme_weather = false;
     state.cloud_cover = {};
     generator.water_state = generator.water_state_from = -1;
     state.weather_events = {.never = true};
@@ -1302,6 +1395,8 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       {
         state.weather_shading =
             planet.weather_types[built.weather.weather].sky_shading;
+        state.fog_sets = planet.weather_types[built.weather.weather].fog;
+        state.extreme_weather = built.weather.extreme == 1;
         if (built.weather.extreme == 1)
           state.extreme_colours =
               planet.weather_types[built.weather.weather].extreme_colours;
@@ -1365,6 +1460,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
         ecs.Add<ProceduralInstanceComponent>(sky, volume, "sky");
         ecs.Add<SkyAtmosphereComponent>(sky);
         ecs.Add<VolumetricCloudComponent>(sky);
+        ecs.Add<HeightFogComponent>(sky);
         state.sky = sky;
         state.sky_radius = content->radius;
         state.sky_cover =
@@ -1494,8 +1590,8 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       if (const auto it = state.edits->settings_.find("sky");
           it != state.edits->settings_.end())
         overrides = &it->second;
-    _SetSky(ecs, state.sky, generator.sky, state.sky_radius, state.sky_cover,
-            overrides);
+    _SetSky(ecs, state.sky, generator.sky, state.sky_radius,
+            state.far_data.liquid_level, state.sky_cover, overrides);
   }
   if (!state.content || !state.active) {
     generator.loaded_regions = generator.queued_regions =

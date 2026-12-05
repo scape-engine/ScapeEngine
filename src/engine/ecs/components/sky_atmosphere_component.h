@@ -54,6 +54,9 @@ struct SkyAtmosphereComponent {
   // default; another gives a planet a sun of its own, e.g. a scene with one
   // planet). Without such a light, the Atmosphere Sun as before
   int sun_index_ = 0;
+  // Times the light of its suns wherever this sky is the one shown (the
+  // nearest): a planet's own light colour, e.g. the reference game's
+  glm::vec3 sun_tint_ = glm::vec3(1.0f);
   SunLighting sun_lighting_ = SunLighting::Position;
   // With Position, every sun of the system lights it (a planet of a binary
   // system lit by both); off, only the main one. With Direction only the

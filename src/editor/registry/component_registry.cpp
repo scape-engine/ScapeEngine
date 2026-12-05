@@ -150,6 +150,10 @@ void Create() {
       "Volumetric Cloud", InspectableComponents::DrawVolumetricCloudComponent,
       std::nullopt, true);
 
+  RegisterComponent<HeightFogComponent>(
+      "Height Fog", InspectableComponents::DrawHeightFogComponent,
+      std::nullopt, true);
+
   RegisterComponent<VolumeComponent>(
       "Volume", InspectableComponents::DrawVolumeComponent, std::nullopt, true);
 

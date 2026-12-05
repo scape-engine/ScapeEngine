@@ -28,6 +28,10 @@ std::vector<uint8_t> Shape(int size);
 // The eroding detail, size³ RGBA8: RGB = Worley octaves, A = 255
 std::vector<uint8_t> Detail(int size);
 
+// A size³ RGBA8 volume followed by its mips, each the last halved (2x2x2
+// texels averaged), down to 1³
+std::vector<uint8_t> WithMips(std::vector<uint8_t> texels, int size);
+
 }  // namespace CloudNoise
 
 #endif  // CLOUD_NOISE_H

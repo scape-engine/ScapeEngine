@@ -3,6 +3,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "engine/ecs/components/height_fog_component.h"
 #include "engine/ecs/components/sky_atmosphere_component.h"
 #include "engine/ecs/components/volumetric_cloud_component.h"
 #include "engine/scene/glm_json.h"
@@ -21,13 +22,19 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     atmosphere_height_, ground_albedo_, rayleigh_scattering_,
     rayleigh_scattering_scale_, rayleigh_scale_height_, mie_scattering_,
     mie_scattering_scale_, mie_absorption_scale_, mie_anisotropy_,
-    mie_scale_height_, sun_index_, sun_lighting_, all_suns_)
+    mie_scale_height_, sun_index_, sun_tint_, sun_lighting_, all_suns_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     VolumetricCloudComponent, enabled_, layer_bottom_altitude_, layer_height_,
     height_profile_, planet_radius_, coverage_, density_, shape_scale_, detail_scale_,
-    detail_strength_, wind_, albedo_, phase_g_, phase_g2_, phase_blend_,
+    detail_strength_, wind_, albedo_, fixed_ambient_, ambient_colour_,
+    phase_g_, phase_g2_, phase_blend_,
     multi_scattering_contribution_, multi_scattering_occlusion_,
     multi_scattering_eccentricity_, tracing_max_distance_,
     view_sample_count_scale_, fade_altitude_, fade_length_)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
+    HeightFogComponent, enabled_, colour_, density_, max_opacity_, far_colour_,
+    far_density_, far_max_, height_colour_, height_density_, height_offset_,
+    height_band_, height_max_, height_fade_out_, sea_level_, shell_scale_,
+    fade_altitude_, fade_length_, planet_radius_)
 
 #endif  // SKY_JSON_H

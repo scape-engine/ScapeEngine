@@ -518,8 +518,9 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                        0.0f, 1e7f, "%.0f m",
                        "The planet radius the clouds' lengths are given "
                        "for: each planet scales them by its radius over "
-                       "this, the same layer in proportion. 0: as given "
-                       "on any planet (the reference game: 64512 on its "
+                       "this, the same layer in proportion (the fog and "
+                       "the far shells' heights too). 0: as given on any "
+                       "planet (the reference game: 64512 on its "
                        "smallest)");
     IMComponents::BeginDisabledIf(sky.cloud_reference_radius <= 0.0f,
                                   "Not scaled (Reference Radius 0)");
@@ -529,13 +530,51 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                        "layer's bottom; the layer is scaled up to keep it, "
                        "so it never sits on the terrain");
     IMComponents::EndDisabledIf();
+
+    const bool blended = planet.far_sky.sky_colours;
+    const char* unblended = "The Far Sky stage's Sky Colours is off: no "
+                            "blended colours";
+    IMComponents::BeginDisabledIf(!blended, unblended);
+    IMComponents::Input("Cloud Colours", sky.cloud_colours,
+                        "The layer's ambient from the blended cloud "
+                        "colours, as the reference game lights its clouds");
+    IMComponents::BeginDisabledIf(!sky.cloud_colours, "Cloud Colours is off");
+    IMComponents::Drag("Ambient Scale", sky.cloud_ambient_scale, 0.001f, 0.0f,
+                       10.0f, "%.4f",
+                       "Times the cloud colour, per unit of the sun's light "
+                       "(the game: half its colour against a light of 7)");
+    IMComponents::Slider("Ambient Factor", sky.cloud_ambient_factor, 0.0f,
+                         1.0f, "%.2f",
+                         "Between the second cloud colour (0.5 and under) "
+                         "and the first (1)");
+    IMComponents::Drag("Ambient Brightness", sky.cloud_ambient.scale, 0.01f,
+                       0.0f, 10.0f, "%.3f");
+    IMComponents::Drag("Ambient Gamma", sky.cloud_ambient.gamma, 0.01f, 0.1f,
+                       5.0f, "%.2f", "The cloud colours are raised to it");
+    IMComponents::EndDisabledIf();
+    IMComponents::Input("Light Colour", sky.light_colour,
+                        "The blended light colour tints the suns' light "
+                        "while this planet's sky is shown");
+    IMComponents::EndDisabledIf();
+    IMComponents::Input("Fog", sky.fog,
+                        "A Height Fog round the planet, its settings on "
+                        "the Sky entity");
+    IMComponents::BeginDisabledIf(!sky.fog, "Fog is off");
+    IMComponents::BeginDisabledIf(!blended, unblended);
+    IMComponents::Input("Fog Colours", sky.fog_colours,
+                        "Its colours from the blend and, with the planet "
+                        "content's weather fogs, its densities too, toward "
+                        "the storm's in a weather event");
+    IMComponents::EndDisabledIf();
+    IMComponents::EndDisabledIf();
     const Entity sky_entity = _StageEntity(planet, "sky");
     IMComponents::BeginDisabledIf(sky_entity == entt::null,
                                   "The planet has no sky yet (no content "
                                   "radius, or still loading)");
     if (IMComponents::ButtonBig("Edit Sky",
                                 "Selects the planet's Sky entity: its "
-                                "atmosphere and clouds, for this planet only"))
+                                "atmosphere, clouds and fog, for this planet "
+                                "only"))
       Runtime::State().SelectEntity(sky_entity);
     IMComponents::EndDisabledIf();
   }
@@ -688,6 +727,20 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
           "On: the map scaled as the volumetric cloud layer is, its clouds "
           "the size they are next to the layer's on the reference planet. "
           "Off: the map scale as it is");
+      edited |= IMComponents::Slider(
+          "Follow Cloud Layer", cloud.follow_layer, 0.0f, 1.0f, "%.2f",
+          "How much the cover follows the volumetric cloud layer's clouds: "
+          "0 the cloud map's alone (the game's), 1 clouds only where the "
+          "layer has them. Read from the layer's settings, so it shows from "
+          "space before the layer is ever drawn");
+      if (cloud.follow_layer <= 0.0f)
+        ImGui::BeginDisabled();
+      edited |= IMComponents::Slider(
+          "Layer Samples", cloud.layer_samples, 1, 16,
+          "Heights of the layer read through, bottom to top (more: closer "
+          "to its look, slower)");
+      if (cloud.follow_layer <= 0.0f)
+        ImGui::EndDisabled();
       edited |= IMComponents::ColorPicker("Colour", cloud.colour,
                                           "Tints the clouds by its hue");
       edited |= IMComponents::ColorPicker("Ambient", cloud.ambient,
@@ -717,10 +770,10 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
       edited |= IMComponents::Slider("Shade Cover", cloud.shade_cover, 0.01f,
                                      1.0f, "%.2f",
                                      "The cloud cover the shade is full at");
-      edited |= IMComponents::Slider(
-          "Shade Height", cloud.shade_height, 0.0f, 1.0f, "%.2f",
-          "Its height over the radius, a share of the clouds' (the game's: "
-          "half)");
+      edited |= IMComponents::Drag(
+          "Shade Gap", cloud.shade_gap, 0.0005f, 0.0f, 1.0f, "%.4f",
+          "How far under the clouds the shade is, a share of the radius "
+          "(the game's: 0.005). Never under the radius");
       edited |= IMComponents::Slider("Shade Order", cloud.shade_order, -8, 8,
                                      "Blended draws go lowest first");
       Worldgen::CloudCoverRules& rules = sky.cover_rules;
@@ -886,6 +939,11 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                                    "over this and the fade length");
       edited |= IMComponents::Drag("Fade Length", air.fade_length, 10.0f, 1.0f,
                                    1e6f, "%.0f m");
+      edited |= IMComponents::Input(
+          "Fade In", air.fade_in,
+          "Shown from the fade altitude + length up, as the cloud shell. "
+          "Off: at every height (the game's shader); on a small planet the "
+          "viewer rises out of it near the ground and sees its edge as a band");
       edited |= IMComponents::Drag("Fog Fade Height", air.fog_fade_height,
                                    10.0f, 0.0f, 1e6f, "%.0f m",
                                    "Where the ground colours fade into "

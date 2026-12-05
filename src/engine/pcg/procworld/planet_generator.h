@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/ecs/components/height_fog_component.h"
 #include "engine/ecs/components/sky_atmosphere_component.h"
 #include "engine/ecs/components/volumetric_cloud_component.h"
 #include "engine/pcg/generator_base.h"
@@ -207,12 +208,39 @@ struct SkyStage : PCG::Stage {
   }();
   // The planet radius the clouds' lengths are given for: each planet scales
   // them by its radius over this, so a small planet gets the same layer in
-  // proportion. 0: as given on any planet (the reference game's, whose
+  // proportion (the fog and the far shells' heights too). 0: as given on any planet (the reference game's, whose
   // smallest planets are 64512 m)
   float cloud_reference_radius = 0.0f;
   // The least gap between the ground and a scaled layer's bottom (m); the
   // layer is scaled up to keep it, so it never sits on the terrain
   float cloud_min_gap = 150.0f;
+
+  // From the far sky's blended colours (its sky_colours on), as the
+  // reference game lights its planets: the layer's ambient from the cloud
+  // colours (CloudAmbient) times cloud_ambient_scale (the game's layer
+  // takes half its cloud colour against a light of 7), blended between them
+  // by cloud_ambient_factor (1: the first cloud colour)
+  // TODO: the game's factor is set at runtime (env +8), not traced
+  bool cloud_colours = true;
+  Worldgen::CloudAmbientRules cloud_ambient;
+  float cloud_ambient_scale = 0.5f / 7.0f;
+  float cloud_ambient_factor = 1.0f;
+  // The blended light colour as the sky's sun tint (linear, as the game's)
+  bool light_colour = true;
+  // A fog round the planet (HeightFogComponent). With fog_colours and the
+  // far sky's blended colours, its colours and densities are the game's:
+  // the weather type's fogs (the content's; none: `fog`'s own) toward the
+  // storm's by a weather event's strength, colours from the blend and the
+  // far colour the sky's horizon (only the colours without the content's
+  // fogs). Its sea level is the planet's. With a cloud_reference_radius
+  // it scales as the clouds do (ScaledFog); its sphere stays a share of the
+  // radius
+  // TODO: which fog lengths follow a small planet's radius (its sphere
+  // scaled to the reference planet's depth shows as a ball from space
+  // unless the fog fades with altitude)
+  bool fog = true;
+  bool fog_colours = true;
+  HeightFogComponent fog_settings;
 };
 
 // What ScaledClouds scales `clouds` by on a planet of `radius`: radius /
@@ -226,6 +254,11 @@ float CloudScale(const VolumetricCloudComponent& clouds, float radius,
 VolumetricCloudComponent ScaledClouds(const VolumetricCloudComponent& clouds,
                                       float radius, float reference,
                                       float min_gap);
+
+// `fog` scaled as the clouds are (`scale`: CloudScale): its height band
+// and fade heights times it, its densities over it, so it thickens over the
+// same share of the scaled layer
+HeightFogComponent ScaledFog(const HeightFogComponent& fog, float scale);
 
 // A volume's worldgen planet: regions of its content (JSON, project-relative)
 // load around the viewers, finer the closer they are, and its stages make

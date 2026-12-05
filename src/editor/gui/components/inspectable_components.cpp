@@ -522,6 +522,9 @@ void DrawSkyAtmosphereSettings(SkyAtmosphereComponent& atmosphere,
                      100.0f, 1.0f, 1.0e8f, "%.0f m",
                      "From the ground to the top of the air");
   IMComponents::ColorPicker("Ground Albedo", atmosphere.ground_albedo_);
+  IMComponents::ColorPicker("Sun Tint", atmosphere.sun_tint_,
+                            "Times its suns' light while this sky is shown: "
+                            "the planet's own light colour");
 
   _SpacingS();
   _Headline("Rayleigh");
@@ -610,6 +613,14 @@ void DrawVolumetricCloudSettings(VolumetricCloudComponent& clouds,
   _SpacingS();
   _Headline("Lighting");
   IMComponents::ColorPicker("Albedo", clouds.albedo_);
+  IMComponents::Input("Fixed Ambient", clouds.fixed_ambient_,
+                      "The light from the sky round the clouds is the "
+                      "colour below; off: the air's sky light");
+  IMComponents::BeginDisabledIf(!clouds.fixed_ambient_,
+                                "Fixed Ambient is off: the air's sky light");
+  IMComponents::ColorPicker("Ambient Colour", clouds.ambient_colour_,
+                            "Per unit of the sun's light");
+  IMComponents::EndDisabledIf();
   IMComponents::Slider("Phase G", clouds.phase_g_, -0.999f, 0.999f, "%.3f",
                        "Forward lobe: the silver lining towards the sun");
   IMComponents::Slider("Phase G2", clouds.phase_g2_, -0.999f, 0.999f,
@@ -643,6 +654,69 @@ void DrawVolumetricCloudSettings(VolumetricCloudComponent& clouds,
                      "viewer rises past this");
   IMComponents::Drag("Fade Length", clouds.fade_length_, 10.0f, 0.0f, 1.0e7f,
                      "%.0f m", "Over which it fades out; 0: never");
+}
+
+void DrawHeightFogComponent(Entity entity, HeightFogComponent& fog) {
+  bool removed = false;
+
+  if (_BeginComponent("Height Fog", 0, &fog.enabled_, &removed)) {
+    DrawHeightFogSettings(fog, FindOrigin(entity).volume == entt::null);
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<HeightFogComponent>(entity);
+}
+
+void DrawHeightFogSettings(HeightFogComponent& fog, bool placement) {
+  _Headline("Distance Fog");
+  IMComponents::ColorPicker("Colour", fog.colour_);
+  IMComponents::Drag("Density", fog.density_, 0.00001f, 0.0f, 1.0f,
+                     "%.5f /m",
+                     "Opacity 1 - exp(-(distance x density)^2) along the "
+                     "view ray");
+  IMComponents::Slider("Max Opacity", fog.max_opacity_, 0.0f, 1.0f, "%.2f");
+  IMComponents::ColorPicker("Far Colour", fog.far_colour_,
+                            "What the fog's colour turns toward far off");
+  IMComponents::Drag("Far Density", fog.far_density_, 0.00001f, 0.0f, 1.0f,
+                     "%.5f /m", "How soon it turns");
+  IMComponents::Slider("Far Max", fog.far_max_, 0.0f, 1.0f, "%.2f",
+                       "How far it turns");
+
+  _SpacingS();
+  _Headline("Height Fog");
+  IMComponents::ColorPicker("Height Colour", fog.height_colour_);
+  IMComponents::Drag("Height Density", fog.height_density_, 0.00001f, 0.0f,
+                     1.0f, "%.5f /m");
+  IMComponents::Drag("Height Offset", fog.height_offset_, 0.01f, -10.0f,
+                     10.0f, "%.2f",
+                     "Taken off the exponent: thicker near the viewer");
+  IMComponents::Drag("Height Band", fog.height_band_, 1.0f, 0.0f, 1.0e6f,
+                     "%.0f m",
+                     "In full with the viewer at the ground (or the sea), "
+                     "gone this far above or below it");
+  IMComponents::Slider("Height Max", fog.height_max_, 0.0f, 1.0f, "%.2f");
+  IMComponents::Drag("Height Fade Out", fog.height_fade_out_, 0.0001f, 0.0f,
+                     1.0f, "%.4f /m", "How soon its colour shows");
+  IMComponents::Drag("Sea Level", fog.sea_level_, 1.0f, -1.0e6f, 1.0e6f,
+                     "%.0f m", "Over the ground radius");
+
+  _SpacingS();
+  _Headline("Planet");
+  IMComponents::Drag("Shell Scale", fog.shell_scale_, 0.001f, 1.0f, 10.0f,
+                     "%.3f", "Of the ground radius: no fog beyond it");
+  IMComponents::Drag("Fade Altitude", fog.fade_altitude_, 10.0f, 0.0f, 1.0e7f,
+                     "%.0f m",
+                     "Over the ground: the fog fades out as the viewer "
+                     "rises from here over the fade length");
+  IMComponents::Drag("Fade Length", fog.fade_length_, 10.0f, 0.0f, 1.0e7f,
+                     "%.0f m", "0: never faded");
+  if (placement)
+    IMComponents::Drag("Planet Radius", fog.planet_radius_, 1000.0f, 1.0f,
+                       1.0e9f, "%.0f m",
+                       "Without a Sky Atmosphere on this entity: the "
+                       "ground's radius, the ground at the entity. With "
+                       "one, its planet is used");
 }
 
 void DrawSkylightComponent(Entity entity, SkyLightComponent& skylight) {

@@ -218,6 +218,10 @@ private:
     // Its weather type's colours in extreme weather (none: not extreme, or
     // none given)
     std::optional<Worldgen::SkyColourModifiers> extreme_colours;
+    // Its weather type's fogs (none: none given) and whether its weather is
+    // extreme
+    std::optional<Worldgen::FogSets> fog_sets;
+    bool extreme_weather = false;
     Worldgen::CloudCoverState cloud_cover;
     Entity cloud_shell = entt::null;
     Entity cloud_shade = entt::null;

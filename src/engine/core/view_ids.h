@@ -44,22 +44,24 @@ constexpr uint8_t PREVIEW_PASS_MAX = 147;
 
 // After the opaque scene: water reads its depth and colour
 constexpr uint8_t WATER_PASS = 148;
+// A planet's fog over the scene, before its clouds
+constexpr uint8_t FOG = 149;
 
 // Clouds: ray-marched and accumulated over frames (offscreen), then
 // blended over the scene and its water
-constexpr uint8_t CLOUDS = 149;
-constexpr uint8_t CLOUD_TEMPORAL = 150;
-constexpr uint8_t CLOUD_COMPOSITE = 151;
+constexpr uint8_t CLOUDS = 150;
+constexpr uint8_t CLOUD_TEMPORAL = 151;
+constexpr uint8_t CLOUD_COMPOSITE = 152;
 // Editor selection, grid and gizmos, on top of everything in the scene
-constexpr uint8_t SCENE_OVERLAY = 152;
+constexpr uint8_t SCENE_OVERLAY = 153;
 
 // What shows at a pixel (PickPass): its draws, then the copy read back (a
 // view's blits run before its draws)
-constexpr uint8_t PICK = 153;
-constexpr uint8_t PICK_READ = 154;
+constexpr uint8_t PICK = 154;
+constexpr uint8_t PICK_READ = 155;
 
 // Editor windows dragged out of the main one, each its own swap chain
-constexpr uint8_t UI_WINDOW_BASE = 155;
+constexpr uint8_t UI_WINDOW_BASE = 156;
 constexpr uint8_t UI_WINDOW_MAX = 253;
 
 // miscellaneous
@@ -67,8 +69,8 @@ constexpr uint8_t UI = 254;
 constexpr uint8_t COUNT = 255;
 
 /// every pass that is rendered into scene_framebuffer_
-inline constexpr std::array<uint8_t, 7> kSceneViews = {
-    SCENE_SKYBOX,  SCENE_TERRAIN,   WATER_PASS,   DEBUG_PASS,
-    SCENE_FORWARD, CLOUD_COMPOSITE, SCENE_OVERLAY};
+inline constexpr std::array<uint8_t, 8> kSceneViews = {
+    SCENE_SKYBOX,  SCENE_TERRAIN, WATER_PASS,      DEBUG_PASS,
+    SCENE_FORWARD, FOG,           CLOUD_COMPOSITE, SCENE_OVERLAY};
 
 }  // namespace ViewID

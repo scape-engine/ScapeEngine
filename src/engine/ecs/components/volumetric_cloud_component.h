@@ -32,6 +32,11 @@ struct VolumetricCloudComponent {
 
   // Lighting
   glm::vec3 albedo_ = glm::vec3(1.0f);
+  // On: the light from the sky round the clouds is this colour per unit of
+  // the sun's (a planet's cloud colours, as the reference game lights its
+  // clouds); off: the air's sky light
+  bool fixed_ambient_ = false;
+  glm::vec3 ambient_colour_ = glm::vec3(0.1f);
   float phase_g_ = 0.6f;    // forward lobe
   float phase_g2_ = -0.2f;  // back lobe
   float phase_blend_ = 0.5f;

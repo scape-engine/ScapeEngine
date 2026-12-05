@@ -57,6 +57,30 @@ CloudLayerView Gather(ECS& ecs, const glm::vec3& viewpoint) {
   return view;
 }
 
+glm::vec3 WindOffset(const glm::vec3& wind, float scale, double time) {
+  const glm::dvec3 moved = glm::dvec3(wind) * time / double(scale);
+  return glm::vec3(moved - glm::floor(moved));
+}
+
+static bgfx::TextureHandle shape_volume = BGFX_INVALID_HANDLE;
+
+bgfx::TextureHandle ShapeVolume() {
+  if (!bgfx::isValid(shape_volume)) {
+    const std::vector<uint8_t> texels =
+        CloudNoise::WithMips(CloudNoise::Shape(kShapeSize), kShapeSize);
+    shape_volume = bgfx::createTexture3D(
+        kShapeSize, kShapeSize, kShapeSize, true, bgfx::TextureFormat::RGBA8,
+        0, bgfx::copy(texels.data(), uint32_t(texels.size())));
+  }
+  return shape_volume;
+}
+
+void ReleaseShapeVolume() {
+  if (bgfx::isValid(shape_volume))
+    bgfx::destroy(shape_volume);
+  shape_volume = BGFX_INVALID_HANDLE;
+}
+
 }  // namespace VolumetricClouds
 
 void VolumetricCloudPass::Create() {
@@ -78,13 +102,12 @@ void VolumetricCloudPass::Create() {
   }
 
   // Tiled noise volumes, made once
-  const auto volume = [](uint16_t size, std::vector<uint8_t> texels) {
-    return bgfx::createTexture3D(
-        size, size, size, false, bgfx::TextureFormat::RGBA8, 0,
-        bgfx::copy(texels.data(), uint32_t(texels.size())));
-  };
-  shape_ = volume(kShapeSize, CloudNoise::Shape(kShapeSize));
-  detail_ = volume(kDetailSize, CloudNoise::Detail(kDetailSize));
+  VolumetricClouds::ShapeVolume();
+  const std::vector<uint8_t> detail = CloudNoise::Detail(kDetailSize);
+  detail_ = bgfx::createTexture3D(
+      kDetailSize, kDetailSize, kDetailSize, false,
+      bgfx::TextureFormat::RGBA8, 0,
+      bgfx::copy(detail.data(), uint32_t(detail.size())));
 
   const auto vec4 = [](const char* name, uint16_t count = 1) {
     return bgfx::createUniform(name, bgfx::UniformType::Vec4, count);
@@ -96,6 +119,7 @@ void VolumetricCloudPass::Create() {
   shape_params_ = vec4("u_cloudShape");
   wind_ = vec4("u_cloudWind");
   albedo_ = vec4("u_cloudAlbedo");
+  ambient_ = vec4("u_cloudAmbient");
   phase_ = vec4("u_cloudPhase");
   camera_ = vec4("u_cloudCamera");
   basis_ = vec4("u_cloudBasis", 4);
@@ -122,14 +146,15 @@ void VolumetricCloudPass::Destroy() {
   destroy(march_program_);
   destroy(composite_program_);
   destroy(temporal_program_);
-  destroy(shape_);
+  VolumetricClouds::ReleaseShapeVolume();
   destroy(detail_);
   destroy(sky_ambient_);
   destroy(target_);
   destroy(history_[0]);
   destroy(history_[1]);
   for (bgfx::UniformHandle* handle :
-       {&layer_, &shape_params_, &wind_, &albedo_, &phase_, &camera_, &basis_,
+       {&layer_, &shape_params_, &wind_, &albedo_, &ambient_, &phase_,
+        &camera_, &basis_,
         &screen_, &profile_, &depth_sampler_, &shape_sampler_, &detail_sampler_,
         &ambient_sampler_, &cloud_sampler_, &distance_sampler_,
         &history_sampler_, &temporal_, &reproject_})
@@ -201,12 +226,10 @@ void VolumetricCloudPass::Render(const CloudLayerView& layer,
 
   // The wind moves the noise, wrapped into a tile of each volume
   const double time = Time::Now();
-  const auto offset = [&](float scale) {
-    const glm::dvec3 moved = glm::dvec3(clouds.wind_) * time / double(scale);
-    return glm::vec3(moved - glm::floor(moved));
-  };
-  const glm::vec3 shape_offset = offset(clouds.shape_scale_);
-  const glm::vec3 detail_offset = offset(clouds.detail_scale_);
+  const glm::vec3 shape_offset =
+      VolumetricClouds::WindOffset(clouds.wind_, clouds.shape_scale_, time);
+  const glm::vec3 detail_offset =
+      VolumetricClouds::WindOffset(clouds.wind_, clouds.detail_scale_, time);
 
   const float bottom = layer.ground_radius + clouds.layer_bottom_altitude_;
   const float samples =
@@ -222,6 +245,10 @@ void VolumetricCloudPass::Render(const CloudLayerView& layer,
                          clouds.detail_strength_};
   const float albedo[4] = {clouds.albedo_.r, clouds.albedo_.g,
                            clouds.albedo_.b, clouds.phase_blend_};
+  const float ambient[4] = {clouds.ambient_colour_.r,
+                            clouds.ambient_colour_.g,
+                            clouds.ambient_colour_.b,
+                            clouds.fixed_ambient_ ? 1.0f : 0.0f};
   const float phase[4] = {clouds.phase_g_, clouds.phase_g2_,
                           clouds.multi_scattering_contribution_,
                           clouds.multi_scattering_occlusion_};
@@ -283,6 +310,7 @@ void VolumetricCloudPass::Render(const CloudLayerView& layer,
   bgfx::setUniform(shape_params_, shape);
   bgfx::setUniform(wind_, wind);
   bgfx::setUniform(albedo_, albedo);
+  bgfx::setUniform(ambient_, ambient);
   bgfx::setUniform(phase_, phase);
   bgfx::setUniform(camera_, camera_params);
   bgfx::setUniform(basis_, basis, 4);
@@ -293,7 +321,7 @@ void VolumetricCloudPass::Render(const CloudLayerView& layer,
       std::fmod(float(frame_) * 0.618034f, 1.0f), 0.0f, 0.0f, 0.0f};
   bgfx::setUniform(temporal_, march_temporal);
   bgfx::setTexture(0, depth_sampler_, depth, point_clamp);
-  bgfx::setTexture(1, shape_sampler_, shape_);
+  bgfx::setTexture(1, shape_sampler_, VolumetricClouds::ShapeVolume());
   bgfx::setTexture(2, detail_sampler_, detail_);
   bgfx::setTexture(3, ambient_sampler_, sky_ambient_);
   GlobalQuad::Submit(ViewID::CLOUDS, march_program_);

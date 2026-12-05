@@ -242,6 +242,7 @@ nlohmann::json SceneSerializer::Serialize(ECS& world, const fs::path& root) {
     _Write<DirectionalLightComponent>(world, entity, out, "directional_light");
     _Write<SkyAtmosphereComponent>(world, entity, out, "sky_atmosphere");
     _Write<VolumetricCloudComponent>(world, entity, out, "volumetric_cloud");
+    _Write<HeightFogComponent>(world, entity, out, "height_fog");
     _Write<PointLightComponent>(world, entity, out, "point_light");
     _Write<SpotlightComponent>(world, entity, out, "spotlight");
     _Write<SkyDiskComponent>(world, entity, out, "sky_disk");
@@ -313,6 +314,7 @@ nlohmann::json SceneSerializer::ComponentDefaults(const std::string& key) {
       {"directional_light", DirectionalLightComponent{}},
       {"sky_atmosphere", SkyAtmosphereComponent{}},
       {"volumetric_cloud", VolumetricCloudComponent{}},
+      {"height_fog", HeightFogComponent{}},
       {"point_light", PointLightComponent{}},
       {"spotlight", SpotlightComponent{}},
       {"sky_disk", SkyDiskComponent{}},
@@ -342,6 +344,7 @@ void SceneSerializer::ReadComponents(ECS& world, Entity entity,
   _Read<DirectionalLightComponent>(world, entity, in, "directional_light");
   _Read<SkyAtmosphereComponent>(world, entity, in, "sky_atmosphere");
   _Read<VolumetricCloudComponent>(world, entity, in, "volumetric_cloud");
+  _Read<HeightFogComponent>(world, entity, in, "height_fog");
   _Read<PointLightComponent>(world, entity, in, "point_light");
   _Read<SpotlightComponent>(world, entity, in, "spotlight");
   _Read<SkyDiskComponent>(world, entity, in, "sky_disk");

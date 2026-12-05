@@ -423,7 +423,8 @@ std::optional<SettingsTarget> _SettingsTarget(Entity entity) {
   // The stages whose entity takes overrides
   if (origin.volume == entt::null || origin.stage != "sky" ||
       !ecs.Has<SkyAtmosphereComponent>(entity) ||
-      !ecs.Has<VolumetricCloudComponent>(entity))
+      !ecs.Has<VolumetricCloudComponent>(entity) ||
+      !ecs.Has<HeightFogComponent>(entity))
     return std::nullopt;
   auto resource =
       EngineContext::resourceManager().GetResourceAs<PCG::GeneratorResource>(
@@ -463,7 +464,8 @@ std::optional<nlohmann::json> Settings(Entity entity) {
   auto& ecs = ECS::Main();
   return nlohmann::json{
       {"atmosphere", ecs.Get<SkyAtmosphereComponent>(entity)},
-      {"clouds", ecs.Get<VolumetricCloudComponent>(entity)}};
+      {"clouds", ecs.Get<VolumetricCloudComponent>(entity)},
+      {"fog", ecs.Get<HeightFogComponent>(entity)}};
 }
 
 void Override(Entity entity, const nlohmann::json& before) {
@@ -513,10 +515,12 @@ void DrawSettingsOverrides(Entity entity) {
                     "These edits become the Sky stage's defaults, for every "
                     "planet of its generator (its profile's, when saved)")) {
     nlohmann::json settings = {{"atmosphere", planet->sky.atmosphere},
-                               {"clouds", planet->sky.clouds}};
+                               {"clouds", planet->sky.clouds},
+                               {"fog", planet->sky.fog_settings}};
     settings.merge_patch(layer->settings_.at(target->stage));
     planet->sky.atmosphere = settings["atmosphere"].get<SkyAtmosphereComponent>();
     planet->sky.clouds = settings["clouds"].get<VolumetricCloudComponent>();
+    planet->sky.fog_settings = settings["fog"].get<HeightFogComponent>();
     _ChangeSettings(*target, [](nlohmann::json& overrides) {
       overrides = nlohmann::json::object();
     });

@@ -1,6 +1,9 @@
 #include "sky_shell_material.h"
 
+#include <algorithm>
+
 #include "engine/context/engine_context.h"
+#include "engine/renderer/clouds/volumetric_cloud_pass.h"
 #include "engine/renderer/graphics_renderer.h"
 
 // Bound while a map is missing: black (no clouds), or flat
@@ -30,7 +33,10 @@ Material CloudShellMaterial::Build(const CloudShellMaterialData& data,
   material.order = shade ? data.shade_order : data.order;
 
   // Must match fs_cloud_shell.sc
-  const float height = shade ? data.height * data.shade_height : data.height;
+  const float height =
+      shade ? std::max(data.height - data.shade_gap, 0.0f) : data.height;
+  const VolumetricCloudComponent& layer = data.layer;
+  const float samples = float(std::clamp(data.layer_samples, 1, 16));
   material.params = {
       vec4("u_cloudShell", glm::vec4(data.radius, data.fade_altitude,
                                      data.fade_length,
@@ -42,6 +48,16 @@ Material CloudShellMaterial::Build(const CloudShellMaterialData& data,
       vec4("u_cloudTintMix", glm::vec4(data.tint_mix, 0.0f)),
       vec4("u_cloudShade", glm::vec4(data.shade, data.shade_cover,
                                      shade ? 1.0f : 0.0f, data.map_scale)),
+      vec4("u_cloudFollow",
+           glm::vec4(layer.enabled_ ? data.follow_layer : 0.0f, samples,
+                     layer.coverage_, 1.0f / layer.shape_scale_)),
+      vec4("u_cloudSpan",
+           glm::vec4(data.layer_ground + layer.layer_bottom_altitude_,
+                     layer.layer_height_,
+                     layer.density_ * layer.layer_height_ / samples,
+                     float(VolumetricClouds::kShapeSize))),
+      vec4("u_cloudProfile", layer.height_profile_),
+      vec4("u_cloudWind", glm::vec4(data.layer_offset, 0.0f)),
   };
   material.textures = {
       MaterialTexture{
@@ -50,6 +66,9 @@ Material CloudShellMaterial::Build(const CloudShellMaterialData& data,
       MaterialTexture{graphics.CreateUniform("s_cloudNormalMap",
                                              bgfx::UniformType::Sampler),
                       1, normal_map, flat},
+      MaterialTexture{
+          graphics.CreateUniform("s_cloudShape", bgfx::UniformType::Sampler),
+          2, INVALID_TEXTURE, VolumetricClouds::ShapeVolume()},
   };
   return material;
 }
@@ -74,6 +93,8 @@ Material AtmosphereShellMaterial::Build(
   material.params = {
       vec4("u_atmosphereShell", glm::vec4(data.radius, data.fade_altitude,
                                           data.fade_length, data.edge_scale)),
+      vec4("u_atmosphereShow", glm::vec4(data.fade_in ? 1.0f : 0.0f, 0.0f,
+                                         0.0f, 0.0f)),
       vec4("u_atmosphereFade",
            glm::vec4(data.fog_fade_height, data.fog_fade_length,
                      data.space_far_density, data.sky_upper_start)),

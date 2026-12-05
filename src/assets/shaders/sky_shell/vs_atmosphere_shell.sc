@@ -5,10 +5,12 @@ $output v_worldPos, v_normal, v_localPos, v_shell
 #include "../includes/fade.sh"
 
 uniform vec4 u_atmosphereShell;  // x = radius, y = fade altitude, z = fade length, w = edge scale
+uniform vec4 u_atmosphereShow;   // x = 1: faded in over the fade altitude
 
 // A sphere around the centre (the model's origin), whatever the model's
 // scale: 1.08 times the radius out near the ground, 1.03 once faded in and
-// 1.01 from 50 km up. Where that is thin on screen it widens to about
+// 1.01 from 50 km up; with u_atmosphereShow.x, faded in over the same
+// heights. Where that is thin on screen it widens to about
 // 2160 x edge scale / frame height pixels, its light thinned to match
 // (v_shell.y)
 void main()
@@ -38,7 +40,7 @@ void main()
     v_worldPos = worldPos;
     v_normal = dir;
     v_localPos = dir * scale;
-    v_shell = vec4(altitude, thin, abs(FadeAmount(centre)), 0.0);
+    v_shell = vec4(altitude, thin, abs(FadeAmount(centre)) * (u_atmosphereShow.x > 0.5 ? shown : 1.0), 0.0);
 
     gl_Position = mul(u_viewProj, vec4(worldPos, 1.0));
 }

@@ -10,6 +10,7 @@
 #include "engine/ecs/ecs_collection.h"
 #include "engine/renderer/draw_list.h"
 #include "engine/renderer/clouds/volumetric_cloud_pass.h"
+#include "engine/renderer/fog/height_fog_pass.h"
 #include "engine/renderer/frame_graph.h"
 #include "engine/renderer/passes/pick_pass.h"
 #include "engine/renderer/passes/pre_pass.h"
@@ -119,6 +120,7 @@ private:
   void RenderSSAONode(const Node::Context& context);
   void RenderForwardNode(const Node::Context& context);
   void RenderCloudsNode(const Node::Context& context);
+  void RenderFogNode(const Node::Context& context);
   void RenderWaterNode(const Node::Context& context);
   void RenderSelectionOutlineNode(const Node::Context& context);
   void RenderGizmosNode(const Node::Context& context);
@@ -229,6 +231,8 @@ private:
   void GatherSkyDisks(ECS& world, const glm::vec3& viewpoint, float far);
   CloudLayerView clouds_;
   VolumetricCloudPass cloud_pass_;
+  HeightFogView fog_;
+  HeightFogPass fog_pass_;
   // The sky's atmosphere for lit surfaces (their sun's light per pixel)
   Atmosphere::Uniforms atmosphere_;
 };

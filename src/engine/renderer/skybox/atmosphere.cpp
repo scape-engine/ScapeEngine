@@ -209,7 +209,7 @@ AtmosphereView Gather(ECS& ecs, const glm::vec3& viewpoint) {
       continue;
     const bool main = light.sun_index_ == air.sun_index_;
     glm::vec3 toward = -glm::vec3(transform.model_[2]);
-    glm::vec3 radiance = light.color_ * light.intensity_;
+    glm::vec3 radiance = light.color_ * light.intensity_ * air.sun_tint_;
     const glm::vec3 out = glm::vec3(transform.model_[3]) - view.centre;
     const float distance = glm::length(out);
     if (by_position && distance > 0.0f) {

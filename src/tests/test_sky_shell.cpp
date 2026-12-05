@@ -40,14 +40,18 @@ void TestSkyShell() {
          sky.cloud.shade_order < sky.cloud.order && sky.cloud.shade == 0.7f &&
          sky.cloud.shade_cover == 0.4f);
   sky.air.blend = Content::MaterialBlend::Blend;
-  assert(sky.air.far_side);
+  assert(sky.air.far_side && sky.air.fade_in);
   sky.air.far_side = false;
+  sky.air.fade_in = false;
   sky.cloud.order = -2;
   sky.cloud.shade = 0.25f;
   assert(sky.weather_colours);
   sky.weather_colours = false;
-  assert(sky.cloud.shade_height == 0.5f);
-  sky.cloud.shade_height = 0.75f;
+  assert(sky.cloud.shade_gap == 0.005f);
+  sky.cloud.shade_gap = 0.01f;
+  assert(sky.cloud.follow_layer == 0.0f && sky.cloud.layer_samples == 4);
+  sky.cloud.follow_layer = 0.5f;
+  sky.cloud.layer_samples = 8;
   sky.sky_colours = false;
   sky.dusk.sky.r = 0.25f;
   sky.night.gradient_speed[1] = 3.0f;
@@ -59,6 +63,16 @@ void TestSkyShell() {
   sky.darkness_variation = 0.2f;
   sky.night_hue.r = 0.9f;
   sky.night_rules.ramp_width = 0.2f;
+  ProcWorld::SkyStage& stage = planet.sky;
+  assert(stage.cloud_colours && stage.light_colour && stage.fog &&
+         stage.fog_colours && stage.cloud_ambient.scale == 1.722f);
+  stage.cloud_colours = false;
+  stage.cloud_ambient.gamma = 2.0f;
+  stage.cloud_ambient_scale = 0.25f;
+  stage.cloud_ambient_factor = 0.75f;
+  stage.light_colour = false;
+  stage.fog_colours = false;
+  stage.fog_settings.height_band_ = 100.0f;
   ProcWorld::FarTerrainStage& far = planet.far_terrain;
   far.normal_map = "textures/tile1.normal.png";
   far.noise_map = "textures/noise.png";
@@ -75,6 +89,13 @@ void TestSkyShell() {
   assert(read.cloud_map == sky.cloud_map);
   assert(read.cover_rules.cover_smooth_time == 3.0f);
   assert(read.cloud == sky.cloud && read.air == sky.air);
+  const ProcWorld::SkyStage& read_stage =
+      static_cast<ProcWorld::PlanetGenerator&>(*copy).sky;
+  assert(!read_stage.cloud_colours && read_stage.cloud_ambient.gamma == 2.0f &&
+         read_stage.cloud_ambient_scale == 0.25f &&
+         read_stage.cloud_ambient_factor == 0.75f && !read_stage.light_colour &&
+         read_stage.fog && !read_stage.fog_colours &&
+         read_stage.fog_settings == stage.fog_settings);
   assert(read.shells_from_sea);
   assert(!read.sky_colours && read.day == sky.day && read.dusk == sky.dusk &&
          read.night == sky.night);

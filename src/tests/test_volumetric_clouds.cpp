@@ -9,6 +9,8 @@
 #include "engine/pcg/procworld/planet_generator.h"
 #include "engine/renderer/clouds/cloud_noise.h"
 #include "engine/renderer/clouds/volumetric_cloud_pass.h"
+#include "engine/renderer/fog/height_fog_pass.h"
+#include "engine/scene/sky_json.h"
 
 namespace Tests {
 
@@ -40,6 +42,16 @@ void TestVolumetricClouds() {
   }
   const std::vector<uint8_t> detail = CloudNoise::Detail(8);
   assert(detail.size() == 8u * 8u * 8u * 4u && detail[3] == 255);
+  // Its mips: 8³ + 4³ + 2³ + 1³, the last each channel's mean of the 2³ above
+  const std::vector<uint8_t> mips = CloudNoise::WithMips(detail, 8);
+  assert(mips.size() == (512u + 64u + 8u + 1u) * 4u);
+  for (int c = 0; c < 4; ++c) {
+    int sum = 4;
+    for (int i = 0; i < 8; ++i)
+      sum += mips[(512 + 64 + i) * 4 + c];
+    assert(mips[(512 + 64 + 8) * 4 + c] == sum / 8);
+  }
+  assert(mips[(512 + 64 + 8) * 4 + 3] == 255);
 
   ECS ecs;
   assert(!VolumetricClouds::Gather(ecs, glm::vec3(0.0f)).enabled);
@@ -103,6 +115,50 @@ void TestVolumetricClouds() {
   // The same optical depth through the layer
   assert(std::abs(tiny.density_ * tiny.layer_height_ -
                   game.density_ * game.layer_height_) < 1e-3f);
+  // The fog scaled with it
+  const HeightFogComponent scaled_fog =
+      ProcWorld::ScaledFog(stage.fog_settings, 0.25f);
+  assert(scaled_fog.height_band_ == 128.0f && scaled_fog.density_ == 0.0016f &&
+         scaled_fog.height_fade_out_ == 0.01f &&
+         scaled_fog.shell_scale_ == 1.08f &&
+         scaled_fog.fade_altitude_ == 500.0f &&
+         scaled_fog.fade_length_ == 100.0f);
+
+  // A set ambient colour, kept through JSON
+  VolumetricCloudComponent lit;
+  assert(!lit.fixed_ambient_);
+  lit.fixed_ambient_ = true;
+  lit.ambient_colour_ = glm::vec3(0.25f, 0.5f, 1.0f);
+  assert(nlohmann::json(lit).get<VolumetricCloudComponent>() == lit);
+
+  // The fog nearest the viewer: inside a sphere counts as nearest
+  assert(!HeightFog::Gather(ecs, glm::vec3(0.0f)).enabled);
+  HeightFogComponent fog;
+  fog.planet_radius_ = 1000.0f;
+  ecs.Add<HeightFogComponent>(alone, fog);
+  HeightFogComponent planet_fog;
+  planet_fog.density_ = 0.002f;
+  ecs.Add<HeightFogComponent>(planet, planet_fog);
+  HeightFogView fogged = HeightFog::Gather(ecs, glm::vec3(1.0e7f, 3100, 0));
+  assert(fogged.enabled && fogged.settings == planet_fog &&
+         fogged.centre == glm::vec3(1.0e7f, 0, 0) &&
+         fogged.ground_radius == 3000.0f);
+  fogged = HeightFog::Gather(ecs, glm::vec3(0.0f));
+  assert(fogged.settings == fog && fogged.centre == glm::vec3(0, 5 - 1000, 0));
+  ecs.Get<HeightFogComponent>(alone).enabled_ = false;
+  assert(HeightFog::Gather(ecs, glm::vec3(0.0f)).settings == planet_fog);
+  assert(nlohmann::json(planet_fog).get<HeightFogComponent>() == planet_fog);
+
+  // A planet's sun tint colours its suns' light where its sky is shown
+  auto [light, light_transform] = ecs.CreateEntity("Sun");
+  auto& sun = ecs.Add<DirectionalLightComponent>(light);
+  sun.sun_index_ = 0;
+  sun.intensity_ = 2.0f;
+  light_transform.model_ = glm::mat4(1.0f);
+  ecs.Get<SkyAtmosphereComponent>(planet).sun_tint_ =
+      glm::vec3(1.0f, 0.5f, 0.25f);
+  assert(Atmosphere::Gather(ecs, glm::vec3(1.0e7f, 4000, 0)).sun_radiance ==
+         glm::vec3(2.0f, 1.0f, 0.5f));
 
   std::cout << "Volumetric clouds: OK" << std::endl;
 }

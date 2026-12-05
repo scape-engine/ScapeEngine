@@ -142,7 +142,9 @@ void SceneViewPipeline::RegisterNodes() {
       .execute = [this](const Node::Context& context) {
         clouds_ = VolumetricClouds::Gather(
             ECS::Main(), std::get<0>(god_camera_).position_);
-        if (ambient_occlusion_.enabled || clouds_.enabled) {
+        fog_ = HeightFog::Gather(ECS::Main(),
+                                 std::get<0>(god_camera_).position_);
+        if (ambient_occlusion_.enabled || clouds_.enabled || fog_.enabled) {
           RenderPrePassNode(context);
         }
       }});
@@ -171,6 +173,17 @@ void SceneViewPipeline::RegisterNodes() {
                            .writes = {"scene_color", "scene_depth"},
                            .execute = [this](const Node::Context& context) {
                              RenderForwardNode(context);
+                           }});
+
+  // Node 5a: A planet's fog, over the opaque scene and the sky (its own
+  // view, before the clouds')
+  frame_graph.AddNode(Node{.name = "height_fog",
+                           .reads = {"scene_linear_depth"},
+                           .writes = {"scene_color"},
+                           .execute = [this](const Node::Context& context) {
+                             if (show_skybox_ && fog_.enabled) {
+                               RenderFogNode(context);
+                             }
                            }});
 
   // Node 5b: Clouds, over the opaque scene and the sky
@@ -710,6 +723,15 @@ void SceneViewPipeline::RenderCloudsNode(const Node::Context& context) {
                      canvasViewportH, renderer->GetFramebufferWidth(),
                      renderer->GetFramebufferHeight(),
                      renderer->GetSceneFramebuffer());
+}
+
+void SceneViewPipeline::RenderFogNode(const Node::Context&) {
+  auto* renderer = static_cast<GraphicsRenderer*>(Runtime::Renderer());
+  fog_pass_.Render(fog_, view_, projection_, pre_pass_.GetDepthOutput(),
+                   canvasViewportW, canvasViewportH,
+                   renderer->GetFramebufferWidth(),
+                   renderer->GetFramebufferHeight(),
+                   renderer->GetSceneFramebuffer());
 }
 
 void SceneViewPipeline::RenderWaterNode(const Node::Context& context) {
@@ -1296,6 +1318,7 @@ void SceneViewPipeline::CreatePasses() {
   pre_pass_.Create();
   ssao_pass_.Create();
   cloud_pass_.Create();
+  fog_pass_.Create();
   atmosphere_.Create();
   pick_pass_.Create();
 }
@@ -1304,6 +1327,7 @@ void SceneViewPipeline::DestroyPasses() {
   pre_pass_.Destroy();
   ssao_pass_.Destroy();
   cloud_pass_.Destroy();
+  fog_pass_.Destroy();
   atmosphere_.Destroy();
   pick_pass_.Destroy();
 }

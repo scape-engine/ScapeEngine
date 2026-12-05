@@ -28,9 +28,11 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudShellMaterialData, height,
                                                 tint_mix, fade_altitude,
                                                 fade_length, blend, order,
                                                 shade, shade_cover,
-                                                shade_order, shade_height)
+                                                shade_order, shade_gap,
+                                                follow_layer, layer_samples)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
-    AtmosphereShellMaterialData, fade_altitude, fade_length, fog_fade_height,
+    AtmosphereShellMaterialData, fade_altitude, fade_length, fade_in,
+    fog_fade_height,
     fog_fade_length, scattering, space_scattering, space_far_density,
     sky_colour, sky_upper_colour, sky_upper_start, sky_solar_colour,
     sky_gradient_speed, horizon_colour, sun_colour, space_sun_colour,
@@ -77,6 +79,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SkyBlendRules, sunset_low,
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(NightVariationRules,
                                                 midnight_weight, random_weight,
                                                 ramp_width, hue_weight)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudAmbientRules, scale,
+                                                gamma)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudCoverRules, max_cover,
                                                 max_event_cover,
                                                 cover_smooth_time,
@@ -312,6 +316,18 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
       "cloud_reference_radius", planet.sky.cloud_reference_radius);
   planet.sky.cloud_min_gap =
       sky.value("cloud_min_gap", planet.sky.cloud_min_gap);
+  planet.sky.cloud_colours =
+      sky.value("cloud_colours", planet.sky.cloud_colours);
+  planet.sky.cloud_ambient =
+      sky.value("cloud_ambient", planet.sky.cloud_ambient);
+  planet.sky.cloud_ambient_scale =
+      sky.value("cloud_ambient_scale", planet.sky.cloud_ambient_scale);
+  planet.sky.cloud_ambient_factor =
+      sky.value("cloud_ambient_factor", planet.sky.cloud_ambient_factor);
+  planet.sky.light_colour = sky.value("light_colour", planet.sky.light_colour);
+  planet.sky.fog = sky.value("fog", planet.sky.fog);
+  planet.sky.fog_colours = sky.value("fog_colours", planet.sky.fog_colours);
+  planet.sky.fog_settings = sky.value("fog_settings", planet.sky.fog_settings);
 }
 
 nlohmann::json WriteSettings(const PCG::Generator& generator) {
@@ -351,6 +367,14 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       sky["clouds"] = planet.sky.clouds;
       sky["cloud_reference_radius"] = planet.sky.cloud_reference_radius;
       sky["cloud_min_gap"] = planet.sky.cloud_min_gap;
+      sky["cloud_colours"] = planet.sky.cloud_colours;
+      sky["cloud_ambient"] = planet.sky.cloud_ambient;
+      sky["cloud_ambient_scale"] = planet.sky.cloud_ambient_scale;
+      sky["cloud_ambient_factor"] = planet.sky.cloud_ambient_factor;
+      sky["light_colour"] = planet.sky.light_colour;
+      sky["fog"] = planet.sky.fog;
+      sky["fog_colours"] = planet.sky.fog_colours;
+      sky["fog_settings"] = planet.sky.fog_settings;
       nlohmann::json far_terrain = PCG::WriteStage(planet.far_terrain);
       far_terrain["segments"] = planet.far_terrain.segments;
       far_terrain["normal_map"] = planet.far_terrain.normal_map;

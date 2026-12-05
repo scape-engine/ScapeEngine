@@ -23,6 +23,7 @@ void DrawSkyAtmosphereComponent(Entity entity,
                                 SkyAtmosphereComponent& atmosphere);
 void DrawVolumetricCloudComponent(Entity entity,
                                   VolumetricCloudComponent& clouds);
+void DrawHeightFogComponent(Entity entity, HeightFogComponent& fog);
 void DrawPCGWorldComponent(Entity entity, PCGWorldComponent& world);
 void DrawVolumeComponent(Entity entity, VolumeComponent& volume);
 void DrawAnimatorComponent(Entity entity, AnimatorComponent& animator);
@@ -81,6 +82,7 @@ void DrawSkyAtmosphereSettings(SkyAtmosphereComponent& atmosphere,
                                bool placement);
 void DrawVolumetricCloudSettings(VolumetricCloudComponent& clouds,
                                  bool placement);
+void DrawHeightFogSettings(HeightFogComponent& fog, bool placement);
 // TODO: velocity component, box collider, sphere collider, rigidbody, audio
 // listener, audio source
 
