@@ -759,32 +759,34 @@ void SceneViewPipeline::RenderSelectionOutlineNode(
   CameraView::GetViewMatrix(camera_transform, viewMatrix);
   CameraView::GetProjectionMatrix(camera_component, projMatrix, CanvasAspect());
 
+  const bool outline = !wireframe_ && show_selection_outline_;
+  if (outline)
+    outline_pass_.Begin(canvasViewportW, canvasViewportH, viewMatrix,
+                        projMatrix);
+
   if (selected_instance_ >= 0) {
-    RenderSelectedInstanceOutline();
-    return;
+    if (outline)
+      RenderSelectedInstanceMask();
+  } else {
+    // The selected entities (left out of the scene's draws). Hidden ones
+    // draw nothing
+    auto& world = ECS::Main();
+    std::vector<Entity> shown;
+    for (auto selection : selected_entities_)
+      if (FadeSystem::Visibility(world, selection) > 0.0f)
+        shown.push_back(selection);
+    for (auto selection : shown) {
+      EntityContainer container(selection);
+      RenderSelectedEntity(&container);
+      if (outline)
+        RenderSelectedEntityMask(&container);
+    }
   }
 
-  // Render every selected entity and write to stencil first, so one mesh's
-  // outline never covers another selected mesh. Hidden ones draw nothing
-  auto& world = ECS::Main();
-  std::vector<Entity> shown;
-  for (auto selection : selected_entities_)
-    if (FadeSystem::Visibility(world, selection) > 0.0f)
-      shown.push_back(selection);
-  for (auto selection : shown) {
-    EntityContainer container(selection);
-    RenderSelectedEntity(&container);
-  }
-
-  // Don't render outlines if wireframe is enabled
-  if (wireframe_ || !show_selection_outline_)
-    return;
-
-  // Render outlines around the whole selection
-  for (auto selection : shown) {
-    EntityContainer container(selection);
-    RenderSelectedEntityOutline(&container);
-  }
+  // One outline round the whole selection, never over a selected mesh
+  if (outline)
+    outline_pass_.Draw(ViewID::SCENE_OVERLAY, 3.0f,
+                       glm::vec4(0.95f, 0.6f, 0.0f, 1.0f));
 }
 
 glm::vec3 SceneViewPipeline::LitDirection(
@@ -903,37 +905,23 @@ void SceneViewPipeline::RenderSelectedEntity(EntityContainer* entity) {
   if (!entity || !entity->Has<MeshRendererComponent>())
     return;
 
-  // Render the selected entity and write to stencil
-  // Always pass, write 1 to stencil buffer
-  bgfx::setStencil(
-      BGFX_STENCIL_TEST_ALWAYS | BGFX_STENCIL_FUNC_REF(1) |
-      BGFX_STENCIL_FUNC_RMASK(0xFF) | BGFX_STENCIL_OP_FAIL_S_REPLACE |
-      BGFX_STENCIL_OP_FAIL_Z_REPLACE | BGFX_STENCIL_OP_PASS_Z_REPLACE);
   RenderMesh(entity->Transform(), entity->Get<MeshRendererComponent>(),
              ViewID::SCENE_OVERLAY);
 }
 
-void SceneViewPipeline::RenderSelectedEntityOutline(EntityContainer* entity) {
-  // Make sure selected entity is renderable
+void SceneViewPipeline::RenderSelectedEntityMask(EntityContainer* entity) {
   if (!entity || !entity->Has<MeshRendererComponent>())
     return;
-
-  // Fetch components
-  TransformComponent& transform = entity->Transform();
   MeshRendererComponent& renderer = entity->Get<MeshRendererComponent>();
-
-  // Renderer must be enabled
-  if (!renderer.enabled_)
+  // (RenderMesh draws nothing for these, which would leave the stencil set
+  // for the next draw)
+  if (!renderer.enabled_ || !renderer.mesh_)
     return;
-
-  // Mesh must be assigned
-  if (!renderer.mesh_)
-    return;
-
-  SubmitOutline(*renderer.mesh_, transform.model_, 3.0f);
+  bgfx::setStencil(SelectionOutlinePass::MaskStencil());
+  RenderMesh(entity->Transform(), renderer, ViewID::SELECTION_MASK);
 }
 
-void SceneViewPipeline::RenderSelectedInstanceOutline() {
+void SceneViewPipeline::RenderSelectedInstanceMask() {
   auto& world = ECS::Main();
   const auto* set =
       selected_entities_.empty()
@@ -942,52 +930,17 @@ void SceneViewPipeline::RenderSelectedInstanceOutline() {
   if (!set || selected_instance_ >= static_cast<int>(set->worlds_.size()) ||
       FadeSystem::Visibility(world, selected_entities_[0]) <= 0.0f)
     return;
-  const auto draws = set->ObjectOf(selected_instance_);
-  // The stencil first, so one part's outline never covers another
-  for (const auto& draw : draws)
-    SubmitOutline(*draw.part->mesh, set->worlds_[draw.instance], 0.0f);
-  if (wireframe_ || !show_selection_outline_)
-    return;
-  for (const auto& draw : draws)
-    SubmitOutline(*draw.part->mesh, set->worlds_[draw.instance], 3.0f);
+  for (const auto& draw : set->ObjectOf(selected_instance_))
+    SubmitMask(*draw.part->mesh, set->worlds_[draw.instance]);
 }
 
-void SceneViewPipeline::SubmitOutline(const Mesh& mesh, const glm::mat4& model,
-                                      float thickness) {
-  auto* graphics = static_cast<GraphicsRenderer*>(Runtime::Renderer());
-
-  const float outline_params[4] = {thickness, 0.0f, 0.0f, 0.0f};
-  const float outline_color[4] = {0.95f, 0.6f, 0.0f, 1.0f};
-  bgfx::setUniform(graphics->GetOutlineParamsUniform(), outline_params);
-  bgfx::setUniform(graphics->GetMeshColorUniform(), outline_color);
+void SceneViewPipeline::SubmitMask(const Mesh& mesh, const glm::mat4& model) {
   bgfx::setTransform(glm::value_ptr(model));
   mesh.Bind();
-  const uint64_t cull =
-      DrawList::Mirrored(model) ? BGFX_STATE_CULL_CCW : BGFX_STATE_CULL_CW;
-
-  if (thickness <= 0.0f) {
-    // Its silhouette: stencil 1, no colour. No depth test: it is drawn
-    // already, by other shaders, and would fight its own depth
-    bgfx::setStencil(
-        BGFX_STENCIL_TEST_ALWAYS | BGFX_STENCIL_FUNC_REF(1) |
-        BGFX_STENCIL_FUNC_RMASK(0xFF) | BGFX_STENCIL_OP_FAIL_S_REPLACE |
-        BGFX_STENCIL_OP_FAIL_Z_REPLACE | BGFX_STENCIL_OP_PASS_Z_REPLACE);
-    bgfx::setState(cull);
-    bgfx::submit(ViewID::SCENE_OVERLAY, selection_program_);
-    return;
-  }
-
-  // Render mesh as outline: vs_selection pushes vertices out along their
-  // normals by a fixed pixel width, so the mesh keeps its own transform
-  // Pass if stencil value is NOT 1, no stencil writes
-  bgfx::setStencil(BGFX_STENCIL_TEST_NOTEQUAL | BGFX_STENCIL_FUNC_REF(1) |
-                   BGFX_STENCIL_FUNC_RMASK(0xFF) | BGFX_STENCIL_OP_FAIL_S_KEEP |
-                   BGFX_STENCIL_OP_FAIL_Z_KEEP | BGFX_STENCIL_OP_PASS_Z_KEEP);
-
-  // Pass depth test if as near or nearer, with blending
-  bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A |
-                 BGFX_STATE_DEPTH_TEST_GEQUAL | cull | BGFX_STATE_BLEND_ALPHA);
-  bgfx::submit(ViewID::SCENE_OVERLAY, selection_program_);
+  bgfx::setStencil(SelectionOutlinePass::MaskStencil());
+  bgfx::setState(DrawList::Mirrored(model) ? BGFX_STATE_CULL_CCW
+                                           : BGFX_STATE_CULL_CW);
+  bgfx::submit(ViewID::SELECTION_MASK, selection_program_);
 }
 
 void SceneViewPipeline::RenderMesh(TransformComponent& transform,
@@ -1321,6 +1274,7 @@ void SceneViewPipeline::CreatePasses() {
   fog_pass_.Create();
   atmosphere_.Create();
   pick_pass_.Create();
+  outline_pass_.Create();
 }
 
 void SceneViewPipeline::DestroyPasses() {
@@ -1330,6 +1284,7 @@ void SceneViewPipeline::DestroyPasses() {
   fog_pass_.Destroy();
   atmosphere_.Destroy();
   pick_pass_.Destroy();
+  outline_pass_.Destroy();
 }
 
 void SceneViewPipeline::SetSelectedEntities(

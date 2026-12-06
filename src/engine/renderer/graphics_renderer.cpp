@@ -75,8 +75,6 @@ bool GraphicsRenderer::InitBgfx() {
   // Create uniforms
   u_viewPos = bgfx::createUniform("u_viewPos", bgfx::UniformType::Vec4);
   u_meshColor = bgfx::createUniform("u_meshColor", bgfx::UniformType::Vec4);
-  u_outlineParams =
-      bgfx::createUniform("u_outlineParams", bgfx::UniformType::Vec4);
   // Every sampler a shader declares must have a texture bound: Metal and
   // Vulkan reject unbound samplers, D3D11 reads zeros and GL is undefined.
   // Unset texture slots bind these neutral defaults instead
@@ -417,9 +415,6 @@ void GraphicsRenderer::Destroy() {
 
   if (bgfx::isValid(u_meshColor))
     bgfx::destroy(u_meshColor);
-
-  if (bgfx::isValid(u_outlineParams))
-    bgfx::destroy(u_outlineParams);
 
   if (bgfx::isValid(s_albedo))
     bgfx::destroy(s_albedo);

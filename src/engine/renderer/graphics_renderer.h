@@ -77,9 +77,6 @@ public:
   bgfx::UniformHandle GetSunLuminanceUniform() const { return sunLumUniform_; }
   bgfx::UniformHandle GetViewPosUniform() const { return u_viewPos; }
   bgfx::UniformHandle GetMeshColorUniform() const { return u_meshColor; }
-  bgfx::UniformHandle GetOutlineParamsUniform() const {
-    return u_outlineParams;
-  }
   bgfx::UniformHandle GetAlbedoSamplerUniform() const { return s_albedo; }
   bgfx::TextureHandle GetWhiteTexture() const { return white_texture_; }
 
@@ -210,7 +207,6 @@ private:
   bgfx::UniformHandle sunLumUniform_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle u_viewPos = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle u_meshColor = BGFX_INVALID_HANDLE;
-  bgfx::UniformHandle u_outlineParams = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle s_albedo = BGFX_INVALID_HANDLE;
   bgfx::TextureHandle white_texture_ = BGFX_INVALID_HANDLE;
   bgfx::TextureHandle flat_normal_texture_ = BGFX_INVALID_HANDLE;

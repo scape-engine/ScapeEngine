@@ -14,6 +14,7 @@
 #include "engine/renderer/frame_graph.h"
 #include "engine/renderer/passes/pick_pass.h"
 #include "engine/renderer/passes/pre_pass.h"
+#include "engine/renderer/passes/selection_outline_pass.h"
 #include "engine/renderer/passes/ssao_pass.h"
 #include "engine/renderer/skybox/atmosphere.h"
 #include "engine/transform/transform_system.h"
@@ -144,12 +145,13 @@ private:
                  bgfx::ViewId view = ViewID::SCENE_FORWARD,
                  const DrawList::Batch* batch = nullptr);
   void RenderSelectedEntity(EntityContainer* entity);
-  void RenderSelectedEntityOutline(EntityContainer* entity);
-  void RenderSelectedInstanceOutline();
-  // An outline `thickness` framebuffer pixels wide around the mesh, where the
-  // stencil isn't 1; 0: writes 1 to the stencil where the mesh shows instead
-  void SubmitOutline(const Mesh& mesh, const glm::mat4& model,
-                     float thickness);
+  // The selected entity's silhouette into the outline's mask, drawn by its
+  // own material (so where its shaders place it)
+  void RenderSelectedEntityMask(EntityContainer* entity);
+  // The selected instance's object (its parts as they are) into the mask
+  void RenderSelectedInstanceMask();
+  // The mesh's silhouette into the outline's mask, as the mesh is
+  void SubmitMask(const Mesh& mesh, const glm::mat4& model);
 
   void BuildReferenceGrid(const glm::mat4& view_projection);
 
@@ -209,6 +211,7 @@ private:
   // Screen space ambient occlusion of the sky light
   PrePass pre_pass_;
   PickPass pick_pass_;
+  SelectionOutlinePass outline_pass_;
   std::optional<glm::vec2> pick_pixel_;
   SSAOPass ssao_pass_;
   AmbientOcclusionSettings ambient_occlusion_;

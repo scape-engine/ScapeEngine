@@ -40,7 +40,10 @@ constexpr uint8_t COMPUTE = 50;
 
 // For preview thumbnails
 constexpr uint8_t PREVIEW_PASS_BASE = 51;
-constexpr uint8_t PREVIEW_PASS_MAX = 147;
+constexpr uint8_t PREVIEW_PASS_MAX = 146;
+
+// The selection's silhouettes (offscreen), for its outline over the scene
+constexpr uint8_t SELECTION_MASK = 147;
 
 // After the opaque scene: water reads its depth and colour
 constexpr uint8_t WATER_PASS = 148;

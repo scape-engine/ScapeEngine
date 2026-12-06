@@ -13,6 +13,8 @@
 bgfx::VertexLayout Mesh::layout_;
 
 // GPU vertex: source vertex + smoothed normal for outline extrusion
+// TODO: unread since the selection outline went screen-space
+// (SelectionOutlinePass); drop TexCoord1 from the layouts
 struct MeshVertex {
   Geometry::VertexData vertex;
   glm::vec3 smooth_normal;
