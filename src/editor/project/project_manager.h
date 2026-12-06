@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include "engine/context/engine_settings.h"
 #include "project_assets.h"
 #include "project_observer.h"
 
@@ -16,6 +17,7 @@ struct Project {
     std::string version;
     // Scene opened with the project, relative to the project root
     std::string startup_scene;
+    EngineSettings engine;
   } config;
 };
 
@@ -52,6 +54,8 @@ public:
       const std::vector<std::string>& extensions) const;
 
   const Project::Config& Config() const { return project_.config; }
+  // Puts the engine settings into effect and saves them with the project
+  void SetEngineSettings(const EngineSettings& settings);
 
   std::string ProjectName() const;
 

@@ -50,6 +50,19 @@ void InfoPanel::RenderConfiguration() {
   IMComponents::KeyValue("Renderer", bgfx::getRendererName(bgfx::getRendererType()));
   IMComponents::KeyValue("MSAA", std::to_string(pipeline.msaa_samples_) + "x");
   IMComponents::KeyValue("Shadows", pipeline.render_shadows_ ? "On" : "Off");
+
+  auto& project = Runtime::Project();
+  EngineSettings settings = project.Config().engine;
+  bool edited = IMComponents::Drag(
+      "Frame Budget", settings.frame_budget_ms, 0.1f, 0.1f, 33.0f, "%.1f ms",
+      "Main-thread time a frame gives to making what the workers generated "
+      "(regions, their entities and mesh uploads)");
+  edited |= IMComponents::Input(
+      "Max Anisotropy", settings.max_anisotropy,
+      "Anisotropic textures filter at the GPU's highest level; off, as plain "
+      "ones");
+  if (edited)
+    project.SetEngineSettings(settings);
 }
 
 void InfoPanel::RenderLog() {

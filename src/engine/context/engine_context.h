@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 
+#include "engine/context/engine_settings.h"
 #include "engine/memory/resource_manager.h"
 #include "engine/pcg/pcg_engine.h"
 #include "engine/renderer/renderer_base.h"
@@ -29,6 +30,8 @@ void SubmitFrame();
 // The number of the frame last submitted: a GPU read-back
 // (bgfx::readTexture) is ready once this reaches the number it gave
 uint32_t Frame();
+// Puts a project's engine settings into effect
+void ApplySettings(const EngineSettings& settings);
 
 // --------------- global singletons ----------------
 WindowManager& Window();

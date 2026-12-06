@@ -4,6 +4,16 @@
 
 namespace Platform {
 
+static uint32_t s_reset_flags = BGFX_RESET_VSYNC | BGFX_RESET_MAXANISOTROPY;
+
+uint32_t ResetFlags() {
+  return s_reset_flags;
+}
+
+void SetResetFlag(uint32_t flag, bool on) {
+  s_reset_flags = on ? s_reset_flags | flag : s_reset_flags & ~flag;
+}
+
 // Pixel size of the drawable area, for any graphics backend (SDL 2.26+)
 void GetDrawableSize(SDL_Window* window, int* out_w, int* out_h) {
   SDL_GetWindowSizeInPixels(window, out_w, out_h);
@@ -20,13 +30,20 @@ float GetDPIScale(SDL_Window* window) {
   return GetFramebufferScale(window);
 }
 
-void RefreshFramebufferSize(SDL_Window* win) {
+bool ResetBackBuffer(SDL_Window* win) {
   int dw = 0, dh = 0;
   GetDrawableSize(win, &dw, &dh);
   if (dw == 0 || dh == 0)  // window is minimised or off-screen
-    return;                // skip reset
+    return false;          // skip reset
+  bgfx::reset(dw, dh, ResetFlags());
+  return true;
+}
 
-  bgfx::reset(dw, dh, BGFX_RESET_VSYNC);
+void RefreshFramebufferSize(SDL_Window* win) {
+  if (!ResetBackBuffer(win))
+    return;
+  int dw = 0, dh = 0;
+  GetDrawableSize(win, &dw, &dh);
 
   const float scale = GetFramebufferScale(win);
   ImGuiIO& io = ImGui::GetIO();

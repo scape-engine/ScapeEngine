@@ -49,6 +49,7 @@
 #include "engine/renderer/imposter/imposter.h"
 #include "engine/renderer/shaders/shader_manager.h"
 #include "platform/input/input.h"
+#include "platform/platform_utils.h"
 #include "platform/window_manager.h"
 
 namespace EngineContext {
@@ -115,6 +116,13 @@ void SubmitFrame() {
 
 uint32_t Frame() {
   return g_frame;
+}
+
+void ApplySettings(const EngineSettings& settings) {
+  FrameBudget::SetTotal(settings.frame_budget_ms);
+  Platform::SetResetFlag(BGFX_RESET_MAXANISOTROPY, settings.max_anisotropy);
+  if (SDL_Window* window = WindowManager::GetWindow())
+    Platform::ResetBackBuffer(window);
 }
 
 void NextFrame() {

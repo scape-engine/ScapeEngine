@@ -31,6 +31,15 @@ float GetDPIScale(SDL_Window* window);
 
 void SetupBGFXPlatformData(bgfx::Init& init, SDL_Window* window);
 
+// bgfx's reset flags for the window's back buffer: vsync and the highest
+// anisotropic filtering level, by default
+uint32_t ResetFlags();
+// Turns `flag` on or off from the back buffer's next reset
+void SetResetFlag(uint32_t flag, bool on);
+// Resets the back buffer at the window's size with ResetFlags(); false when
+// the window has no size (minimised)
+bool ResetBackBuffer(SDL_Window* window);
+
 // What bgfx draws a window through (bgfx::createFrameBuffer): its HWND, X11
 // window, or a CAMetalLayer made for it on macOS; null when SDL can't tell
 void* NativeWindowHandle(SDL_Window* window);

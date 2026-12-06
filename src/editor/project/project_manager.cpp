@@ -14,8 +14,11 @@
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_template.h"
 
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(EngineSettings, frame_budget_ms,
+                                                max_anisotropy)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Project::Config, name, author,
-                                                tags, version, startup_scene)
+                                                tags, version, startup_scene,
+                                                engine)
 
 // Folder holding the project's scenes, relative to the project root
 static const std::filesystem::path scenes_folder = "scenes";
@@ -88,6 +91,8 @@ bool ProjectManager::Load(const std::filesystem::path& directory) {
     return false;
   }
 
+  EngineContext::ApplySettings(project_.config.engine);
+
   // Drop the previous project's assets, then start observing this one
   assets_.Clear();
   size_cached_ = false;
@@ -95,6 +100,12 @@ bool ProjectManager::Load(const std::filesystem::path& directory) {
 
   OpenStartupScene();
   return true;
+}
+
+void ProjectManager::SetEngineSettings(const EngineSettings& settings) {
+  project_.config.engine = settings;
+  EngineContext::ApplySettings(settings);
+  Save();
 }
 
 bool ProjectManager::Save() const {
