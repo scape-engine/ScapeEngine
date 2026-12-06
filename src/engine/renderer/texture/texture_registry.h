@@ -38,6 +38,8 @@ public:
 
   // GPU handle, invalid for unknown ids
   bgfx::TextureHandle Get(TextureId id) const;
+  // Width in texels, 0 for unknown ids
+  uint16_t Width(TextureId id) const;
 
   // TODO: ref counting and unloading, per-texture sampler state
   void Clear();

@@ -24,12 +24,15 @@ NLOHMANN_JSON_SERIALIZE_ENUM(MaterialBlend,
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudShellMaterialData, height,
                                                 height_with_layer,
                                                 map_scale, map_with_layer,
+                                                anisotropic,
                                                 colour, ambient, tint,
                                                 tint_mix, fade_altitude,
                                                 fade_length, blend, order,
                                                 shade, shade_cover,
                                                 shade_order, shade_gap,
-                                                follow_layer, layer_samples)
+                                                follow_layer, layer_samples,
+                                                detail, detail_size,
+                                                detail_near, detail_far)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     AtmosphereShellMaterialData, fade_altitude, fade_length, fade_in,
     fog_fade_height,
@@ -264,6 +267,11 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
                                    : TerrainStage::Selection::Split;
   planet.terrain.ladder = terrain.value("ladder", planet.terrain.ladder);
   planet.terrain.bands = terrain.value("bands", planet.terrain.bands);
+  planet.terrain.walk_root_cells =
+      std::max(1, terrain.value("walk_root_cells",
+                                planet.terrain.walk_root_cells));
+  planet.terrain.cell_margin =
+      std::max(1.0f, terrain.value("cell_margin", planet.terrain.cell_margin));
   if (const auto buffers = terrain.find("buffers"); buffers != terrain.end()) {
     MeshPool::Settings& pool = planet.terrain.buffers;
     pool.page_vertices = std::max(
@@ -288,6 +296,7 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
   f.clouds = far_sky.value("clouds", f.clouds);
   f.atmosphere = far_sky.value("atmosphere", f.atmosphere);
   f.shells_from_sea = far_sky.value("shells_from_sea", f.shells_from_sea);
+  f.layer_weather = far_sky.value("layer_weather", f.layer_weather);
   f.cloud_map = far_sky.value("cloud_map", f.cloud_map);
   f.cloud_normal_map = far_sky.value("cloud_normal_map", f.cloud_normal_map);
   f.cover_rules = far_sky.value("cover_rules", f.cover_rules);
@@ -352,6 +361,8 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
               : "split";
       terrain["ladder"] = planet.terrain.ladder;
       terrain["bands"] = planet.terrain.bands;
+      terrain["walk_root_cells"] = planet.terrain.walk_root_cells;
+      terrain["cell_margin"] = planet.terrain.cell_margin;
       terrain["buffers"] = {
           {"page_vertices", planet.terrain.buffers.page_vertices},
           {"page_indices", planet.terrain.buffers.page_indices}};
@@ -385,6 +396,7 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       far_sky["clouds"] = planet.far_sky.clouds;
       far_sky["atmosphere"] = planet.far_sky.atmosphere;
       far_sky["shells_from_sea"] = planet.far_sky.shells_from_sea;
+      far_sky["layer_weather"] = planet.far_sky.layer_weather;
       far_sky["cloud_map"] = planet.far_sky.cloud_map;
       far_sky["cloud_normal_map"] = planet.far_sky.cloud_normal_map;
       far_sky["cover_rules"] = planet.far_sky.cover_rules;
@@ -416,6 +428,7 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
                 {"far_terrain", far_terrain},
                 {"far_sky", far_sky}}},
               {"worker_jobs", planet.worker_jobs},
+              {"worker_meshing", planet.worker_meshing},
               {"fade_time", planet.fade_time},
               {"planet", planet.planet_path},
               {"seed", planet.seed},
@@ -493,6 +506,8 @@ void ReadSettings(PCG::Generator& generator, const nlohmann::json& in) {
       _ReadStages(in, *planet);
       planet->fade_time = in.value("fade_time", planet->fade_time);
       planet->worker_jobs = in.value("worker_jobs", planet->worker_jobs);
+      planet->worker_meshing =
+          in.value("worker_meshing", planet->worker_meshing);
       planet->planet_path = in.value("planet", planet->planet_path);
       planet->seed = in.value("seed", planet->seed);
       planet->biome = in.value("biome", planet->biome);

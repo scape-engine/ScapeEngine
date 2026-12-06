@@ -5,6 +5,7 @@
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <vector>
 
 #include "engine/paging/level_bands.h"
 #include "engine/pcg/procworld/generator_settings.h"
@@ -61,7 +62,33 @@ void TestLevelBands() {
   Ladder ladder{Ladder::Centre::Ground, {7, 10, 16, 12, 10, 10}}, read_ladder;
   Read(Write(ladder), read_ladder);
   assert(read_ladder.reach == ladder.reach &&
-         read_ladder.centre == Ladder::Centre::Ground);
+         read_ladder.centre == Ladder::Centre::Ground &&
+         read_ladder.shape == Ladder::Shape::Round);
+  ladder.shape = Ladder::Shape::Square;
+  ladder.most_cells = 1500;
+  Read(Write(ladder), read_ladder);
+  assert(read_ladder.shape == Ladder::Shape::Square &&
+         read_ladder.most_cells == 1500);
+
+  // Square: (2 x reach)^2 cells up to the limit, ring by ring, side middles
+  // first and corners last
+  assert(SquareCount(ladder, 7.0f) == 196 && SquareCount(ladder, 20.0f) == 1500);
+  const int first[][2] = {{0, 0},   {0, 1},  {0, -1}, {1, 0},  {-1, 0},
+                          {1, 1},   {1, -1}, {-1, -1}, {-1, 1}, {0, 2},
+                          {0, -2},  {2, 0},  {-2, 0}, {1, 2},  {1, -2},
+                          {-1, -2}, {-1, 2}, {2, 1},  {-2, 1}, {-2, -1},
+                          {2, -1},  {2, 2},  {2, -2}, {-2, -2}, {-2, 2}};
+  for (int n = 0; n < 25; ++n)
+    assert(SquareOrder(first[n][0], first[n][1]) == n);
+  std::vector<bool> seen(41 * 41, false);
+  for (int x = -20; x <= 20; ++x)
+    for (int y = -20; y <= 20; ++y) {
+      const int order = SquareOrder(x, y);
+      assert(order >= 0 && order < 41 * 41 && !seen[order]);
+      seen[order] = true;
+    }
+  // 196 cells: the full 13 x 13 square and 27 of ring 7
+  assert(SquareRings(196) == 7 && SquareRings(169) == 6);
 
   assert(Check(set).empty());
   BandSet bad = set;
@@ -75,6 +102,11 @@ void TestLevelBands() {
   planet.terrain.selection = ProcWorld::TerrainStage::Selection::Rings;
   planet.terrain.ladder = "lod/game.levelladder";
   planet.terrain.bands = "lod/game.levelbands";
+  assert(planet.terrain.walk_root_cells == 4 &&
+         planet.terrain.cell_margin == 1.5f && planet.worker_meshing);
+  planet.terrain.walk_root_cells = 8;
+  planet.terrain.cell_margin = 2.0f;
+  planet.worker_meshing = false;
   const nlohmann::json settings = ProcWorld::WriteSettings(planet);
   const auto copy = ProcWorld::CreateGenerator(settings);
   assert(copy);
@@ -83,6 +115,8 @@ void TestLevelBands() {
   assert(terrain.selection == ProcWorld::TerrainStage::Selection::Rings);
   assert(terrain.ladder == planet.terrain.ladder &&
          terrain.bands == planet.terrain.bands);
+  assert(terrain.walk_root_cells == 8 && terrain.cell_margin == 2.0f &&
+         !static_cast<ProcWorld::PlanetGenerator&>(*copy).worker_meshing);
   std::cout << "Level bands: passed" << std::endl;
 }
 

@@ -7,6 +7,7 @@
 #include "engine/core/view_ids.h"
 #include "engine/context/engine_context.h"
 #include "engine/fade/fade_system.h"
+#include "engine/renderer/lighting/sky_light.h"
 #include "engine/renderer/primitives/global_quad.h"
 #include "engine/renderer/skybox/atmosphere.h"
 
@@ -132,9 +133,13 @@ void HeightFogPass::Render(const HeightFogView& fog, const glm::mat4& view,
   bgfx::setTexture(0, depth_sampler_, depth,
                    BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP |
                        BGFX_SAMPLER_V_CLAMP);
+  // The sky behind the fog over the scene (fs_height_fog reads the sky
+  // light's capture and u_skyLight, set by SkyLight for the frame)
+  SkyLight::BindTextures();
+  // Premultiplied: over the sky the fog keeps part of what is drawn
   GlobalQuad::Submit(
       ViewID::FOG, program_,
       BGFX_STATE_WRITE_RGB |
-          BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_SRC_ALPHA,
+          BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE,
                                 BGFX_STATE_BLEND_INV_SRC_ALPHA));
 }

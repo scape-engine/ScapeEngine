@@ -175,18 +175,25 @@ RegionInstancer::InstanceResult RegionInstancer::Instance(
     MaterialHandle terrain_material, const std::filesystem::path& root,
     float skirt_depth, const Worldgen::TextureInput* planet,
     const ObjectModels* models, bool objects,
-    const MeshPool::Settings* pool) {
+    const MeshPool::Settings* pool, const RegionMeshData* mesh) {
   Diagnostics::ScopedSection section("Terrain");
   InstanceResult result;
 
   if (!region.mesh.empty()) {
     const glm::vec3 origin(region.origin[0], region.origin[1],
                            region.origin[2]);
-    const RegionMeshData data =
-        RegionMesher(region.mesh, origin, skirt_depth).Generate();
-    result.terrain_mesh = std::make_unique<Mesh>(
-        data.vertices.data(), static_cast<uint32_t>(data.vertices.size()),
-        RegionMeshData::Layout(), data.indices, pool);
+    RegionMeshData meshed;
+    if (!mesh) {
+      Diagnostics::ScopedSection meshing("Meshing");
+      meshed = RegionMesher(region.mesh, origin, skirt_depth).Generate();
+    }
+    const RegionMeshData& data = mesh ? *mesh : meshed;
+    {
+      Diagnostics::ScopedSection upload("Mesh upload");
+      result.terrain_mesh = std::make_unique<Mesh>(
+          data.vertices.data(), static_cast<uint32_t>(data.vertices.size()),
+          RegionMeshData::Layout(), data.indices, pool);
+    }
     auto [terrain, transform] = ecs.CreateEntity("Terrain", source);
     auto& renderer = ecs.Add<MeshRendererComponent>(terrain);
     renderer.mesh_ = result.terrain_mesh.get();

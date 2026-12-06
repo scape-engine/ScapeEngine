@@ -1,7 +1,9 @@
 #include "level_bands.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 
 namespace LevelBands {
@@ -109,9 +111,44 @@ static float _Number(const nlohmann::json& in, const char* key,
   return it->is_number() ? it->get<float>() : infinite;
 }
 
+int SquareCount(const Ladder& ladder, float reach) {
+  const float side = 2.0f * std::max(reach, 0.0f);
+  const int count = static_cast<int>(side * side);
+  return ladder.most_cells > 0 ? std::min(count, ladder.most_cells) : count;
+}
+
+int SquareOrder(int dx, int dy) {
+  const int x = std::abs(dx), y = std::abs(dy);
+  const int ring = std::max(x, y);
+  if (ring == 0)
+    return 0;
+  const int start = (2 * ring - 1) * (2 * ring - 1);
+  const int along = std::min(x, y);
+  // Index of the signs: (+, +), (+, -), (-, -), (-, +)
+  const int signs = dx >= 0 ? (dy >= 0 ? 0 : 1) : (dy < 0 ? 2 : 3);
+  if (along == 0)
+    return start + (dx == 0 ? (dy > 0 ? 0 : 1) : (dx > 0 ? 2 : 3));
+  if (along == ring)
+    return start + 4 + 8 * (ring - 1) + signs;
+  const int group = start + 4 + 8 * (along - 1);
+  if (y == ring)
+    return group + signs;
+  // (k, a), (-k, a), (-k, -a), (k, -a)
+  return group + 4 + (dy > 0 ? (dx > 0 ? 0 : 1) : (dx < 0 ? 2 : 3));
+}
+
+int SquareRings(int count) {
+  int ring = 0;
+  while ((2 * ring + 1) * (2 * ring + 1) < count)
+    ++ring;
+  return ring;
+}
+
 nlohmann::json Write(const Ladder& ladder) {
   return {{"centre",
            ladder.centre == Ladder::Centre::Ground ? "ground" : "viewer"},
+          {"shape", ladder.shape == Ladder::Shape::Square ? "square" : "round"},
+          {"most_cells", ladder.most_cells},
           {"reach", ladder.reach}};
 }
 
@@ -146,6 +183,10 @@ void Read(const nlohmann::json& in, Ladder& ladder) {
   if (in.contains("centre"))
     ladder.centre = in["centre"] == "ground" ? Ladder::Centre::Ground
                                              : Ladder::Centre::Viewer;
+  if (in.contains("shape"))
+    ladder.shape = in["shape"] == "square" ? Ladder::Shape::Square
+                                           : Ladder::Shape::Round;
+  ladder.most_cells = in.value("most_cells", ladder.most_cells);
   ladder.reach = in.value("reach", ladder.reach);
 }
 

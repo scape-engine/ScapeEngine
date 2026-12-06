@@ -57,7 +57,7 @@ bgfx::ProgramHandle MaterialRegistry::Bind(MaterialHandle handle,
     if (!bgfx::isValid(texture))
       texture = slot.fallback;
 
-    bgfx::setTexture(slot.stage, slot.sampler, texture);
+    bgfx::setTexture(slot.stage, slot.sampler, texture, slot.flags);
   }
 
   if (skinned && bgfx::isValid(material->skinned_program))

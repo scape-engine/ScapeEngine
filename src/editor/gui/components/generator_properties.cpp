@@ -338,6 +338,18 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
         [] { return Runtime::Project().Files(bands.extensions); },
         "Which levels stream by the viewer's altitude or distance; none: "
         "every level from the finest to the coarsest");
+    IMComponents::BeginDisabledIf(!rings, "Rings selection");
+    IMComponents::Slider(
+        "Walk Root Cells", terrain.walk_root_cells, 1, 64,
+        "The search for wanted regions starts from the finest level with at "
+        "most this many cells across a face: fewer, it passes over more of "
+        "the planet at once");
+    IMComponents::Drag(
+        "Cell Margin", terrain.cell_margin, 0.01f, 1.0f, 4.0f, "%.2f",
+        "How far a cell's ground may lie from its centre, in grid widths, "
+        "where the grid undercounts it on the sphere: too small, regions at "
+        "the reach's edge are missed; larger, the search visits more cells");
+    IMComponents::EndDisabledIf();
     // The assets' own editors: they save their files, and the planets read
     // them again
     for (const std::string* path : {&terrain.ladder, &terrain.bands})
@@ -727,12 +739,22 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
           "On: the map scaled as the volumetric cloud layer is, its clouds "
           "the size they are next to the layer's on the reference planet. "
           "Off: the map scale as it is");
+      edited |= IMComponents::Input(
+          "Anisotropic Filtering", cloud.anisotropic,
+          "The maps filtered anisotropically, as the game samples them: "
+          "sharper at grazing angles (the project's Max Anisotropy sets how "
+          "much)");
       edited |= IMComponents::Slider(
           "Follow Cloud Layer", cloud.follow_layer, 0.0f, 1.0f, "%.2f",
           "How much the cover follows the volumetric cloud layer's clouds: "
           "0 the cloud map's alone (the game's), 1 clouds only where the "
           "layer has them. Read from the layer's settings, so it shows from "
           "space before the layer is ever drawn");
+      edited |= IMComponents::Slider(
+          "Cloud Layer Follows Map", sky.layer_weather, 0.0f, 1.0f, "%.2f",
+          "How much the volumetric cloud layer's cover is this map's, read "
+          "as the shell reads it, so its clouds stand where the shell's are: "
+          "0 the layer's own weather noise (the game's), 1 the map's alone");
       if (cloud.follow_layer <= 0.0f)
         ImGui::BeginDisabled();
       edited |= IMComponents::Slider(
@@ -741,6 +763,22 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
           "to its look, slower)");
       if (cloud.follow_layer <= 0.0f)
         ImGui::EndDisabled();
+      edited |= IMComponents::Slider(
+          "Detail", cloud.detail, 0.0f, 1.0f, "%.2f",
+          "Wears the clouds' edges with the cloud layer's noise where the "
+          "map is seen close (its texels are about 200 m on a game-size "
+          "planet). 0: none, the game's look");
+      IMComponents::BeginDisabledIf(cloud.detail <= 0.0f, "Detail above 0");
+      edited |= IMComponents::Drag("Detail Size", cloud.detail_size, 10.0f,
+                                   1.0f, 1.0e6f, "%.0f m",
+                                   "Metres one tile of the noise spans");
+      edited |= IMComponents::DragRange(
+          "Detail Distance", cloud.detail_near, cloud.detail_far, 100.0f,
+          0.0f, 1.0e7f, "%.0f m",
+          "From the camera to the shell: full detail up to the first, "
+          "fading out to none at the second. The shell is under the camera "
+          "by its altitude less about 1 % of the radius");
+      IMComponents::EndDisabledIf();
       edited |= IMComponents::ColorPicker("Colour", cloud.colour,
                                           "Tints the clouds by its hue");
       edited |= IMComponents::ColorPicker("Ambient", cloud.ambient,
@@ -1050,6 +1088,9 @@ static void _DrawPlanet(ResourceID id) {
 
   IMComponents::Slider("Worker Jobs", planet.worker_jobs, 0, 32,
                        "Regions building at once; 0: one per core but one");
+  IMComponents::Input("Worker Meshing", planet.worker_meshing,
+                      "Regions' meshes made on the worker threads; off, on "
+                      "the main thread as each region is made");
   IMComponents::Drag("Fade Time", planet.fade_time, 0.01f, 0.0f, 10.0f,
                      "%.2f s", "Regions' content fades in and out; 0: at once");
 

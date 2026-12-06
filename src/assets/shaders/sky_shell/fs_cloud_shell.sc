@@ -16,6 +16,7 @@ uniform vec4 u_cloudColour;   // rgb = colour, w = tint
 uniform vec4 u_cloudAmbient;  // rgb = ambient
 uniform vec4 u_cloudTintMix;  // xyz = the tint's mixes
 uniform vec4 u_cloudShade;    // x = shade, y = its full cover, z = 1: the shade, w = map scale
+uniform vec4 u_cloudDetail;   // x = detail, y = 1 / its tile size, z = full within, w = gone past
 // The volumetric cloud layer's (its settings, as fs_volumetric_cloud reads them)
 uniform vec4 u_cloudFollow;   // x = how much the cover follows it, y = samples, z = coverage, w = 1 / shape scale
 uniform vec4 u_cloudSpan;     // x = its bottom radius, y = its height, z = extinction per sample, w = shape volume size
@@ -138,8 +139,26 @@ void main()
         bumps = 1.0 - follow;
     }
 
+    // Detail where the map is seen close (not the game's): the shape
+    // volume's noise, at its tile, a quarter and a sixteenth of it, wears
+    // the clouds' edges, sharpens them and shades within them
+    vec3 eye = mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    vec3 detail_at = d * (u_cloudShell.w * u_cloudDetail.y);
+    vec4 coarse = texture3D(s_cloudShape, detail_at);
+    vec4 fine = texture3D(s_cloudShape, detail_at * 4.0 + 0.37);
+    vec4 finest = texture3D(s_cloudShape, detail_at * 16.0 + 0.71);
+    float noise = (coarse.g * 0.625 + coarse.b * 0.25 + coarse.a * 0.125) * 0.5 +
+                  (fine.r * 0.5 + fine.g * 0.5) * 0.3 +
+                  (finest.r * 0.5 + finest.g * 0.5) * 0.2;
+    float near_weight = saturate(u_cloudDetail.x) *
+                        (1.0 - smoothstep(u_cloudDetail.z, u_cloudDetail.w, length(v_worldPos - eye)));
+    float erode = near_weight * (1.0 - noise);
+    cover = saturate((cover - erode) / max(1.0 - erode, 0.001));
+    cover = mix(cover, smoothstep(0.3, 0.6, cover), near_weight);
+    clouds *= mix(1.0, 0.4 + 1.2 * noise, near_weight);
+
     // Thinner towards the rim, by the cover term; shown with altitude
-    vec3 to_view = normalize(v_worldPos - mul(u_invView, vec4(0.0, 0.0, 0.0, 1.0)).xyz);
+    vec3 to_view = normalize(v_worldPos - eye);
     float shown = clamp((dot(-to_view, n) - 1.0) * (1.0 - cover_term) + 1.0, 0.0, 1.0) *
                   clamp((v_shell.x - u_cloudShell.y) / u_cloudShell.z, 0.0, 1.0) * v_shell.z;
 

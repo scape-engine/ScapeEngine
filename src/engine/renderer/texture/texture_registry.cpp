@@ -70,6 +70,12 @@ bgfx::TextureHandle TextureRegistry::Get(TextureId id) const {
   return it->second->Handle();
 }
 
+uint16_t TextureRegistry::Width(TextureId id) const {
+  std::scoped_lock lock(mutex_);
+  auto it = textures_.find(id);
+  return it == textures_.end() ? 0 : it->second->Width();
+}
+
 void TextureRegistry::Clear() {
   std::scoped_lock lock(mutex_);
 

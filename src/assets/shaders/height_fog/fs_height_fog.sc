@@ -4,9 +4,12 @@ $input v_ndc
 // A planet's fog over the scene (HeightFogPass), as the reference game draws
 // it from the ground: a distance fog along the view ray inside the fog's
 // sphere and a height fog near the ground, each 1 - exp(-(d x density)^2).
-// Blended SRC_ALPHA, INV_SRC_ALPHA over the tone mapped scene
+// Premultiplied, blended ONE, INV_SRC_ALPHA over the tone mapped scene
 
 SAMPLER2D(s_fogDepth, 0);  // linear view depth, 0 = background
+SAMPLERCUBE(s_skyPrefilter, 6);  // the sky light's capture, mip 0 the sky (exposed, not tone mapped)
+
+uniform vec4 u_skyLight;  // w = 1 with a sky light
 
 uniform vec4 u_fogCamera;        // xyz = camera from the centre, w = ground radius
 uniform vec4 u_fogBasis[3];      // right / P00, up / P11, forward
@@ -27,6 +30,11 @@ vec2 sphereHits(vec3 origin, vec3 dir, float radius) {
         return vec2_splat(-1.0);
     h = sqrt(h);
     return vec2(-b - h, -b + h);
+}
+
+// fs_skybox's
+vec3 ACESTonemap(vec3 x) {
+    return saturate((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14));
 }
 
 float thickness(float d, float density, float offset) {
@@ -50,8 +58,7 @@ void main() {
         discard;
 
     float fog = clamp(thickness(d, u_fogColour.w, 0.0), 0.0, u_fogParams.x);
-    vec3 colour = mix(u_fogColour.rgb, u_fogFar.rgb,
-                      clamp(thickness(d, u_fogFar.w, 0.0), 0.0, u_fogParams.y));
+    float far = clamp(thickness(d, u_fogFar.w, 0.0), 0.0, u_fogParams.y);
 
     // The height fog, by the viewer's height over the ground or the sea
     float altitude = length(camera) - u_fogCamera.w;
@@ -59,10 +66,28 @@ void main() {
                                 (u_fogHeight.y - 1e-4));
     float height = saturate(near * u_fogHeight.z *
                             saturate(thickness(d, u_fogHeightColour.w, u_fogHeight.x)));
-    colour = mix(colour, u_fogHeightColour.rgb,
-                 saturate(height - thickness(d, u_fogHeight.w, u_fogHeight.x)));
+    float lit = saturate(height - thickness(d, u_fogHeight.w, u_fogHeight.x));
     float alpha = max(fog, height);
     if (u_fogScreen.w > 0.0)
         alpha *= 1.0 - saturate((altitude - u_fogScreen.z) / u_fogScreen.w);
-    gl_FragColor = vec4(toGamma(colour), alpha);
+
+    // The fog's colour turns toward the sky behind it by `far` (the game's
+    // scattered sky), then toward the height fog's by `lit`; mixed as
+    // displayed. Over the sky that is the colour already drawn, kept by the
+    // blend; over the scene the sky light's capture of the sky, mapped as
+    // the skybox maps it; without a sky light, the far colour
+    vec3 rest = (1.0 - lit) * (1.0 - far) * toGamma(u_fogColour.rgb) +
+                lit * toGamma(u_fogHeightColour.rgb);
+    float behind = (1.0 - lit) * far;
+    if (depth > 0.0)
+    {
+        vec3 sky = u_skyLight.w > 0.5
+                       ? toGamma(ACESTonemap(textureCubeLod(s_skyPrefilter, dir, 0.0).rgb))
+                       : toGamma(u_fogFar.rgb);
+        gl_FragColor = vec4(alpha * (rest + behind * sky), alpha);
+    }
+    else
+    {
+        gl_FragColor = vec4(alpha * rest, alpha * (1.0 - behind));
+    }
 }

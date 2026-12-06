@@ -29,8 +29,12 @@ void TestSkyShell() {
   assert(sky.cloud.map_scale == 1.0f && sky.cloud.map_with_layer);
   sky.cloud.map_scale = 0.5f;
   sky.cloud.map_with_layer = false;
+  assert(sky.cloud.anisotropic);
+  sky.cloud.anisotropic = false;
   assert(!sky.shells_from_sea);
   sky.shells_from_sea = true;
+  assert(sky.layer_weather == 0.0f);
+  sky.layer_weather = 0.75f;
   sky.air.scattering = glm::vec4(0.1f, 0.2f, 0.3f, 0.4f);
   sky.air.edge_scale = 2.0f;
   // The game's draw: the air added before the clouds blend over it
@@ -52,6 +56,11 @@ void TestSkyShell() {
   assert(sky.cloud.follow_layer == 0.0f && sky.cloud.layer_samples == 4);
   sky.cloud.follow_layer = 0.5f;
   sky.cloud.layer_samples = 8;
+  assert(sky.cloud.detail == 0.0f);
+  sky.cloud.detail = 0.5f;
+  sky.cloud.detail_size = 2000.0f;
+  sky.cloud.detail_near = 5000.0f;
+  sky.cloud.detail_far = 20000.0f;
   sky.sky_colours = false;
   sky.dusk.sky.r = 0.25f;
   sky.night.gradient_speed[1] = 3.0f;
@@ -96,7 +105,7 @@ void TestSkyShell() {
          read_stage.cloud_ambient_factor == 0.75f && !read_stage.light_colour &&
          read_stage.fog && !read_stage.fog_colours &&
          read_stage.fog_settings == stage.fog_settings);
-  assert(read.shells_from_sea);
+  assert(read.shells_from_sea && read.layer_weather == 0.75f);
   assert(!read.sky_colours && read.day == sky.day && read.dusk == sky.dusk &&
          read.night == sky.night);
   assert(read.shading.sun_size == 0.5f && read.blend.night_low == 0.6f &&

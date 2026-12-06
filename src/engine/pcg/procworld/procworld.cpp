@@ -19,6 +19,7 @@
 #include "engine/ecs/components/activation_component.h"
 #include "engine/ecs/components/fade_component.h"
 #include "engine/ecs/components/hidden_tag.h"
+#include "engine/ecs/components/weather_map_component.h"
 #include "engine/ecs/components/hlod_component.h"
 #include "engine/ecs/components/mesh_renderer_component.h"
 #include "engine/ecs/components/procedural_instance_component.h"
@@ -52,6 +53,12 @@
 namespace ProcWorld {
 
 using Clock = std::chrono::steady_clock;
+
+// A planet region's skirt: deep enough to cover the height differences
+// between levels
+static float _SkirtDepth(int level) {
+  return static_cast<float>(32 << level) * 0.25f;
+}
 
 static float _Milliseconds(Clock::time_point start) {
   return std::chrono::duration<float, std::milli>(Clock::now() - start)
@@ -208,7 +215,11 @@ static void _SkyFromColours(ECS& ecs, Entity entity, const SkyStage& stage,
                       : Worldgen::FogSettings{});
     fog.colour_ = glm::make_vec3(params.colour);
     fog.far_colour_ = glm::make_vec3(sky.horizon);
-    fog.height_colour_ = glm::make_vec3(params.height_colour);
+    // The height fog lit by the light colour, as the game's fog shader
+    float light[4];
+    Worldgen::Linear(colours.light, 1.0f, light);
+    fog.height_colour_ =
+        glm::make_vec3(params.height_colour) * glm::make_vec3(light);
     if (sets) {
       fog.density_ = params.params[0];
       fog.max_opacity_ = params.params[1];
@@ -728,6 +739,10 @@ void Subsystem::FarLook(Entity volume, const PlanetGenerator& generator,
 }
 
 void Subsystem::ReleaseFarSky(PlanetState& state) {
+  // (the layer's weather map is the cloud map released here)
+  auto& ecs = ECS::Main();
+  if (ecs.Reg().valid(state.sky))
+    ecs.Reg().remove<WeatherMapComponent>(state.sky);
   for (MaterialHandle* material :
        {&state.cloud_material, &state.shade_material,
         &state.atmosphere_material}) {
@@ -843,6 +858,20 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
       cloud.layer_ground = state.sky_radius;
       cloud.layer_offset = VolumetricClouds::WindOffset(
           cloud.layer.wind_, cloud.layer.shape_scale_, Time::Now());
+    }
+    // The layer's cover from the map, read as this shell reads it now
+    if (ecs.Reg().valid(state.sky)) {
+      if (stage.layer_weather > 0.0f && state.cloud_map != INVALID_TEXTURE) {
+        WeatherMapComponent weather;
+        weather.map_ = state.cloud_map;
+        weather.weight_ = stage.layer_weather;
+        weather.map_scale_ = cloud.map_scale;
+        weather.reads_ = cloud.layers;
+        weather.shape_ = cloud.shape;
+        ecs.Reg().emplace_or_replace<WeatherMapComponent>(state.sky, weather);
+      } else {
+        ecs.Reg().remove<WeatherMapComponent>(state.sky);
+      }
     }
     if (state.cloud_material == INVALID_MATERIAL || textures_changed ||
         !(cloud == state.cloud_data)) {
@@ -1590,8 +1619,12 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       if (const auto it = state.edits->settings_.find("sky");
           it != state.edits->settings_.end())
         overrides = &it->second;
+    // The layer takes the cover the far shell does (the game's one cover,
+    // stepped over time in FarSky), else the content's fixed one
     _SetSky(ecs, state.sky, generator.sky, state.sky_radius,
-            state.far_data.liquid_level, state.sky_cover, overrides);
+            state.far_data.liquid_level,
+            state.clouds ? state.cloud_cover.cover : state.sky_cover,
+            overrides);
   }
   if (!state.content || !state.active) {
     generator.loaded_regions = generator.queued_regions =
@@ -1769,11 +1802,26 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
   };
   // Rings: how far a level's cells load (its ladder reach in its widths;
   // none: it doesn't), and the farthest any finer streamed level loads
-  const auto ring = [&](int level) {
+  const bool square = state.ladder.shape == LevelBands::Ladder::Shape::Square;
+  const auto square_count = [&](int level) {
     const auto& reach = state.ladder.reach;
     return level < static_cast<int>(reach.size())
-               ? reach[level] * static_cast<float>(32 << level)
-               : 0.0f;
+               ? LevelBands::SquareCount(state.ladder, reach[level])
+               : 0;
+  };
+  const auto ring = [&](int level) {
+    const auto& reach = state.ladder.reach;
+    if (level >= static_cast<int>(reach.size()))
+      return 0.0f;
+    const float width = static_cast<float>(32 << level);
+    // Square: past its outermost ring's corner cells (a face's cells are
+    // smallest on the sphere at its middle)
+    if (square)
+      return square_count(level) > 0
+                 ? (LevelBands::SquareRings(square_count(level)) + 1.0f) *
+                       width * terrain.cell_margin
+                 : 0.0f;
+    return reach[level] * width;
   };
   std::array<float, 11> finer_ring{};
   for (int level = 1; level <= 10; ++level)
@@ -1794,9 +1842,31 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
   for (const glm::vec3& viewer : viewers)
     if (glm::length(viewer) > 0.0f)
       grounds.push_back(glm::normalize(viewer) * radius);
+  // Square: within the count of the cells nearest the cell below a viewer,
+  // in the cell's face's coordinates (the viewer's ground projected onto that
+  // face's plane, so the order runs on past a face's edge)
+  // TODO: past an edge the plane stretches, so fewer cells load there than
+  // a grid turned onto the next face would give
+  const auto in_square = [&](const Worldgen::PlanetCell& cell) {
+    const int count = square_count(cell.level);
+    const int axis = cell.face / 2, u = (axis + 1) % 3, v = (axis + 2) % 3;
+    const float sign = cell.face % 2 ? -1.0f : 1.0f;
+    const float size = static_cast<float>(32 << cell.level);
+    const float half = static_cast<float>(static_cast<int>(radius));
+    for (const glm::vec3& ground : grounds) {
+      if (ground[axis] * sign <= 0.0f)
+        continue;
+      const float scale = half / std::abs(ground[axis]);
+      const int i = static_cast<int>(std::floor((ground[u] * scale + half) / size));
+      const int j = static_cast<int>(std::floor((ground[v] * scale + half) / size));
+      if (LevelBands::SquareOrder(cell.i - i, cell.j - j) < count)
+        return true;
+    }
+    return false;
+  };
   const auto ring_distance = [&](const Worldgen::PlanetCell& cell,
                                  float distance) {
-    if (state.ladder.centre != LevelBands::Ladder::Centre::Ground)
+    if (!square && state.ladder.centre != LevelBands::Ladder::Centre::Ground)
       return distance;
     int centre[3];
     Worldgen::PlanetGrid::CellCentre(cell, radius, centre);
@@ -1814,15 +1884,20 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
         // Rings' distances are from their centre, the generation radius too
         const float reach_distance =
             rings ? ring_distance(cell, distance) : distance;
+        // How far its ground may lie from its centre: its width; cells
+        // coarser than any streamed level (only walked through) are large
+        // enough for their centre to sit off their middle, so more
+        const float extent =
+            cell.level > coarsest ? terrain.cell_margin * width : width;
         if (terrain.generation_radius > 0.0f &&
-            reach_distance - width > terrain.generation_radius)
+            reach_distance - extent > terrain.generation_radius)
           return;
         if (rings) {
-          if (streamed(cell.level) && reach_distance <= ring(cell.level))
+          if (streamed(cell.level) && reach_distance <= ring(cell.level) &&
+              (!square || in_square(cell)))
             wanted.push_back({cell, distance});
-          // A cell's ground lies within its width of its centre
           if (cell.level <= finest ||
-              reach_distance - width > finer_ring[cell.level])
+              reach_distance - extent > finer_ring[cell.level])
             return;
         } else if (cell.level <= finest ||
                    distance >= terrain.split_distance * width) {
@@ -1835,14 +1910,22 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
           for (int j = cell.j * 2; j < std::min(cell.j * 2 + 2, cells); j++)
             visit({cell.face, i, j, cell.level - 1});
       };
-  // TODO: visits every root each update (about 220k on a real-size planet);
-  // walk only the roots near the viewer
+  // Rings start from cells coarser than any streamed level (a few per face),
+  // so the walk skips whole parts of the planet beyond the rings rather than
+  // testing each of their coarsest cells (about 390k on a real-size planet).
+  // Split wants every coarsest cell, so it starts there
   if (finest <= coarsest) {
-    const int roots = Worldgen::PlanetGrid::CellsPerSide(radius, coarsest);
+    Diagnostics::ScopedSection selection("Region selection");
+    int top = coarsest;
+    if (rings)
+      while (top < 10 && Worldgen::PlanetGrid::CellsPerSide(radius, top) >
+                             terrain.walk_root_cells)
+        ++top;
+    const int roots = Worldgen::PlanetGrid::CellsPerSide(radius, top);
     for (int face = 0; face < 6; face++)
       for (int i = 0; i < roots; i++)
         for (int j = 0; j < roots; j++)
-          visit({face, i, j, coarsest});
+          visit({face, i, j, top});
   }
   std::unordered_map<uint64_t, bool> is_wanted;
   state.wanted_per_level.assign(10, 0);
@@ -2088,10 +2171,14 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       state.making.pop_front();
     }
   }
+  // The slowest region made, for the warning below
+  float slowest_ms = 0.0f;
+  Worldgen::PlanetCell slowest{};
   const auto make_region = [&](uint64_t key, RegionBuild build) {
     const Worldgen::Region& region = build.region;
     const Worldgen::PlanetCell cell = _CellOf(key);
     if (is_wanted.count(key)) {
+      const auto region_start = Clock::now();
       // The terrain's content has no objects: the placement regions place them
       const std::shared_ptr<const Worldgen::RegionContent>& content_of =
           state.content;
@@ -2104,14 +2191,10 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       transform.position_ =
           glm::vec3(region.origin[0], region.origin[1], region.origin[2]);
       ecs.Add<ProceduralInstanceComponent>(entity, volume, "terrain");
-      // Deep enough to cover the height differences between levels
-      const float skirt_depth = static_cast<float>(32 << cell.level) * 0.25f;
-      auto result =
-          RegionInstancer::Instance(ecs, region, content, entity,
-                                    looks_[volume].material, root_,
-                                    skirt_depth, &state.textures,
-                                    &build.objects, false,
-                                    &generator.terrain.buffers);
+      auto result = RegionInstancer::Instance(
+          ecs, region, content, entity, looks_[volume].material, root_,
+          _SkirtDepth(cell.level), &state.textures, &build.objects, false,
+          &generator.terrain.buffers, build.mesh ? &*build.mesh : nullptr);
       // Its buildings fade in and out with it; gathered with edits since
       // changed, they're gathered again
       LoadedRegion loaded{entity, std::move(result.terrain_mesh)};
@@ -2128,6 +2211,10 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       state.regions[key] = std::move(loaded);
       if (!build.region.objects.empty())
         state.making.push_back({entity, content_of, std::move(build)});
+      if (const float ms = _Milliseconds(region_start); ms > slowest_ms) {
+        slowest_ms = ms;
+        slowest = cell;
+      }
     }
   };
   state.building.Finish(make_region, more);
@@ -2137,7 +2224,10 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
         LogLevel::Warning,
         "[ProcWorld] Region making took " + std::to_string(ms) + " ms (" +
             std::to_string(objects_made) + " objects, " +
-            std::to_string(state.making.size()) + " regions still making)");
+            std::to_string(state.making.size()) +
+            " regions still making; slowest region " +
+            std::to_string(slowest_ms) + " ms, level " +
+            std::to_string(slowest.level) + ")");
 
   // Unload the regions no longer wanted once every wanted region over their
   // ground is loaded and shown (two half-faded layers would leave holes):
@@ -2145,22 +2235,25 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
   std::erase_if(state.leaving, [&](const LoadedRegion& region) {
     return !ecs.Reg().valid(region.entity);
   });
-  std::erase_if(state.regions, [&](auto& entry) {
-    if (is_wanted.count(entry.first))
-      return false;
-    const Worldgen::PlanetCell cell = _CellOf(entry.first);
-    for (const Wanted& w : wanted) {
-      if (!_Overlap(cell, w.cell))
-        continue;
-      const auto loaded = state.regions.find(_CellKey(w.cell));
-      if (loaded == state.regions.end() ||
-          !_Shown(ecs, loaded->second.entity))
+  {
+    Diagnostics::ScopedSection unloading("Region unloading");
+    std::erase_if(state.regions, [&](auto& entry) {
+      if (is_wanted.count(entry.first))
         return false;
-    }
-    _FadeOut(ecs, entry.second.entity, generator.fade_time);
-    state.leaving.push_back(std::move(entry.second));
-    return true;
-  });
+      const Worldgen::PlanetCell cell = _CellOf(entry.first);
+      for (const Wanted& w : wanted) {
+        if (!_Overlap(cell, w.cell))
+          continue;
+        const auto loaded = state.regions.find(_CellKey(w.cell));
+        if (loaded == state.regions.end() ||
+            !_Shown(ecs, loaded->second.entity))
+          return false;
+      }
+      _FadeOut(ecs, entry.second.entity, generator.fade_time);
+      state.leaving.push_back(std::move(entry.second));
+      return true;
+    });
+  }
 
   // Start the missing ones, those seen soonest first: terrain and herds by
   // their distance, object cells by how far they are inside their reach (so
@@ -2209,8 +2302,17 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
                    : nullptr,
            edits = state.edits, x = centre[0], y = centre[1], z = centre[2],
            level, root = root_, archetypes = state.archetypes,
+           meshing = generator.worker_meshing,
            &procmodel = EngineContext::PCG().GetProcModel()] {
             RegionBuild build{Worldgen::BuildRegion(*content, x, y, z, level)};
+            if (meshing && !build.region.mesh.empty())
+              build.mesh = RegionMesher(
+                               build.region.mesh,
+                               glm::vec3(build.region.origin[0],
+                                         build.region.origin[1],
+                                         build.region.origin[2]),
+                               _SkirtDepth(level))
+                               .Generate();
             build.objects = RegionInstancer::GenerateObjects(
                 build.region, *content, false, archetypes, procmodel, nullptr);
             if (buildings) {

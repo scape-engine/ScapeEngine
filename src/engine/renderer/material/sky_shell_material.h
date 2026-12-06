@@ -31,6 +31,9 @@ struct CloudShellMaterialData {
   // the shell's clouds keep the size they have next to the layer's on the
   // reference planet; off, `map_scale` as it is
   bool map_with_layer = true;
+  // The map and its normal map filtered anisotropically, as the game samples
+  // them: the shell is mostly seen at a grazing angle, where plain mips blur
+  bool anisotropic = true;
   // xyz: each layer's scroll along the map's width; w: the cover term
   // (cover x 1.5 - 0.5, -1 without an atmosphere)
   glm::vec4 layers{0.0f, 0.0f, 0.0f, -1.0f};
@@ -67,6 +70,16 @@ struct CloudShellMaterialData {
   // shown from anywhere, the layer drawn or not
   float follow_layer = 0.0f;
   int layer_samples = 4;
+  // Detail over the cloud map where it is seen close (not the game's: its
+  // map is about 200 m a texel round a game-size planet, soft from near):
+  // the cloud layer's shape volume, at its tile and a quarter of it, wears
+  // the clouds' edges and shades within them by up to `detail`. 0: none
+  // (the game's)
+  float detail = 0.0f;
+  float detail_size = 2000.0f;  // metres a tile of the volume spans
+  // Full within `detail_near` metres of the viewer, gone past `detail_far`
+  float detail_near = 10000.0f;
+  float detail_far = 30000.0f;
   // On a planet, each frame: its layer (scaled, as drawn), the ground
   // radius under it, and the wind's offset of its shape volume
   // (VolumetricClouds::WindOffset)

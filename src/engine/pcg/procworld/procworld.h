@@ -98,6 +98,8 @@ private:
     // Its objects' seeds and keys, for an object cell; empty:
     // RegionInstancer::Tags'
     RegionInstancer::ObjectTags tags;
+    // Its terrain meshed on the worker (planet regions)
+    std::optional<RegionMeshData> mesh;
     // The edits it was built with, and those whose objects the rules no
     // longer place there
     std::optional<PCG::CellEdits> edits;

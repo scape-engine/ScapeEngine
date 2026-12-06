@@ -2,6 +2,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -79,6 +80,17 @@ void LevelBandsAsset::DrawLadder() {
   IMComponents::HelpBox(
       "How far each level loads round the viewer, in cells of that level "
       "(used by Rings selection). Levels count from the finest, 0");
+  static const char* const shapes[] = {"Round", "Square"};
+  int shape = static_cast<int>(ladder_.shape);
+  if (IMComponents::Choice("Ring Shape", shape, shapes, 2,
+                           "Round: the cells within the reach; Square: the "
+                           "(2 x reach)^2 cells nearest the cell below the "
+                           "viewer, ring by ring, side middles before "
+                           "corners"))
+    ladder_.shape = static_cast<LevelBands::Ladder::Shape>(shape);
+  const bool square = ladder_.shape == LevelBands::Ladder::Shape::Square;
+  IMComponents::BeginDisabledIf(square, "Round shape (Square always centres "
+                                        "on the ground below the viewer)");
   static const char* const centres[] = {"Viewer", "Ground Below Viewer"};
   int centre = static_cast<int>(ladder_.centre);
   if (IMComponents::Choice("Ring Centre", centre, centres, 2,
@@ -86,6 +98,14 @@ void LevelBandsAsset::DrawLadder() {
                            "Ground Below Viewer: they stay under it at any "
                            "height"))
     ladder_.centre = static_cast<LevelBands::Ladder::Centre>(centre);
+  IMComponents::EndDisabledIf();
+  IMComponents::BeginDisabledIf(!square, "Square shape");
+  int most = ladder_.most_cells;
+  if (IMComponents::Slider("Most Cells Per Level", most, 0, 100000,
+                           "The most cells a Square level takes; 0: no "
+                           "limit"))
+    ladder_.most_cells = std::max(most, 0);
+  IMComponents::EndDisabledIf();
   int remove = -1;
   for (size_t level = 0; level < ladder_.reach.size(); ++level) {
     ImGui::PushID(static_cast<int>(level));

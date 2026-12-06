@@ -19,6 +19,7 @@
 #include "engine/renderer/model/mesh.h"
 #include "engine/pcg/procmodel/procmodel.h"
 #include "engine/pcg/procworld/instancing/building_library.h"
+#include "engine/pcg/procworld/region_mesher.h"
 
 #include "api/procedural_texture.h"
 #include "api/region.h"
@@ -73,7 +74,8 @@ public:
   };
 
   // `pool`: the terrain mesh goes in the renderer's shared buffers (many
-  // streamed regions)
+  // streamed regions). `mesh`: its terrain already meshed (RegionMesher, on a
+  // worker); null: meshed here
   static InstanceResult Instance(ECS& ecs, const Worldgen::Region& region,
                                  const Worldgen::RegionContent& content,
                                  Entity source, MaterialHandle terrain_material,
@@ -82,7 +84,8 @@ public:
                                  const Worldgen::TextureInput* planet = nullptr,
                                  const ObjectModels* models = nullptr,
                                  bool objects = true,
-                                 const MeshPool::Settings* pool = nullptr);
+                                 const MeshPool::Settings* pool = nullptr,
+                                 const RegionMeshData* mesh = nullptr);
 
   // How far InstanceObjects got through a region's objects
   struct ObjectProgress {

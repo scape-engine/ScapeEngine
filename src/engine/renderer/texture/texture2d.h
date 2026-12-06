@@ -44,6 +44,7 @@ public:
   [[nodiscard]] bool Valid() const { return bgfx::isValid(handle_); }
   [[nodiscard]] uint32_t Id() const { return handle_.idx; }
   [[nodiscard]] bgfx::TextureHandle Handle() const { return handle_; }
+  [[nodiscard]] uint16_t Width() const { return width_; }
 
   // Upload a decoded image (color space and format follow the type); one of
   // six faces (ImageData::faces) makes a cube texture

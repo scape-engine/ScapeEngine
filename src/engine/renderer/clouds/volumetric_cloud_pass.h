@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 
 #include "engine/ecs/components/volumetric_cloud_component.h"
+#include "engine/ecs/components/weather_map_component.h"
 #include "engine/renderer/skybox/atmosphere.h"
 
 // The cloud layer seen from a viewpoint and the planet it wraps
@@ -18,6 +19,8 @@ struct CloudLayerView {
   // The Sky Atmosphere on its entity: the clouds are lit through this air,
   // not the sky's (which may be another planet's); none: the sky's
   std::optional<SkyAtmosphereComponent> atmosphere;
+  // The Weather Map on its entity; none: the layer's own weather noise
+  std::optional<WeatherMapComponent> weather;
 };
 
 namespace VolumetricClouds {
@@ -72,6 +75,8 @@ private:
   bgfx::ProgramHandle composite_program_ = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle temporal_program_ = BGFX_INVALID_HANDLE;
   bgfx::TextureHandle detail_ = BGFX_INVALID_HANDLE;
+  // Bound in place of a missing weather map
+  bgfx::TextureHandle no_weather_ = BGFX_INVALID_HANDLE;
   // The air's sky light (Atmosphere::IrradianceTable), remade when the
   // layer's air changes
   bgfx::TextureHandle sky_ambient_ = BGFX_INVALID_HANDLE;
@@ -99,6 +104,10 @@ private:
   bgfx::UniformHandle basis_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle screen_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle profile_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle weather_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle weather_reads_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle weather_shape_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle weather_sampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle depth_sampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle shape_sampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle detail_sampler_ = BGFX_INVALID_HANDLE;

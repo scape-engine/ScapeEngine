@@ -14,6 +14,7 @@ SAMPLER2D(s_cloudDepth, 0);   // linear view depth, 0 = background
 SAMPLER3D(s_cloudShape, 1);
 SAMPLER3D(s_cloudDetail, 2);
 SAMPLER2D(s_cloudAmbient, 3); // the air's sky light (Atmosphere::IrradianceTable)
+SAMPLER2D(s_cloudWeather, 4); // the weather map (WeatherMapComponent), red: cloud
 
 uniform vec4 u_skyLight;      // rgb = colour * intensity, w = 1 if enabled
                               // (scales the air's sky light)
@@ -28,6 +29,9 @@ uniform vec4 u_cloudBasis[4]; // right / P00, up / P11, forward (w = MS
                               // eccentricity), detail offset (w = samples)
 uniform vec4 u_cloudScreen;   // xy = depth texels per pixel
 uniform vec4 u_cloudProfile;  // density over the height: rises x..y, falls z..w
+uniform vec4 u_cloudWeather;  // x = the map's weight (0: none), y = map scale, z = texels per metre per pixel
+uniform vec4 u_cloudWeatherReads; // xyz = each read's scroll, w = cover term
+uniform vec4 u_cloudWeatherShape; // xyz = each read's exponent, w = event cover
 uniform vec4 u_cloudTemporal; // x = this frame's jitter offset
 
 #define MAX_SAMPLES 128
@@ -54,6 +58,29 @@ float layerHeight(vec3 p) {
     return saturate((length(p) - u_cloudLayer.x) / (u_cloudLayer.y - u_cloudLayer.x));
 }
 
+// The weather map's cover at p (from the centre), as fs_cloud_shell reads
+// its map: equirect round the centre, three scrolled and shaped reads, the
+// cover term; its mip by the footprint of a pixel at p's distance
+float weatherMapCover(vec3 p) {
+    vec3 d = normalize(p);
+    float u = atan2(-d.z, d.x) * 0.15915494;
+    float v = asin(-d.y) * 0.31830987 + 0.5;
+    vec2 uv = vec2(u, v);
+    if (u_cloudWeather.y != 1.0) {
+        float wrapped = fract(u);
+        uv = vec2((0.5 - abs(wrapped - 0.5)) * u_cloudWeather.y, (v - 0.5) * u_cloudWeather.y + 0.5);
+    }
+    float lod = log2(max(length(p - u_cloudCamera.xyz) * u_cloudWeather.z, 1.0));
+    vec4 reads = u_cloudWeatherReads;
+    vec4 shape = u_cloudWeatherShape;
+    float clouds =
+        sin(pow(max(texture2DLod(s_cloudWeather, uv + vec2(reads.x, 0.0), lod).x, 0.0), shape.x) * 0.785398) +
+        sin(pow(max(texture2DLod(s_cloudWeather, uv + vec2(reads.y, 0.0), lod).x, 0.0), shape.y) * 0.785398) +
+        sin(pow(max(texture2DLod(s_cloudWeather, uv + vec2(reads.z, 0.0), lod).x, 0.0), shape.z) * 0.785398);
+    float coverTerm = reads.w * 0.75 + reads.w * 0.3125 * shape.w;
+    return smoothstep(0.05, 0.8, saturate(clouds + coverTerm) * (clamp(reads.w, -0.9, 0.0) + 1.0));
+}
+
 // Cloud density at p (from the centre), 0..1; the detail erodes the edges
 float cloudDensity(vec3 p, bool detailed) {
     float h = layerHeight(p);
@@ -78,6 +105,8 @@ float cloudDensity(vec3 p, bool detailed) {
     float fbm = low.g * 0.625 + low.b * 0.25 + low.a * 0.125;
     float base = saturate(remap(low.r, fbm - 1.0, 1.0, 0.0, 1.0)) * gradient;
     float coverage = saturate(u_cloudShape.x * (weather * 2.4 - 0.2));
+    if (u_cloudWeather.x > 0.0)
+        coverage = mix(coverage, weatherMapCover(p), u_cloudWeather.x);
     float density = saturate(remap(base, 1.0 - coverage, 1.0, 0.0, 1.0));
     if (!detailed || density <= 0.0)
         return density;

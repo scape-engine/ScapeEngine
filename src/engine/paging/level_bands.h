@@ -30,9 +30,34 @@ struct Ladder {
     // it however high it is
     Ground,
   };
+  enum class Shape {
+    // The cells whose centres lie within the reach of the ring's centre
+    Round,
+    // The cells nearest the cell below the viewer, counted in the grid's
+    // own cells: square rings outwards, each from the middles of its sides
+    // to its corners (SquareOrder), until the level holds (2 x reach)^2
+    // cells, at most most_cells. Always centred on the ground below the
+    // viewer
+    Square,
+  };
   Centre centre = Centre::Viewer;
   std::vector<float> reach;
+  Shape shape = Shape::Round;
+  // Square: the most cells a level takes; 0: no limit
+  int most_cells = 0;
 };
+
+// Square: the cells a level of `reach` takes
+int SquareCount(const Ladder& ladder, float reach);
+// Square: where the cell (dx, dy) cells from the centre's cell comes in the
+// fill order, from 0. By ring, max(|dx|, |dy|); in a ring k the middles of
+// its sides (0, k), (0, -k), (k, 0), (-k, 0) first; then for each distance
+// a from a middle, 1..k-1, (a, k), (a, -k), (-a, -k), (-a, k), (k, a),
+// (-k, a), (-k, -a), (k, -a); the corners (k, k), (k, -k), (-k, -k), (-k, k)
+// last
+int SquareOrder(int dx, int dy);
+// Square: the outermost ring a level of `count` cells reaches into
+int SquareRings(int count);
 
 // Per level: whether it streams, and whether its loaded cells hide the level
 // above them once they cover enough of it. Levels past the end: neither

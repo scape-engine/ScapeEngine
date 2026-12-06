@@ -20,6 +20,9 @@ struct MaterialTexture {
   // Bound while the texture is unset or failed to load, so the sampler is
   // never left unbound (e.g. white for color/masks, flat normal for normals)
   bgfx::TextureHandle fallback = BGFX_INVALID_HANDLE;
+  // Sampler flags (BGFX_SAMPLER_*) in place of the texture's own; UINT32_MAX:
+  // the texture's
+  uint32_t flags = UINT32_MAX;
 };
 
 // A vec4 uniform value of a material

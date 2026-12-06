@@ -48,6 +48,10 @@ Material CloudShellMaterial::Build(const CloudShellMaterialData& data,
       vec4("u_cloudTintMix", glm::vec4(data.tint_mix, 0.0f)),
       vec4("u_cloudShade", glm::vec4(data.shade, data.shade_cover,
                                      shade ? 1.0f : 0.0f, data.map_scale)),
+      vec4("u_cloudDetail",
+           glm::vec4(data.detail, 1.0f / std::max(data.detail_size, 1.0f),
+                     data.detail_near,
+                     std::max(data.detail_far, data.detail_near + 1.0f))),
       vec4("u_cloudFollow",
            glm::vec4(layer.enabled_ ? data.follow_layer : 0.0f, samples,
                      layer.coverage_, 1.0f / layer.shape_scale_)),
@@ -59,13 +63,18 @@ Material CloudShellMaterial::Build(const CloudShellMaterialData& data,
       vec4("u_cloudProfile", layer.height_profile_),
       vec4("u_cloudWind", glm::vec4(data.layer_offset, 0.0f)),
   };
+  // (UINT32_MAX: the textures' own sampling)
+  const uint32_t filtering =
+      data.anisotropic
+          ? BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC
+          : UINT32_MAX;
   material.textures = {
       MaterialTexture{
           graphics.CreateUniform("s_cloudMap", bgfx::UniformType::Sampler), 0,
-          cloud_map, no_clouds},
+          cloud_map, no_clouds, filtering},
       MaterialTexture{graphics.CreateUniform("s_cloudNormalMap",
                                              bgfx::UniformType::Sampler),
-                      1, normal_map, flat},
+                      1, normal_map, flat, filtering},
       MaterialTexture{
           graphics.CreateUniform("s_cloudShape", bgfx::UniformType::Sampler),
           2, INVALID_TEXTURE, VolumetricClouds::ShapeVolume()},

@@ -44,6 +44,15 @@ struct TerrainStage : PCG::Stage {
   // streams
   std::string ladder;
   std::string bands;
+  // Rings: the walk for the wanted regions starts from the finest level with
+  // at most this many cells across a face, so it passes over the planet
+  // beyond the rings in a few large cells
+  int walk_root_cells = 4;
+  // How far a cell's ground may lie from its centre, in its grid widths,
+  // where the grid's width undercounts it on the sphere (cells coarser than
+  // the streamed ones, a square reach's corner cells): too small, regions
+  // at the reach's edge are missed; larger, the walk visits more cells
+  float cell_margin = 1.5f;
   // The regions' meshes share the renderer's buffers, in pages this big
   MeshPool::Settings buffers;
 };
@@ -97,6 +106,10 @@ struct FarSkyStage : PCG::Stage {
   // or, on, from its sea level: for planets whose sea stands high over their
   // radius (small ones), where the shells would sit under the land
   bool shells_from_sea = false;
+  // How much the volumetric cloud layer's cover is the cloud map's, read as
+  // the shell reads it, so the layer's clouds stand where the shell's are:
+  // 0 the layer's own weather noise (the game's), 1 the map's alone
+  float layer_weather = 0.0f;
   // Texture assets: the cloud map (red) and its normal map (red and green)
   std::string cloud_map;
   std::string cloud_normal_map;
@@ -313,6 +326,9 @@ public:
   // Regions building at once on worker threads, nearest first; 0: one per
   // core but one
   int worker_jobs = 0;
+  // Regions' meshes made on the worker threads with the rest of the region;
+  // off, on the main thread as each region is made
+  bool worker_meshing = true;
   // Seconds its regions' terrain, buildings, objects and creatures take to
   // fade in as they load and out as they unload (FadeComponent); 0: at once
   float fade_time = 0.5f;

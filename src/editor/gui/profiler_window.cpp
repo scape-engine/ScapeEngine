@@ -4,6 +4,7 @@
 #include <cfloat>
 #include <cstdio>
 
+#include "engine/core/logger.h"
 #include "engine/diagnostics/frame_stats.h"
 
 namespace {
@@ -41,6 +42,29 @@ void ProfilerWindow::Render() {
   const float y = high.y - (high.y - low.y) * kBudgetMs / top;
   ImGui::GetWindowDrawList()->AddLine(ImVec2(low.x, y), ImVec2(high.x, y),
                                       EditorColor::text_dim);
+
+  // The numbers into the engine log, to read or compare later
+  if (ImGui::SmallButton("Write to Log")) {
+    char line[160];
+    std::snprintf(line, sizeof(line),
+                  "[Profiler] frame %.2f ms (fastest %.2f, slowest %.2f), "
+                  "CPU %.2f ms, GPU %.2f ms, %u draws, %u entities",
+                  stats.frame_ms_avg, stats.frame_ms_min, stats.frame_ms_max,
+                  stats.cpu_ms, stats.gpu_ms, stats.draw_calls,
+                  stats.entities);
+    Logger::getInstance().Log(LogLevel::Info, line);
+    const auto log = [&](const char* group, const auto& sections) {
+      for (const auto& section : sections) {
+        std::snprintf(line, sizeof(line),
+                      "[Profiler] %s%*s%s %.2f ms (slowest %.2f)", group,
+                      section.depth * 2, "", section.name, section.ms,
+                      section.max_ms);
+        Logger::getInstance().Log(LogLevel::Info, line);
+      }
+    };
+    log("", stats.sections);
+    log("bgfx: ", stats.render_thread);
+  }
 
   if (stats.sections.empty()) {
     ImGui::TextDisabled("No system timed its work in the last frames");

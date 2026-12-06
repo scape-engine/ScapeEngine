@@ -13,6 +13,7 @@
 #include "engine/fade/fade_system.h"
 #include "engine/renderer/clouds/cloud_noise.h"
 #include "engine/renderer/primitives/global_quad.h"
+#include "engine/renderer/texture/texture_registry.h"
 #include "engine/time/time.h"
 
 namespace VolumetricClouds {
@@ -52,6 +53,9 @@ CloudLayerView Gather(ECS& ecs, const glm::vec3& viewpoint) {
       view.atmosphere.reset();
       if (atmosphere)
         view.atmosphere = *atmosphere;
+      view.weather.reset();
+      if (const auto* weather = ecs.Reg().try_get<WeatherMapComponent>(entity))
+        view.weather = *weather;
     }
   }
   return view;
@@ -108,6 +112,10 @@ void VolumetricCloudPass::Create() {
       kDetailSize, kDetailSize, kDetailSize, false,
       bgfx::TextureFormat::RGBA8, 0,
       bgfx::copy(detail.data(), uint32_t(detail.size())));
+  const uint8_t no_weather[4] = {0, 0, 0, 255};
+  no_weather_ = bgfx::createTexture2D(1, 1, false, 1,
+                                      bgfx::TextureFormat::RGBA8, 0,
+                                      bgfx::copy(no_weather, 4));
 
   const auto vec4 = [](const char* name, uint16_t count = 1) {
     return bgfx::createUniform(name, bgfx::UniformType::Vec4, count);
@@ -125,6 +133,10 @@ void VolumetricCloudPass::Create() {
   basis_ = vec4("u_cloudBasis", 4);
   screen_ = vec4("u_cloudScreen");
   profile_ = vec4("u_cloudProfile");
+  weather_ = vec4("u_cloudWeather");
+  weather_reads_ = vec4("u_cloudWeatherReads");
+  weather_shape_ = vec4("u_cloudWeatherShape");
+  weather_sampler_ = sampler("s_cloudWeather");
   depth_sampler_ = sampler("s_cloudDepth");
   shape_sampler_ = sampler("s_cloudShape");
   detail_sampler_ = sampler("s_cloudDetail");
@@ -148,6 +160,7 @@ void VolumetricCloudPass::Destroy() {
   destroy(temporal_program_);
   VolumetricClouds::ReleaseShapeVolume();
   destroy(detail_);
+  destroy(no_weather_);
   destroy(sky_ambient_);
   destroy(target_);
   destroy(history_[0]);
@@ -155,7 +168,8 @@ void VolumetricCloudPass::Destroy() {
   for (bgfx::UniformHandle* handle :
        {&layer_, &shape_params_, &wind_, &albedo_, &ambient_, &phase_,
         &camera_, &basis_,
-        &screen_, &profile_, &depth_sampler_, &shape_sampler_, &detail_sampler_,
+        &screen_, &profile_, &weather_, &weather_reads_, &weather_shape_,
+        &weather_sampler_, &depth_sampler_, &shape_sampler_, &detail_sampler_,
         &ambient_sampler_, &cloud_sampler_, &distance_sampler_,
         &history_sampler_, &temporal_, &reproject_})
     destroy(*handle);
@@ -316,6 +330,29 @@ void VolumetricCloudPass::Render(const CloudLayerView& layer,
   bgfx::setUniform(basis_, basis, 4);
   bgfx::setUniform(screen_, screen);
   bgfx::setUniform(profile_, &clouds.height_profile_.x);
+  // The weather map: its weight, scale, and texels per metre of distance
+  // per march pixel (for its mips: the map wraps once round the layer's
+  // middle, a march pixel spans 2 / (P00 x its width) of a radian)
+  bgfx::TextureHandle weather_map = no_weather_;
+  float weather[4] = {0.0f, 1.0f, 0.0f, 0.0f};
+  if (layer.weather) {
+    const WeatherMapComponent& map = *layer.weather;
+    const bgfx::TextureHandle handle = TextureRegistry::Instance().Get(map.map_);
+    if (bgfx::isValid(handle) && map.weight_ > 0.0f) {
+      weather_map = handle;
+      const float middle =
+          bottom + 0.5f * clouds.layer_height_;
+      const float pixel = 2.0f / (projection[0][0] * float(rect_width));
+      weather[0] = std::min(map.weight_, 1.0f);
+      weather[1] = map.map_scale_;
+      weather[2] = float(TextureRegistry::Instance().Width(map.map_)) *
+                   map.map_scale_ * pixel /
+                   (6.2831853f * std::max(middle, 1.0f));
+    }
+    bgfx::setUniform(weather_reads_, &map.reads_.x);
+    bgfx::setUniform(weather_shape_, &map.shape_.x);
+  }
+  bgfx::setUniform(weather_, weather);
   frame_ = (frame_ + 1) % 1024;
   const float march_temporal[4] = {
       std::fmod(float(frame_) * 0.618034f, 1.0f), 0.0f, 0.0f, 0.0f};
@@ -324,6 +361,7 @@ void VolumetricCloudPass::Render(const CloudLayerView& layer,
   bgfx::setTexture(1, shape_sampler_, VolumetricClouds::ShapeVolume());
   bgfx::setTexture(2, detail_sampler_, detail_);
   bgfx::setTexture(3, ambient_sampler_, sky_ambient_);
+  bgfx::setTexture(4, weather_sampler_, weather_map);
   GlobalQuad::Submit(ViewID::CLOUDS, march_program_);
 
   // Blended with the last frames' result where this frame's cloud was then
