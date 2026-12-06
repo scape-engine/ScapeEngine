@@ -960,10 +960,22 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
           kinds[kind].colours)
         event = &*kinds[kind].colours;
     }
-    // TODO: the storm's cloud colours (Worldgen::StormClouds)
-    const Worldgen::SkyColours colours = Worldgen::BlendSkyColours(
+    Worldgen::SkyColours colours = Worldgen::BlendSkyColours(
         stage.day, stage.dusk, night, blend, state.atmosphere, extreme, event,
         generator.weather_event_strength);
+    // The event's storm clouds, by its strength, each through a share drawn
+    // from the planet's stream
+    if (stage.weather_colours)
+      colours = Worldgen::StormClouds(
+          colours, state.storm_clouds,
+          Worldgen::Random::FromSeed(generator.seed, true),
+          generator.weather_event_strength);
+    // Seen from high up, the sky toward the day sky's hue and the light
+    // toward the system's, as the height fade falls
+    if (stage.height_fade)
+      colours = Worldgen::HeightFade(colours, stage.day, blend.fade,
+                                     stage.height_fade_rules,
+                                     stage.system_light);
     const Worldgen::AtmosphereShell sky = Worldgen::AtmosphereShellFor(
         colours,
         Worldgen::ShadingAt(stage.weather_shading && state.weather_shading
@@ -1392,6 +1404,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     state.night_hue.reset();
     state.weather_shading.reset();
     state.extreme_colours.reset();
+    state.storm_clouds = {};
     state.fog_sets.reset();
     state.extreme_weather = false;
     state.cloud_cover = {};
@@ -1430,6 +1443,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
           state.extreme_colours =
               planet.weather_types[built.weather.weather].extreme_colours;
       }
+      state.storm_clouds = planet.storm_clouds;
       generator.planet_terrain = !planet.terrain_types.empty();
       generator.planet_radius = built.radius;
       state.weather_events = built.weather_events;

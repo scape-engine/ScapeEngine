@@ -220,6 +220,8 @@ private:
     // Its weather type's colours in extreme weather (none: not extreme, or
     // none given)
     std::optional<Worldgen::SkyColourModifiers> extreme_colours;
+    // The cloud colours a weather event moves toward
+    Worldgen::StormCloudColours storm_clouds;
     // Its weather type's fogs (none: none given) and whether its weather is
     // extreme
     std::optional<Worldgen::FogSets> fog_sets;

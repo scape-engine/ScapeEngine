@@ -172,6 +172,12 @@ struct FarSkyStage : PCG::Stage {
   float darkness_variation = 1.0f;
   Worldgen::Colour night_hue{0.133f, 0.426f, 0.77f, 1};
   Worldgen::NightVariationRules night_rules;
+  // Seen from high up (the blend's height fade), the sky colour toward the
+  // day sky's hue at the rules' saturation and value and the light toward
+  // `system_light`, as the reference game does. The defaults are the game's
+  bool height_fade = true;
+  Worldgen::HeightFadeRules height_fade_rules;
+  Worldgen::Colour system_light{1, 1, 1, 1};
 };
 
 // The planet's sky: a Sky Atmosphere and a Volumetric Cloud layer round its

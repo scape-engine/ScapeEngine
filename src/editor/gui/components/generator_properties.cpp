@@ -876,7 +876,8 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
       edited |= IMComponents::Input(
           "Weather Colours", sky.weather_colours,
           "The planet content's weather colours change these: its weather "
-          "type's in extreme weather, and a weather event's while it lasts");
+          "type's in extreme weather, and a weather event's while it lasts, "
+          "its clouds toward the content's storm cloud colours");
       set("Day", sky.day);
       set("Dusk", sky.dusk);
       set("Night", sky.night);
@@ -934,6 +935,24 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                                      "the day ones");
         edited |= IMComponents::Drag("Fade Length", b.fade_length, 10.0f,
                                      1.0f, 1e6f, "%.0f m");
+      }
+      if (IMComponents::Foldout("Height Fade")) {
+        edited |= IMComponents::Input(
+            "Height Fade", sky.height_fade,
+            "Seen from high up, the sky colour toward the day sky's hue and "
+            "the light toward the system light, over the Blend's fade "
+            "height and length");
+        IMComponents::BeginDisabledIf(!sky.height_fade, "Height Fade is off");
+        Worldgen::HeightFadeRules& h = sky.height_fade_rules;
+        edited |= IMComponents::Drag("Saturation", h.saturation, 0.01f, 0.0f,
+                                     1.0f, "%.3f",
+                                     "The high sky's saturation (its hue the "
+                                     "day sky's)");
+        edited |= IMComponents::Drag("Value", h.value, 0.01f, 0.0f, 1.0f,
+                                     "%.3f", "The high sky's brightness");
+        rgb("System Light", sky.system_light,
+            "The light colour seen from high up");
+        IMComponents::EndDisabledIf();
       }
       if (IMComponents::Foldout("Night Variation")) {
         edited |= IMComponents::Input(

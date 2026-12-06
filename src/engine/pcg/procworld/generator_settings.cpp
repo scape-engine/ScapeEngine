@@ -82,6 +82,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SkyBlendRules, sunset_low,
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(NightVariationRules,
                                                 midnight_weight, random_weight,
                                                 ramp_width, hue_weight)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(HeightFadeRules, saturation,
+                                                value)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudAmbientRules, scale,
                                                 gamma)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudCoverRules, max_cover,
@@ -316,6 +318,10 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
       far_sky.value("darkness_variation", f.darkness_variation);
   f.night_hue = far_sky.value("night_hue", f.night_hue);
   f.night_rules = far_sky.value("night_rules", f.night_rules);
+  f.height_fade = far_sky.value("height_fade", f.height_fade);
+  f.height_fade_rules =
+      far_sky.value("height_fade_rules", f.height_fade_rules);
+  f.system_light = far_sky.value("system_light", f.system_light);
   const nlohmann::json sky = read("sky", planet.sky);
   planet.sky.content_cover =
       sky.value("content_cover", planet.sky.content_cover);
@@ -415,6 +421,9 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       far_sky["darkness_variation"] = planet.far_sky.darkness_variation;
       far_sky["night_hue"] = planet.far_sky.night_hue;
       far_sky["night_rules"] = planet.far_sky.night_rules;
+      far_sky["height_fade"] = planet.far_sky.height_fade;
+      far_sky["height_fade_rules"] = planet.far_sky.height_fade_rules;
+      far_sky["system_light"] = planet.far_sky.system_light;
       return {{"type", "Planet"},
               {"content", planet.content_path},
               // By name, so a profile's overrides patch single settings
