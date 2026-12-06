@@ -26,6 +26,10 @@ struct ImageData {
   // to back in pixels, each oriented as D3D and Vulkan sample them (+X: u
   // along -z, v along -y)
   uint8_t faces = 1;
+  // The file's own lower mips (DDS, KTX), back to back from half size down
+  // to 1 x 1, in `format`; empty when the file has none or stops short,
+  // and the renderer builds them
+  std::vector<uint8_t> mips;
 
   bool Valid() const { return width > 0 && height > 0 && !pixels.empty(); }
 };

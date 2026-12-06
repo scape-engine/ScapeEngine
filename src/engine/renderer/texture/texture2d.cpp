@@ -96,8 +96,7 @@ std::shared_ptr<Texture> Texture::Create(const Content::ImageData& image,
       sampler_flags |
       (IsSRGB(type) && !hdr && !r8 ? BGFX_TEXTURE_SRGB : 0ULL);
 
-  // TODO: mips of HDR images and cube maps, kept from the file (DDS) rather
-  // than rebuilt; anisotropic filtering
+  // TODO: mips of HDR images and cube maps
   bgfx::TextureHandle handle = BGFX_INVALID_HANDLE;
   const auto memory = [&] {
     return bgfx::copy(image.pixels.data(), uint32_t(image.pixels.size()));
@@ -110,8 +109,15 @@ std::shared_ptr<Texture> Texture::Create(const Content::ImageData& image,
     handle = bgfx::createTexture2D(image.width, image.height, false, 1,
                                    format, flags, memory());
   } else {
-    // Mips, so a texture seen small averages rather than skips texels
-    const std::vector<uint8_t> chain = WithMips(image, r8 ? 1 : 4);
+    // Mips, so a texture seen small averages rather than skips texels: the
+    // file's own when it has them
+    std::vector<uint8_t> chain;
+    if (image.mips.empty()) {
+      chain = WithMips(image, r8 ? 1 : 4);
+    } else {
+      chain = image.pixels;
+      chain.insert(chain.end(), image.mips.begin(), image.mips.end());
+    }
     handle = bgfx::createTexture2D(
         image.width, image.height, true, 1, format, flags,
         bgfx::copy(chain.data(), uint32_t(chain.size())));

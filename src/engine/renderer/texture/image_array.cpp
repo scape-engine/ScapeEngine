@@ -36,6 +36,12 @@ bgfx::TextureHandle CreateImageArray(
   std::vector<uint8_t> texels;
   for (const Content::ImageData& image : layers) {
     std::vector<uint8_t> level;
+    if (image.Valid() && image.pixels.size() == layer_size &&
+        !image.mips.empty()) {  // the file's own mips
+      texels.insert(texels.end(), image.pixels.begin(), image.pixels.end());
+      texels.insert(texels.end(), image.mips.begin(), image.mips.end());
+      continue;
+    }
     if (image.Valid() && image.pixels.size() == layer_size) {
       level = image.pixels;
     } else {

@@ -5,6 +5,7 @@
 #include <bx/math.h>
 #include <stb/stb_image.h>
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -51,14 +52,19 @@ ImageData FromRGBA32F(float* pixels, int width, int height) {
   return image;
 }
 
-// What stb can't read (DDS, KTX), decoded by bimg to RGBA8; the first mip
-// only
-// TODO: keep compressed formats and their mips on the GPU
+// What stb can't read (DDS, KTX), decoded by bimg to RGBA8 with the file's
+// mips when they reach 1 x 1
+// TODO: keep compressed formats on the GPU
 ImageData FromContainer(const std::string& file) {
   std::ifstream in(file, std::ios::binary);
   const std::vector<char> bytes((std::istreambuf_iterator<char>(in)),
                                 std::istreambuf_iterator<char>());
   if (bytes.empty())
+    return {};
+  // The file's own mip count: the RGBA8 copy below always has a full chain,
+  // its levels past the file's left unwritten
+  bimg::ImageContainer header;
+  if (!bimg::imageParse(header, bytes.data(), uint32_t(bytes.size())))
     return {};
   bx::DefaultAllocator allocator;
   bimg::ImageContainer* container =
@@ -68,9 +74,16 @@ ImageData FromContainer(const std::string& file) {
     return {};
   ImageData image;
   if (container->m_depth == 1 && container->m_numLayers == 1 &&
-      !container->m_cubeMap)
+      !container->m_cubeMap) {
     image = FromRGBA8(static_cast<stbi_uc*>(container->m_data),
                       container->m_width, container->m_height);
+    uint8_t full = 1;
+    while ((std::max(container->m_width, container->m_height) >> full) > 0)
+      ++full;
+    const auto* data = static_cast<const uint8_t*>(container->m_data);
+    if (header.m_numMips == full && container->m_numMips == full)
+      image.mips.assign(data + image.pixels.size(), data + container->m_size);
+  }
   bimg::imageFree(container);
   return image;
 }

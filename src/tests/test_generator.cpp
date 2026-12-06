@@ -529,6 +529,7 @@ void TestVolumetricClouds();
 void TestDrawSettings();
 void TestJobs();
 void TestHeightCube();
+void TestImageLoader();
 void TestSkyShell();
 void TestLevelBands();
 int PrintPicks(int argc, char** argv);
@@ -561,6 +562,7 @@ int main(int argc, char** argv) {
   Tests::TestDrawSettings();
   Tests::TestSkyShell();
   Tests::TestLevelBands();
+  Tests::TestImageLoader();
   // Before TestJobs, which shuts the workers down
   Tests::TestHeightCube();
   Tests::TestJobs();
