@@ -21,7 +21,7 @@ notice with a fix. Same idea as UE's `EditCondition` and Unity's `HelpBox`.
 ## Covered
 
 - Spawner: template + components, neither set, generator-only fields, bindings that do nothing
-- Spawner Instances: a model row per value of Models By; no point with that attribute; the source's Points list is its content's sets
+- Spawner Instances: a model row per value of Models By; no point with that attribute; the source's Points list is its content's sets; Value Is Model greyed until Models By is chosen, and the table hidden while it is on
 - Directional Light: clamp fades, Reference Distance greyed out off a system, another light is the sky's sun, a system sun not lighting the camera's planet, shadow placeholders
 - Spin / Orbit / Look At: off, period 0
 - Skylight: extra sky lights ignored
@@ -35,7 +35,7 @@ notice with a fix. Same idea as UE's `EditCondition` and Unity's `HelpBox`.
 
 ## To add
 
-- [ ] Planet, region, craft, graph generators: missing or unreadable content, stage dependencies
+- [ ] Planet, region, graph generators and the Fleet source: missing or unreadable content, stage dependencies
 - [ ] Mesh Renderer: no model
 - [ ] Volume: no generator
 - [ ] Volumetric Cloud: no atmosphere to sit in

@@ -89,6 +89,22 @@ void SpawnerSystem::Update() {
       if (build.error.empty())
         Spawn(entity, *spawner, build, state);
     }
+    if (state.instancing) {
+      std::vector<Entity> made;
+      const bool done = ProcWorld::PointInstancer::Make(
+          ecs, entity, *state.instancing, made, state.missing);
+      for (const Entity instance : made)
+        state.spawned.push_back({instance, 0});
+      spawner->spawned = state.instancing->made;
+      if (!state.missing.empty())
+        spawner->error =
+            "Can't make " + state.missing.front() +
+            (state.missing.size() > 1
+                 ? " and " + std::to_string(state.missing.size() - 1) + " more"
+                 : "");
+      if (done)
+        state.instancing.reset();
+    }
     // Its activation settings change without a respawn
     for (const Spawned& spawned : state.spawned)
       if (ecs.Reg().valid(spawned.entity) &&
@@ -111,20 +127,11 @@ void SpawnerSystem::Spawn(Entity volume, SpawnerGenerator& spawner,
   const std::filesystem::path root =
       EngineContext::PCG().GetProcWorld().Root();
   if (spawner.output == SpawnOutput::Instances) {
-    std::vector<std::string> missing;
-    for (const Entity entity : ProcWorld::PointInstancer::Instance(
-             ecs, volume, build.points,
-             {spawner.model, spawner.model_attribute, spawner.models}, root,
-             missing))
-      state.spawned.push_back({entity, 0});
-    if (!missing.empty())
-      spawner.error = "Can't make " + missing.front() +
-                      (missing.size() > 1 ? " and " +
-                                                std::to_string(missing.size() -
-                                                               1) +
-                                                " more"
-                                          : "");
-    spawner.spawned = build.points.size();
+    state.instancing = ProcWorld::PointInstancer::Start(
+        build.points,
+        {spawner.model, spawner.model_attribute, spawner.attribute_is_model,
+         spawner.models, spawner.texture_size},
+        root);
     return;
   }
   const std::string folder =
@@ -196,6 +203,9 @@ void SpawnerSystem::Clear(State& state) {
       EngineContext::resourceManager().Release(spawned.generator);
   }
   state.spawned.clear();
+  // A worker still running finishes unread
+  state.instancing.reset();
+  state.missing.clear();
 }
 
 void SpawnerSystem::Shutdown() {

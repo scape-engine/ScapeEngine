@@ -1,6 +1,6 @@
 {
   "model_id": "skiff",
-  "domain": "craft",
+  "domain": "vehicle",
   "path": "skiff.glb",
   "max_depth": 2,
   "selection_groups": [

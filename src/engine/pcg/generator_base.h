@@ -17,7 +17,6 @@ enum class GeneratorType {
   Graph,   // Node graph
   Region,  // Worldgen region: terrain and objects (ProcWorld)
   Planet,  // Worldgen planet: regions around the viewer (ProcWorld)
-  Craft,   // Worldgen craft: a fleet in the volume's bounds (ProcWorld)
   Spawner,  // A generator at each point of a source (SpawnerGenerator)
 };
 
@@ -31,8 +30,6 @@ inline const char* GetGeneratorTypeName(GeneratorType type) {
       return "Region";
     case GeneratorType::Planet:
       return "Planet";
-    case GeneratorType::Craft:
-      return "Craft";
     case GeneratorType::Spawner:
       return "Spawner";
     default:

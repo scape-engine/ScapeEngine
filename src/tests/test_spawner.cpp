@@ -258,7 +258,7 @@ void TestSpawner() {
   // default; the settings read back the same
   {
     ProcWorld::PointInstancer::Models models{
-        "primitive:sphere", "type", {{"Wreck", "primitive:cube"}}};
+        "primitive:sphere", "type", false, {{"Wreck", "primitive:cube"}}};
     PCG::Point wreck, beacon;
     wreck.attributes = {{"type", "Wreck"}};
     beacon.attributes = {{"type", "Beacon"}};
@@ -268,19 +268,24 @@ void TestSpawner() {
            "primitive:sphere");
     models.model.clear();
     assert(ProcWorld::PointInstancer::ModelOf(beacon, models).empty());
+    // The value itself as the model
+    models.by_value = true;
+    assert(ProcWorld::PointInstancer::ModelOf(beacon, models) == "Beacon");
 
     PCG::SpawnerGenerator instancing;
     instancing.output = PCG::SpawnOutput::Instances;
     instancing.model = "models/rock.glb";
     instancing.model_attribute = "type";
+    instancing.attribute_is_model = true;
     instancing.models = {{"Wreck", "primitive:cube"}};
+    instancing.texture_size = 256;
     const auto back =
         ProcWorld::CreateGenerator(ProcWorld::WriteSettings(instancing));
     const auto& again = static_cast<const PCG::SpawnerGenerator&>(*back);
     assert(again.output == PCG::SpawnOutput::Instances &&
            again.model == instancing.model &&
-           again.model_attribute == "type" &&
-           again.models == instancing.models);
+           again.model_attribute == "type" && again.attribute_is_model &&
+           again.models == instancing.models && again.texture_size == 256);
   }
 
   std::cout << "Spawner tests passed\n";

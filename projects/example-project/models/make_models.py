@@ -1,10 +1,10 @@
-# Writes the example project's test models (tree.glb, rock.glb, creature.glb, buildings/*.glb, craft/*.glb) beside this script: parts as named
+# Writes the example project's test models (tree.glb, rock.glb, creature.glb, buildings/*.glb, vehicles/*.glb) beside this script: parts as named
 # nodes, with locator children or (the creature's) skinned to a shared skeleton, for the procmodel descriptors
 # tree.json, rock.json and creature.json. Also the layer
 # images of their procedural textures (textures/*.png), which bark, stone and hide .texture.json
 # describe. The buildings are an outpost's parts and WFC module scenes, and a watchtower's L-system levels
-# (worldgen/planet.json's building styles). The craft are a rover and a skiff, each a body with locators for its
-# wheels or fins (craft/rover.json and craft/skiff.json; worldgen/craft.json's fleet).
+# (worldgen/planet.json's building styles). The vehicles are a rover and a skiff, each a body with locators for its
+# wheels or fins (vehicles/rover.json and vehicles/skiff.json; worldgen/vehicles.json's fleet).
 import json, math, os, random, struct, sys, zlib
 
 def quat_mul(a, b):
@@ -510,7 +510,7 @@ def watchtower(folder):
     save("tower_top", [((-1.9, 0, -1.9), (1.9, 0.3, 1.9), wood), ((-2.1, 2.6, -2.1), (2.1, 2.8, 2.1), wood)] + posts
          + [((-1.9, 0.3, z - 0.05), (1.9, 1.2, z + 0.05), wood) for z in (-1.85, 1.85)], True, 0)
 
-def craft(folder):
+def vehicles(folder):
     # parts sit apart along x; locators turn a wheel's or fin's +y outward
     paint, dark = (0.62, 0.2, 0.16), (0.12, 0.12, 0.13)
     def model(name, bodies, extras, spots):
@@ -547,6 +547,6 @@ os.makedirs(out + "/buildings", exist_ok=True)
 building_parts(out + "/buildings")
 building_modules(out + "/buildings")
 watchtower(out + "/buildings")
-os.makedirs(out + "/craft", exist_ok=True)
-craft(out + "/craft")
-print("wrote", out + "/tree.glb", out + "/rock.glb", out + "/creature.glb", out + "/textures", out + "/buildings", out + "/craft")
+os.makedirs(out + "/vehicles", exist_ok=True)
+vehicles(out + "/vehicles")
+print("wrote", out + "/tree.glb", out + "/rock.glb", out + "/creature.glb", out + "/textures", out + "/buildings", out + "/vehicles")

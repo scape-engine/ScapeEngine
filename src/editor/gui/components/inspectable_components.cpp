@@ -1522,9 +1522,8 @@ void DrawPCGWorldComponent(Entity entity, PCGWorldComponent&) {
     _SpacingS();
     _Headline("Add Generator");
     for (const auto type :
-         {PCG::GeneratorType::Planet, PCG::GeneratorType::Craft,
-            PCG::GeneratorType::Region, PCG::GeneratorType::Spawner,
-            PCG::GeneratorType::Graph}) {
+         {PCG::GeneratorType::Planet, PCG::GeneratorType::Region,
+            PCG::GeneratorType::Spawner, PCG::GeneratorType::Graph}) {
       // On the row while it fits, else on the next
       const char* name = PCG::GetGeneratorTypeName(type);
       const ImGuiStyle& style = ImGui::GetStyle();
@@ -1581,9 +1580,8 @@ void DrawVolumeComponent(Entity entity, VolumeComponent& volume) {
     } else {
       ImGui::TextDisabled("No generator selected");
       for (const auto type :
-           {PCG::GeneratorType::Planet, PCG::GeneratorType::Craft,
-            PCG::GeneratorType::Region, PCG::GeneratorType::Spawner,
-            PCG::GeneratorType::Graph}) {
+           {PCG::GeneratorType::Planet, PCG::GeneratorType::Region,
+            PCG::GeneratorType::Spawner, PCG::GeneratorType::Graph}) {
         if (ImGui::Button(PCG::GetGeneratorTypeName(type)))
           GeneratorProperties::Create(entity, type);
         ImGui::SameLine();

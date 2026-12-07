@@ -7,7 +7,7 @@
 #include "engine/pcg/generator_base.h"
 #include "engine/pcg/points/point_source.h"
 
-// Planet, craft, region, spawner and graph generator settings as JSON: what
+// Planet, region, spawner and graph generator settings as JSON: what
 // scenes and generator profiles store
 namespace ProcWorld {
 

@@ -11,6 +11,7 @@
 #include "engine/ecs/components/volume_component.h"
 #include "engine/ecs/world.h"
 #include "engine/pcg/points/point_source.h"
+#include "engine/pcg/procworld/instancing/point_instancer.h"
 
 namespace PCG {
 
@@ -19,7 +20,8 @@ class SpawnerGenerator;
 // Runs the volumes whose generator is a SpawnerGenerator: a dirty one's
 // points and template profile are read on a worker, then each point gets a
 // child volume with a generator of its own (the profile with the point's
-// attributes bound in), which the other systems run as any volume's
+// attributes bound in), which the other systems run as any volume's; or,
+// for instances, a model (PointInstancer, made over frames)
 class SpawnerSystem {
 public:
   // Called from PCGEngine::ProcessQueued, before the systems running what it
@@ -42,6 +44,8 @@ private:
   struct State {
     std::future<Build> building;
     std::vector<Spawned> spawned;
+    std::shared_ptr<ProcWorld::PointInstancer::Build> instancing;
+    std::vector<std::string> missing;
   };
 
   void Spawn(Entity volume, SpawnerGenerator& spawner, const Build& build,

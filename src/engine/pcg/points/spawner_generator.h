@@ -42,13 +42,17 @@ public:
   // Where the points come from; never null
   std::unique_ptr<PointSource> source;
   SpawnOutput output = SpawnOutput::Entities;
-  // Instances: each point's model source, the table's entry for its
-  // model_attribute (as text), else `model` (empty: none). Sources as a
-  // region's objects name them: "primitive:<shape>", "procmodel:<descriptor>"
-  // or a model path, project-relative
+  // Instances: each point's model source, its model_attribute's value itself
+  // when attribute_is_model, else the table's entry for it (as text), else
+  // `model` (empty: none). Sources as a region's objects name them:
+  // "primitive:<shape>", "procmodel:<descriptor>" or a model path,
+  // project-relative. A procmodel's composited textures (from a point's
+  // "textures") are at most texture_size a side
   std::string model = "primitive:sphere";
   std::string model_attribute;
+  bool attribute_is_model = false;
   nlohmann::json models = nlohmann::json::object();
+  int texture_size = 512;
   // The profile each spawned generator starts from, project-relative
   std::string template_profile;
   // A point's attribute set into a setting, by JSON pointer ("/seed",

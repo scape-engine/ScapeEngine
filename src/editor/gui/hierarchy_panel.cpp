@@ -726,9 +726,8 @@ void HierarchyPanel::RenderPopupMenu() {
 
     if (PopupMenu::Menu(ICON_FA_DIAGRAM_PROJECT, "PCG")) {
       static constexpr PCG::GeneratorType generator_types[] = {
-          PCG::GeneratorType::Planet, PCG::GeneratorType::Craft,
-          PCG::GeneratorType::Region, PCG::GeneratorType::Spawner,
-          PCG::GeneratorType::Graph};
+          PCG::GeneratorType::Planet, PCG::GeneratorType::Region,
+          PCG::GeneratorType::Spawner, PCG::GeneratorType::Graph};
       // Over a PCG world (or something in one): its new generators
       auto& ecs = ECS::Main();
       Entity world = popup_target_;

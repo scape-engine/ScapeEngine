@@ -1,6 +1,6 @@
 {
   "model_id": "rover",
-  "domain": "craft",
+  "domain": "vehicle",
   "path": "rover.glb",
   "max_depth": 2,
   "selection_groups": [

@@ -30,20 +30,17 @@
 #include "world/planet_weather_events.h"
 #include "api/region.h"
 #include "engine/pcg/procworld/instancing/building_library.h"
-#include "engine/pcg/procworld/instancing/craft_instancer.h"
 #include "engine/pcg/procworld/instancing/region_instancer.h"
 
 namespace ProcWorld {
 
 class RegionGenerator;
 class PlanetGenerator;
-class CraftGenerator;
 struct TerrainStage;
 
 // Builds worldgen terrain for the volumes whose generator is a
 // RegionGenerator (one region) or a PlanetGenerator (regions around the
-// viewer), and craft for a CraftGenerator: terrain, objects and craft become
-// child entities of the volume entity
+// viewer): terrain and objects become child entities of the volume entity
 class Subsystem {
 public:
   Subsystem() = default;
@@ -269,26 +266,7 @@ private:
     std::vector<int> wanted_per_level;
   };
 
-  // A craft volume's fleet: picked on a worker, then made a few craft per
-  // frame within the frame budget (FrameBudget)
-  // A worker's part of a craft build: the procmodels it read, by descriptor
-  // path (null if one can't load), and each plan's parts
-  struct CraftWork {
-    std::unordered_map<std::string,
-                       std::shared_ptr<ProcModel::ProcModelResource>>
-        read;
-    std::vector<std::optional<ProcModel::InstanceData>> instances;
-    std::vector<std::optional<ProcModel::Subsystem::TextureSet>> textures;
-  };
-  struct CraftState {
-    std::vector<CraftInstancer::CraftPlan> plans;
-    std::future<CraftWork> generating;
-    CraftWork work;
-    size_t made = 0;
-  };
   void Build(Entity volume, RegionGenerator& generator);
-  void Build(Entity volume, CraftGenerator& generator);
-  void Make(Entity volume, CraftGenerator& generator, CraftState& state);
   // `edits`: hand edits on what it places; null: none
   void Stream(Entity volume, PlanetGenerator& generator, PlanetState& state,
               bool reload, std::shared_ptr<const PCG::EditLayer> edits);
@@ -335,7 +313,6 @@ private:
   // The terrain mesh each region volume's terrain renders
   std::unordered_map<Entity, std::unique_ptr<Mesh>> meshes_;
   std::unordered_map<Entity, PlanetState> planets_;
-  std::unordered_map<Entity, CraftState> crafts_;
   std::unordered_map<Entity, TerrainLook> looks_;
   std::filesystem::path root_;
 };

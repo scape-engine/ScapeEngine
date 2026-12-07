@@ -32,7 +32,7 @@
 #include "engine/pcg/graph/generator_graph.h"
 #include "engine/pcg/points/spawner_generator.h"
 #include "engine/pcg/procworld/generator_settings.h"
-#include "engine/pcg/procworld/craft_generator.h"
+#include "engine/pcg/procworld/fleet_source.h"
 #include "engine/pcg/procworld/planet_generator.h"
 #include "engine/pcg/procworld/region_generator.h"
 #include "engine/pcg/procworld/star_system_source.h"
@@ -193,40 +193,6 @@ static void _DrawRegion(ResourceID id) {
   _Status(region.error, std::to_string(region.vertex_count) + " vertices, " +
                             std::to_string(region.instance_count) +
                             " objects");
-
-  if (changed)
-    _RequestRebuild(id);
-}
-
-//
-//  CRAFT PROPERTIES
-//
-static void _DrawCraft(ResourceID id) {
-  auto resource =
-      EngineContext::resourceManager().GetResourceAs<PCG::GeneratorResource>(
-          id);
-  if (!resource || !resource->Get() ||
-      resource->GetGeneratorType() != PCG::GeneratorType::Craft) {
-    IMComponents::Label("The generator no longer exists", EditorColor::text_dim);
-    return;
-  }
-  auto& craft = static_cast<ProcWorld::CraftGenerator&>(*resource->Get());
-
-  bool changed = false;
-  changed |= _Path("Content", craft.content_path,
-                   "JSON craft content, relative to the project");
-  changed |= _Seed(craft.seed);
-  changed |= IMComponents::Input(
-      "Lawless", craft.lawless,
-      "Some craft change class at the content's chances");
-  changed |= IMComponents::Input(
-      "Legacy Colours", craft.legacy_colours,
-      "Palettes drawn the older way, as old saves keep");
-
-  changed |= ImGui::Button("Regenerate");
-
-  _Status(craft.error, std::to_string(craft.craft_count) + " craft, " +
-                           std::to_string(craft.missing_count) + " missing");
 
   if (changed)
     _RequestRebuild(id);
@@ -1337,12 +1303,24 @@ void DrawStage(ResourceID id, const std::string& stage) {
 
 
 static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
-  static const char* const types[] = {"Grid", "StarSystem"};
-  static const char* const names[] = {"Grid", "Star System"};
-  int type = spawner.source->Type() == "StarSystem" ? 1 : 0;
-  if (IMComponents::Choice("Source", type, names, 2,
+  static const char* const types[] = {"Grid", "StarSystem", "Fleet"};
+  static const char* const names[] = {"Grid", "Star System", "Fleet"};
+  int type = static_cast<int>(
+      std::find(std::begin(types), std::end(types), spawner.source->Type()) -
+      std::begin(types));
+  if (type == IM_ARRAYSIZE(types))
+    type = 0;
+  if (IMComponents::Choice("Source", type, names, IM_ARRAYSIZE(types),
                            "Where the points come from")) {
     spawner.source = ProcWorld::CreatePointSource({{"type", types[type]}});
+    // A fleet's points name their models: instanced by them, unless a
+    // model is chosen already
+    if (type == 2 && spawner.model_attribute.empty()) {
+      spawner.output = PCG::SpawnOutput::Instances;
+      spawner.model.clear();
+      spawner.model_attribute = "model";
+      spawner.attribute_is_model = true;
+    }
     // A system's points carry a planet's inputs: bound to a planet
     // template's settings of the same names, and its fog layers to its
     // sky's fog, unless set already
@@ -1387,6 +1365,27 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
                                  ImGuiInputTextFlags_EnterReturnsTrue);
         },
         "The system's index in its region, from 1");
+  } else if (auto* fleet = dynamic_cast<ProcWorld::FleetSource*>(
+                 spawner.source.get())) {
+    changed |= _Path("Content", fleet->content_path,
+                     "JSON vehicle content, relative to the project");
+    changed |= _Seed(fleet->seed);
+    changed |= IMComponents::Input(
+        "Lawless", fleet->lawless,
+        "Some vehicles change class at the content's chances");
+    changed |= IMComponents::Input(
+        "Legacy Colours", fleet->legacy_colours,
+        "Palettes drawn the older way, as old saves keep");
+    for (const auto& [label, bound] :
+         {std::pair{"Bounds Min", &fleet->bounds_min},
+          {"Bounds Max", &fleet->bounds_max}})
+      changed |= IMComponents::Row(
+          label,
+          [&] {
+            return ImGui::InputFloat3(label, &bound->x, "%.1f",
+                                      ImGuiInputTextFlags_EnterReturnsTrue);
+          },
+          "The box the vehicles stand in, in the spawner's space (metres)");
   }
   // The source's sets of points, as its content offers them
   const std::filesystem::path root = Runtime::Project().AbsolutePath("");
@@ -1426,7 +1425,26 @@ static void _DrawInstances(PCG::SpawnerGenerator& spawner, bool& changed) {
       [&] { return _AttributeNames(spawner); }, "",
       "The attribute whose value picks each point's model", "None",
       "The source hasn't made its points yet (see Points)");
-  if (spawner.model_attribute.empty())
+  IMComponents::BeginDisabledIf(spawner.model_attribute.empty(),
+                                "Models By");
+  changed |= IMComponents::Input(
+      "Value Is Model", spawner.attribute_is_model,
+      "The attribute's value is the model source itself (a fleet's \"model\"), "
+      "not a key of the table below");
+  IMComponents::EndDisabledIf();
+  int texture_size = spawner.texture_size;
+  if (IMComponents::Row(
+          "Texture Size",
+          [&] {
+            return ImGui::InputInt("##texture_size", &texture_size, 64, 256,
+                                   ImGuiInputTextFlags_EnterReturnsTrue);
+          },
+          "A procmodel's composited textures (its point's \"textures\") at "
+          "most this many pixels a side")) {
+    spawner.texture_size = std::clamp(texture_size, 16, 8192);
+    changed = true;
+  }
+  if (spawner.model_attribute.empty() || spawner.attribute_is_model)
     return;
   // A row per value the points have, as the table keys them (text)
   std::vector<std::string> values;
@@ -1958,9 +1976,6 @@ void Draw(ResourceID id) {
     case PCG::GeneratorType::Region:
       _DrawRegion(id);
       break;
-    case PCG::GeneratorType::Craft:
-      _DrawCraft(id);
-      break;
     case PCG::GeneratorType::Planet:
       _DrawPlanet(id);
       break;
@@ -1986,9 +2001,6 @@ void Create(Entity entity, PCG::GeneratorType type) {
   switch (type) {
     case PCG::GeneratorType::Region:
       resource->SetGenerator(std::make_unique<ProcWorld::RegionGenerator>());
-      break;
-    case PCG::GeneratorType::Craft:
-      resource->SetGenerator(std::make_unique<ProcWorld::CraftGenerator>());
       break;
     case PCG::GeneratorType::Planet: {
       auto planet = std::make_unique<ProcWorld::PlanetGenerator>();

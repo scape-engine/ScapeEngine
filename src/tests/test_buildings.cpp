@@ -19,7 +19,12 @@
 #include "api/region.h"
 #include "terrain/polygonizer.h"
 #include "engine/pcg/procmodel/descriptor/model_descriptor_parser.h"
+#include "engine/pcg/points/spawner_generator.h"
+#include "engine/pcg/procworld/fleet_source.h"
+#include "engine/pcg/procworld/generator_settings.h"
 #include "engine/pcg/procworld/instancing/building_library.h"
+#include "engine/pcg/procworld/instancing/point_instancer.h"
+#include "core/random.h"
 
 namespace Tests {
 
@@ -85,23 +90,84 @@ static void TestExampleStyles() {
   std::cout << "Buildings: OK (" << solved << "/20 outposts)" << std::endl;
 }
 
-// The example craft: a fleet of six weighted craft and a patrol, each
-// taking a rover or a skiff, whose descriptors parse
-static void TestExampleCraft() {
-  std::ifstream file(std::string(project) + "/worldgen/craft.json");
+// The example vehicles: a fleet of six weighted vehicles and a patrol, each
+// taking a rover or a skiff, whose descriptors parse. The Fleet source's
+// points carry what the craft generator made them from: the same models,
+// seeds, texture inputs and places; an old save's craft reads as a spawner
+// instancing one
+static void TestExampleVehicles() {
+  std::ifstream file(std::string(project) + "/worldgen/vehicles.json");
   std::stringstream text;
   text << file.rdbuf();
-  Worldgen::CraftContent content;
-  assert(Worldgen::Json::LoadCraftContent(text.str(), content));
+  Worldgen::VehicleContent content;
+  assert(Worldgen::Json::LoadVehicleContent(text.str(), content));
   std::set<std::string> models;
   for (uint64_t seed = 1; seed <= 20; ++seed) {
-    const auto fleet = Worldgen::BuildFleet(content, seed, false);
-    assert(fleet.size() == 7 && fleet.back().slot.hint == "PATROL");
+    const auto fleet = Worldgen::BuildFleet(content, seed, seed % 2 == 0);
+    if (seed % 2 == 1)
+      assert(fleet.size() == 7 && fleet.back().slot.hint == "PATROL");
     for (const Worldgen::FleetEntry& entry : fleet)
-      models.insert(Worldgen::BuildCraft(content, entry.slot, entry.seed).model);
+      models.insert(
+          Worldgen::BuildVehicle(content, entry.slot, entry.seed).model);
+
+    ProcWorld::FleetSource source;
+    source.seed = seed;
+    source.lawless = seed % 2 == 0;
+    source.legacy_colours = seed % 3 == 0;
+    source.bounds_min = glm::vec3(-10.0f, 0.0f, -20.0f);
+    source.bounds_max = glm::vec3(30.0f, 5.0f, 40.0f);
+    std::vector<PCG::Point> points;
+    std::string error;
+    assert(source.Build(project, points, error));
+    assert(points.size() == fleet.size());  // every slot has a model
+    const ProcWorld::PointInstancer::Models by_model{"", "model", true};
+    for (size_t at = 0; at < points.size(); at++) {
+      const Worldgen::FleetEntry& entry = fleet[at];
+      const PCG::Point& point = points[at];
+      assert(ProcWorld::PointInstancer::ModelOf(point, by_model) ==
+             Worldgen::BuildVehicle(content, entry.slot, entry.seed).model);
+      assert(point.attributes.at("seed").get<uint64_t>() == entry.seed);
+      assert(point.attributes.at("hint").get<std::string>() ==
+             entry.slot.hint);
+      const Worldgen::TextureInput expected = Worldgen::BuildVehicleTextures(
+          content, entry.seed, source.legacy_colours);
+      Worldgen::TextureInput input;
+      assert(Worldgen::Json::LoadTextureInput(
+          point.attributes.at("textures").dump(), input));
+      assert(input.seed == expected.seed &&
+             input.palettes.size() == expected.palettes.size());
+      for (size_t i = 0; i < input.palettes.size(); i++)
+        for (int c = 0; c < 5; c++)
+          assert(input.palettes[i].colours[c] ==
+                 expected.palettes[i].colours[c]);
+      Worldgen::Random r = Worldgen::Random::FromSeed(
+          entry.seed ^ 0x9e3779b97f4a7c15ull, true);
+      const glm::vec3 t(r.NextFloat(), r.NextFloat(), r.NextFloat());
+      assert(point.position ==
+             glm::mix(source.bounds_min, source.bounds_max, t));
+      const glm::quat heading = glm::quat(
+          glm::radians(glm::vec3(0.0f, r.NextFloat() * 360.0f, 0.0f)));
+      assert(std::abs(glm::dot(point.rotation, heading)) > 0.9999f);
+    }
   }
-  assert(models == std::set<std::string>({"procmodel:models/craft/rover.json",
-                                          "procmodel:models/craft/skiff.json"}));
+  assert(models ==
+         std::set<std::string>({"procmodel:models/vehicles/rover.json",
+                                "procmodel:models/vehicles/skiff.json"}));
+
+  const auto old = ProcWorld::CreateGenerator({{"type", "Craft"},
+                                               {"content", "worldgen/v.json"},
+                                               {"seed", 9},
+                                               {"lawless", true},
+                                               {"legacy_colours", true}});
+  assert(old && old->GetType() == PCG::GeneratorType::Spawner);
+  const auto& spawner = static_cast<const PCG::SpawnerGenerator&>(*old);
+  const auto* fleet =
+      dynamic_cast<const ProcWorld::FleetSource*>(spawner.source.get());
+  assert(fleet && fleet->content_path == "worldgen/v.json" &&
+         fleet->seed == 9 && fleet->lawless && fleet->legacy_colours);
+  assert(spawner.output == PCG::SpawnOutput::Instances &&
+         spawner.model.empty() && spawner.model_attribute == "model" &&
+         spawner.attribute_is_model && spawner.texture_size == 512);
   for (const std::string& model : models) {
     const std::filesystem::path path =
         std::filesystem::path(project) / model.substr(model.find(':') + 1);
@@ -111,7 +177,7 @@ static void TestExampleCraft() {
         nlohmann::json::parse(descriptor), d));
     assert(std::filesystem::exists(path.parent_path() / d.path));
   }
-  std::cout << "Craft: OK (" << models.size() << " models)" << std::endl;
+  std::cout << "Vehicles: OK (" << models.size() << " models)" << std::endl;
 }
 
 // The example sea: the region terrain has a sea level and the planet a wave
@@ -192,7 +258,7 @@ void TestBuildings() {
   TestSceneTransform();
   TestGlbScenes();
   TestExampleStyles();
-  TestExampleCraft();
+  TestExampleVehicles();
   TestExampleSea();
 }
 

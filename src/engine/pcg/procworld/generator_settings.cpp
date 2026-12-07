@@ -4,7 +4,7 @@
 
 #include "engine/pcg/graph/generator_graph.h"
 #include "engine/pcg/points/spawner_generator.h"
-#include "engine/pcg/procworld/craft_generator.h"
+#include "engine/pcg/procworld/fleet_source.h"
 #include "engine/pcg/procworld/planet_generator.h"
 #include "engine/pcg/procworld/region_generator.h"
 #include "engine/pcg/procworld/star_system_source.h"
@@ -449,14 +449,6 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
               {"size", planet.size},
               {"look", _WriteLook(planet.look)}};
     }
-    case PCG::GeneratorType::Craft: {
-      const auto& craft = static_cast<const CraftGenerator&>(generator);
-      return {{"type", "Craft"},
-              {"content", craft.content_path},
-              {"seed", craft.seed},
-              {"lawless", craft.lawless},
-              {"legacy_colours", craft.legacy_colours}};
-    }
     case PCG::GeneratorType::Spawner: {
       const auto& spawner =
           static_cast<const PCG::SpawnerGenerator&>(generator);
@@ -476,7 +468,9 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
               {"instances",
                {{"model", spawner.model},
                 {"attribute", spawner.model_attribute},
-                {"models", spawner.models}}},
+                {"attribute_is_model", spawner.attribute_is_model},
+                {"models", spawner.models},
+                {"texture_size", spawner.texture_size}}},
               {"template", spawner.template_profile},
               {"bindings", std::move(bindings)},
               {"components", spawner.components},
@@ -535,14 +529,6 @@ void ReadSettings(PCG::Generator& generator, const nlohmann::json& in) {
       _ReadLook(in, planet->look);
       break;
     }
-    case PCG::GeneratorType::Craft: {
-      auto* craft = static_cast<CraftGenerator*>(&generator);
-      craft->content_path = in.value("content", craft->content_path);
-      craft->seed = in.value("seed", craft->seed);
-      craft->lawless = in.value("lawless", craft->lawless);
-      craft->legacy_colours = in.value("legacy_colours", craft->legacy_colours);
-      break;
-    }
     case PCG::GeneratorType::Spawner: {
       auto* spawner = static_cast<PCG::SpawnerGenerator*>(&generator);
       // Another type of source starts from its defaults
@@ -562,6 +548,9 @@ void ReadSettings(PCG::Generator& generator, const nlohmann::json& in) {
         spawner->model = it->value("model", spawner->model);
         spawner->model_attribute =
             it->value("attribute", spawner->model_attribute);
+        spawner->attribute_is_model =
+            it->value("attribute_is_model", spawner->attribute_is_model);
+        spawner->texture_size = it->value("texture_size", spawner->texture_size);
         if (const auto table = it->find("models");
             table != it->end() && table->is_object())
           spawner->models = *table;
@@ -616,10 +605,19 @@ void ReadSettings(PCG::Generator& generator, const nlohmann::json& in) {
 std::unique_ptr<PCG::Generator> CreateGenerator(const nlohmann::json& in) {
   const std::string type = in.value("type", std::string());
   std::unique_ptr<PCG::Generator> generator;
+  // An older save's craft: a spawner instancing a fleet
+  if (type == "Craft") {
+    nlohmann::json fleet = in;
+    fleet["type"] = "Fleet";
+    return CreateGenerator(
+        {{"type", "Spawner"},
+         {"source", fleet},
+         {"output", "Instances"},
+         {"instances",
+          {{"model", ""}, {"attribute", "model"}, {"attribute_is_model", true}}}});
+  }
   if (type == "Planet")
     generator = std::make_unique<PlanetGenerator>();
-  else if (type == "Craft")
-    generator = std::make_unique<CraftGenerator>();
   else if (type == "Region")
     generator = std::make_unique<RegionGenerator>();
   else if (type == "Spawner")
@@ -639,6 +637,8 @@ std::unique_ptr<PCG::PointSource> CreatePointSource(const nlohmann::json& in) {
     source = std::make_unique<PCG::GridSource>();
   else if (type == "StarSystem")
     source = std::make_unique<StarSystemSource>();
+  else if (type == "Fleet")
+    source = std::make_unique<FleetSource>();
   else
     return nullptr;
   source->Read(in);
