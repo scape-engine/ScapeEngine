@@ -78,6 +78,8 @@ void TestSkyShell() {
   stage.cloud_colours = false;
   stage.cloud_ambient.gamma = 2.0f;
   stage.cloud_ambient_scale = 0.25f;
+  assert(stage.cloud_ambient_from_cover);
+  stage.cloud_ambient_from_cover = false;
   stage.cloud_ambient_factor = 0.75f;
   stage.light_colour = false;
   stage.fog_colours = false;
@@ -102,6 +104,7 @@ void TestSkyShell() {
       static_cast<ProcWorld::PlanetGenerator&>(*copy).sky;
   assert(!read_stage.cloud_colours && read_stage.cloud_ambient.gamma == 2.0f &&
          read_stage.cloud_ambient_scale == 0.25f &&
+         !read_stage.cloud_ambient_from_cover &&
          read_stage.cloud_ambient_factor == 0.75f && !read_stage.light_colour &&
          read_stage.fog && !read_stage.fog_colours &&
          read_stage.fog_settings == stage.fog_settings);

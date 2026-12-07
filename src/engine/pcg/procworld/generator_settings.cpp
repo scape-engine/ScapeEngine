@@ -337,6 +337,8 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
       sky.value("cloud_ambient", planet.sky.cloud_ambient);
   planet.sky.cloud_ambient_scale =
       sky.value("cloud_ambient_scale", planet.sky.cloud_ambient_scale);
+  planet.sky.cloud_ambient_from_cover = sky.value(
+      "cloud_ambient_from_cover", planet.sky.cloud_ambient_from_cover);
   planet.sky.cloud_ambient_factor =
       sky.value("cloud_ambient_factor", planet.sky.cloud_ambient_factor);
   planet.sky.light_colour = sky.value("light_colour", planet.sky.light_colour);
@@ -387,6 +389,7 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       sky["cloud_colours"] = planet.sky.cloud_colours;
       sky["cloud_ambient"] = planet.sky.cloud_ambient;
       sky["cloud_ambient_scale"] = planet.sky.cloud_ambient_scale;
+      sky["cloud_ambient_from_cover"] = planet.sky.cloud_ambient_from_cover;
       sky["cloud_ambient_factor"] = planet.sky.cloud_ambient_factor;
       sky["light_colour"] = planet.sky.light_colour;
       sky["fog"] = planet.sky.fog;

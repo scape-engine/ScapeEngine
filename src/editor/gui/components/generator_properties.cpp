@@ -555,10 +555,15 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                        10.0f, "%.4f",
                        "Times the cloud colour, per unit of the sun's light "
                        "(the game: half its colour against a light of 7)");
+    IMComponents::Input("Ambient From Cover", sky.cloud_ambient_from_cover,
+                        "Blend the cloud colours by the planet's cloud cover "
+                        "(the Far Sky's cloud settings), as the reference "
+                        "game does; without them, by Ambient Factor");
     IMComponents::Slider("Ambient Factor", sky.cloud_ambient_factor, 0.0f,
                          1.0f, "%.2f",
                          "Between the second cloud colour (0.5 and under) "
-                         "and the first (1)");
+                         "and the first (1); used when Ambient From Cover "
+                         "is off or the planet has no cloud settings");
     IMComponents::Drag("Ambient Brightness", sky.cloud_ambient.scale, 0.01f,
                        0.0f, 10.0f, "%.3f");
     IMComponents::Drag("Ambient Gamma", sky.cloud_ambient.gamma, 0.01f, 0.1f,

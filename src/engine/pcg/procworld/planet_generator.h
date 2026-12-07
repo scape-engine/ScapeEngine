@@ -238,11 +238,13 @@ struct SkyStage : PCG::Stage {
   // reference game lights its planets: the layer's ambient from the cloud
   // colours (CloudAmbient) times cloud_ambient_scale (the game's layer
   // takes half its cloud colour against a light of 7), blended between them
-  // by cloud_ambient_factor (1: the first cloud colour)
-  // TODO: the game's factor is set at runtime (env +8), not traced
+  // by the planet's cloud cover with cloud_ambient_from_cover (the game's,
+  // 0x1402ad9d0 from planet +0xd910c), else by cloud_ambient_factor (1: the
+  // first cloud colour)
   bool cloud_colours = true;
   Worldgen::CloudAmbientRules cloud_ambient;
   float cloud_ambient_scale = 0.5f / 7.0f;
+  bool cloud_ambient_from_cover = true;
   float cloud_ambient_factor = 1.0f;
   // The blended light colour as the sky's sun tint (linear, as the game's)
   bool light_colour = true;

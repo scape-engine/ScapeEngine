@@ -188,16 +188,22 @@ static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
 
 // A planet's sky entity lit and fogged from its blended colours (`sky`:
 // AtmosphereShellFor's), as SkyStage's colour settings say; the content's
-// fogs scaled by `fog_scale` (CloudScale)
+// fogs scaled by `fog_scale` (CloudScale); `cover`: the planet's cloud cover
+// (negative: none); `atmosphere` off: the fogs' no-atmosphere values
 static void _SkyFromColours(ECS& ecs, Entity entity, const SkyStage& stage,
                             const Worldgen::SkyColours& colours,
                             const Worldgen::AtmosphereShell& sky,
                             const std::optional<Worldgen::FogSets>& sets,
-                            bool extreme, float storm, float fog_scale) {
+                            bool extreme, float storm, float fog_scale,
+                            float cover, bool atmosphere) {
   if (stage.cloud_colours) {
     auto& clouds = ecs.Get<VolumetricCloudComponent>(entity);
     const Worldgen::Colour ambient = Worldgen::CloudAmbient(
-        colours, stage.cloud_ambient_factor, stage.cloud_ambient);
+        colours,
+        stage.cloud_ambient_from_cover && cover >= 0.0f
+            ? cover
+            : stage.cloud_ambient_factor,
+        stage.cloud_ambient);
     clouds.fixed_ambient_ = true;
     clouds.ambient_colour_ =
         glm::vec3(ambient.r, ambient.g, ambient.b) * stage.cloud_ambient_scale;
@@ -211,8 +217,9 @@ static void _SkyFromColours(ECS& ecs, Entity entity, const SkyStage& stage,
     auto& fog = ecs.Get<HeightFogComponent>(entity);
     // TODO: toward the flight fog while flying
     const Worldgen::FogParams params = Worldgen::FogParamsFor(
-        colours, sets ? Worldgen::FogAt(*sets, extreme, 0.0f, storm)
-                      : Worldgen::FogSettings{});
+        colours,
+        sets ? Worldgen::FogAt(*sets, extreme, 0.0f, storm, atmosphere)
+             : Worldgen::FogSettings{});
     fog.colour_ = glm::make_vec3(params.colour);
     fog.far_colour_ = glm::make_vec3(sky.horizon);
     // The height fog lit by the light colour, as the game's fog shader
@@ -985,7 +992,9 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
     if (ecs.Reg().valid(state.sky))
       _SkyFromColours(ecs, state.sky, generator.sky, colours, sky,
                       state.fog_sets, state.extreme_weather,
-                      generator.weather_event_strength, air_scale);
+                      generator.weather_event_strength, air_scale,
+                      state.clouds ? state.cloud_cover.cover : -1.0f,
+                      state.atmosphere);
     air.sky_colour = glm::make_vec4(sky.sky);
     air.sky_upper_colour = glm::make_vec4(sky.sky_upper);
     air.sky_solar_colour = glm::make_vec4(sky.sky_solar);
