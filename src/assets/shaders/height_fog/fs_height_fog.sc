@@ -4,9 +4,9 @@ $input v_ndc
 // A planet's fog over the scene (HeightFogPass), as the reference game's fog
 // pass draws it: a distance fog along the view ray inside the fog's sphere
 // and a height fog where the scene is near the ground, each
-// 1 - exp(-(d x density)^2). Seen from higher up it turns into the planet's
-// haze from space. Fog layers draw over it on the scene. Premultiplied,
-// blended ONE, INV_SRC_ALPHA over the tone mapped scene
+// 1 - exp(-(d x density)^2). Seen from higher up it turns into its replacing
+// layer (the planet's haze from space); the other layers draw over it on the
+// scene. Premultiplied, blended ONE, INV_SRC_ALPHA over the tone mapped scene
 
 SAMPLER2D(s_fogDepth, 0);  // linear view depth, 0 = background
 SAMPLERCUBE(s_skyPrefilter, 6);  // the sky light's capture, mip 0 the sky (exposed, not tone mapped)
@@ -15,23 +15,25 @@ uniform vec4 u_skyLight;  // w = 1 with a sky light
 
 uniform vec4 u_fogCamera;        // xyz = camera from the centre, w = ground radius
 uniform vec4 u_fogBasis[3];      // right / P00, up / P11, forward
-uniform vec4 u_fogScreen;        // xy = depth texels per pixel, z = haze extinction, w = haze multiplier
+uniform vec4 u_fogScreen;        // xy = depth texels per pixel
 uniform vec4 u_fogColour;        // rgb, w = density
 uniform vec4 u_fogFar;           // rgb = far colour, w = far density
 uniform vec4 u_fogParams;        // x = max opacity, y = far max, z = sphere radius, w = sea level
 uniform vec4 u_fogHeightColour;  // rgb (times the light), w = density
 uniform vec4 u_fogHeight;        // x = offset, y = band, z = max, w = fade out
-uniform vec4 u_fogFade;          // xy = haze start, length; zw = height cap start, length
-uniform vec4 u_fogHaze;          // xy = haze colour start, length; zw = haze far start, length
-uniform vec4 u_fogHazeColour;    // rgb, w = the sun's strength
-uniform vec4 u_fogHazeLight;     // x, y = haze density, far (per radius), z = thickness, w = height cap power
+uniform vec4 u_fogCap;           // xy = height cap start, length, z = power, w = ground reach (radii)
 uniform vec4 u_fogSun;           // xyz = toward the sun, w = the sky capture's mip
 // Per layer (HeightFogPass): (density, max, ground max, min height),
-// (gradient base, power), (toward, follows the haze), (away, colour start),
-// (low base, low power), (low toward, colour length), (low away, near
-// distance), (near colour, nearest distance), (nearest colour, -)
-uniform vec4 u_fogLayers[36];
-uniform vec4 u_fogLayerCount;    // x = layers
+// (gradient base, power), (toward, flags), (away, colour start), (low base,
+// low power), (low toward, colour length), (low away, near distance), (near
+// colour, nearest distance), (nearest colour, far density), (fade start,
+// length, far start, length), (sun thickness, extinction, multiplier,
+// strength). Flags: 1 follows the replacing layer, 2 replaces, 4 per radius,
+// 8 sunlit
+#define LAYERS 5
+#define LAYER_VECTORS 11
+uniform vec4 u_fogLayers[55];
+uniform vec4 u_fogLayerCount;    // x = layers, y = the replacing one (-1: none)
 
 // Distances along a ray to where it enters and leaves a sphere at the centre
 // (both negative: missed)
@@ -59,6 +61,39 @@ float thickness(float d, float density, float offset) {
 float handOver(float altitude, vec2 band) {
     float x = saturate((altitude - band.x) / max(band.y, 1e-4));
     return x * (1.0 - (1.0 - x) * x);
+}
+
+bool flag(float flags, float bit) {
+    return mod(floor(flags / bit), 2.0) > 0.5;
+}
+
+// A layer's share of its far band at `altitude` (0 length: none)
+float farShare(int b, float altitude) {
+    vec4 bands = u_fogLayers[b + 9];
+    return bands.w > 0.0 ? saturate((altitude - bands.z) / bands.w) : 0.0;
+}
+
+// A layer's density by its far share, per metre
+float layerDensity(int b, float far, float radius) {
+    float density = mix(u_fogLayers[b].x, u_fogLayers[b + 8].w, far);
+    return flag(u_fogLayers[b + 2].w, 4.0) ? density / radius : density;
+}
+
+// A layer's colour: its low gradient toward its high one by `rise`, about
+// the sun by `facing`, giving way to its near colours at `dist`
+vec3 layerColour(int b, float rise, float facing, float dist) {
+    vec3 base = mix(u_fogLayers[b + 4].rgb, u_fogLayers[b + 1].rgb, rise);
+    float power = mix(u_fogLayers[b + 4].w, u_fogLayers[b + 1].w, rise);
+    vec3 tint = facing > 0.0
+                    ? base + (mix(u_fogLayers[b + 5].rgb, u_fogLayers[b + 2].rgb, rise) - base) *
+                                 pow(facing, power)
+                    : base + (mix(u_fogLayers[b + 6].rgb, u_fogLayers[b + 3].rgb, rise) - base) *
+                                 pow(-facing, power);
+    if (u_fogLayers[b + 6].w > 0.0)
+        tint = mix(u_fogLayers[b + 7].rgb, tint, thickness(dist, 1.0 / u_fogLayers[b + 6].w, 0.0));
+    if (u_fogLayers[b + 7].w > 0.0)
+        tint = mix(u_fogLayers[b + 8].rgb, tint, thickness(dist, 1.0 / u_fogLayers[b + 7].w, 0.0));
+    return tint;
 }
 
 // The sun's light scattered toward the viewer along p0 -> p1 (in planet
@@ -106,6 +141,18 @@ float hazeLight(vec3 p0, vec3 p1, vec3 sun, float shell, float extinction) {
     return sum * step;
 }
 
+// A sunlit layer's light where it meets the ground, by its far share
+float layerLight(int b, float far, bool ground, vec3 reached, vec3 dir) {
+    if (!flag(u_fogLayers[b + 2].w, 8.0) || !ground || far <= 0.0)
+        return 1.0;
+    vec4 sun = u_fogLayers[b + 10];
+    vec3 surface = normalize(reached);
+    float light = hazeLight(surface - dir * u_fogCap.w, surface, u_fogSun.xyz, sun.x, sun.y);
+    float mu = dot(u_fogSun.xyz, dir);
+    float sunlit = smoothstep(0.1, 0.8, sun.w * sun.y * 0.75 * (1.0 + mu * mu) * light * sun.z);
+    return mix(1.0, sunlit, far);
+}
+
 void main() {
     vec3 dir = normalize(u_fogBasis[2].xyz + v_ndc.x * u_fogBasis[0].xyz +
                          v_ndc.y * u_fogBasis[1].xyz);
@@ -124,34 +171,37 @@ void main() {
     if (d <= 0.0 && (depth <= 0.0 || u_fogLayerCount.x < 0.5))
         discard;
 
-    // The hand-overs by the viewer's height; the haze on the ground the ray
-    // meets (the scene within 0.08 radii of it)
+    // The ground the ray meets: the scene within the ground reach of it
     float altitude = length(camera) - radius;
     vec3 reached = camera + dir * end;
     float below = length(reached) - radius;  // the scene's (or the ray's end's) height
-    bool ground = depth > 0.0 && below <= radius * 0.08;
-    float toHaze = handOver(altitude, u_fogFade.xy);
-    float toColour = handOver(altitude, u_fogHaze.xy);
-    float cap = pow(max(1.0 - handOver(altitude, u_fogFade.zw), 0.0), u_fogHazeLight.w);
-    float lit = saturate((altitude - u_fogHaze.z) / max(u_fogHaze.w, 1e-4));
-    float hazeDensity = mix(u_fogHazeLight.x, u_fogHazeLight.y, lit) / radius;
+    bool ground = depth > 0.0 && below <= radius * u_fogCap.w;
+    float cap = pow(max(1.0 - handOver(altitude, u_fogCap.xy), 0.0), u_fogCap.z);
+    float facing = dot(dir, u_fogSun.xyz);
 
-    // The haze colour, lit by the sun on the ground's side of the planet
-    float sunlit = 0.0;
-    if (ground && lit > 0.0) {
-        vec3 surface = normalize(reached);
-        float light = hazeLight(surface - dir * 0.08, surface, u_fogSun.xyz, u_fogHazeLight.z,
-                                u_fogScreen.z);
-        float mu = dot(u_fogSun.xyz, dir);
-        sunlit = smoothstep(0.1, 0.8,
-                            u_fogHazeColour.w * u_fogScreen.z * 0.75 * (1.0 + mu * mu) *
-                                light * u_fogScreen.w);
+    // The replacing layer's hand-overs by the viewer's height: the fog into
+    // it, its colour and max, its far density
+    int replacing = int(u_fogLayerCount.y);
+    float toHaze = 0.0;
+    float toColour = 0.0;
+    float lit = 0.0;
+    float hazeDensity = 0.0;
+    vec2 hazeMax = vec2_splat(1.0);
+    vec3 haze = vec3_splat(0.0);
+    if (replacing >= 0 && altitude > u_fogLayers[replacing * LAYER_VECTORS].w) {
+        int b = replacing * LAYER_VECTORS;
+        toHaze = handOver(altitude, u_fogLayers[b + 9].xy);
+        toColour = handOver(altitude, vec2(u_fogLayers[b + 3].w, u_fogLayers[b + 5].w));
+        lit = farShare(b, altitude);
+        hazeDensity = layerDensity(b, lit, radius);
+        hazeMax = u_fogLayers[b].yz;
+        haze = saturate(layerColour(b, toColour, facing, d) *
+                        layerLight(b, lit, ground, reached, dir));
     }
-    vec3 haze = saturate(u_fogHazeColour.rgb * mix(1.0, sunlit, lit));
 
     float fog = clamp(thickness(d, mix(u_fogColour.w, hazeDensity, toHaze), 0.0), 0.0,
-                      mix(u_fogParams.x, 1.0, toColour));
-    float space = ground ? thickness(d, hazeDensity, 0.0) : 0.0;
+                      mix(u_fogParams.x, hazeMax.x, toColour));
+    float space = ground ? min(thickness(d, hazeDensity, 0.0), hazeMax.y) : 0.0;
     float far = clamp(thickness(d, u_fogFar.w, 0.0), 0.0, u_fogParams.y);
 
     // The height fog, by the scene's height over the ground or the sea, in
@@ -188,38 +238,32 @@ void main() {
                        : toGamma(u_fogFar.rgb);
         vec3 colour = rest + behind * sky;
 
-        // The fog layers, in order, by the distance to the scene (the game's
-        // space fog over its fog)
+        // The other layers, in order, by the distance to the scene (the
+        // game's space fog over its fog)
         float scene = depth / max(dot(dir, u_fogBasis[2].xyz), 1e-4);
-        float facing = dot(dir, u_fogSun.xyz);
-        for (int i = 0; i < 4; i++) {
-            int b = i * 9;
-            vec4 layer = u_fogLayers[b];
-            if (float(i) >= u_fogLayerCount.x || altitude <= layer.w)
+        for (int i = 0; i < LAYERS; i++) {
+            int b = i * LAYER_VECTORS;
+            if (float(i) >= u_fogLayerCount.x || i == replacing || altitude <= u_fogLayers[b].w)
                 continue;
-            bool follow = u_fogLayers[b + 2].w > 0.5;
-            // Following the haze: from the fog's density, on the ground by how
-            // dark the fog there is, elsewhere as the height fog is capped
-            float k = ground ? saturate(1.0 - length(toLinear(colour))) : 1.0 - cap;
-            float opacity = thickness(scene, follow ? mix(u_fogColour.w, layer.x, k) : layer.x, 0.0);
-            if (follow)
-                opacity *= toHaze * lit;
-            opacity = clamp(opacity, 0.0, ground ? layer.z : layer.y);
+            float layerFar = farShare(b, altitude);
+            float density = layerDensity(b, layerFar, radius);
+            float opacity;
+            if (replacing >= 0 && flag(u_fogLayers[b + 2].w, 1.0)) {
+                // Following the replacing layer: from the fog's density, on
+                // the ground by how dark the fog there is, elsewhere as the
+                // height fog is capped
+                float k = ground ? saturate(1.0 - length(toLinear(colour))) : 1.0 - cap;
+                opacity = thickness(scene, mix(u_fogColour.w, density, k), 0.0) * toHaze * lit;
+            } else {
+                opacity = thickness(scene, density, 0.0) * handOver(altitude, u_fogLayers[b + 9].xy);
+            }
+            opacity = clamp(opacity, 0.0, ground ? u_fogLayers[b].z : u_fogLayers[b].y);
             if (opacity <= 0.0)
                 continue;
 
-            float rise = saturate((altitude - u_fogLayers[b + 3].w) / max(u_fogLayers[b + 5].w, 1e-4));
-            vec3 base = mix(u_fogLayers[b + 4].rgb, u_fogLayers[b + 1].rgb, rise);
-            float power = mix(u_fogLayers[b + 4].w, u_fogLayers[b + 1].w, rise);
-            vec3 tint = facing > 0.0
-                            ? base + (mix(u_fogLayers[b + 5].rgb, u_fogLayers[b + 2].rgb, rise) - base) *
-                                         pow(facing, power)
-                            : base + (mix(u_fogLayers[b + 6].rgb, u_fogLayers[b + 3].rgb, rise) - base) *
-                                         pow(-facing, power);
-            if (u_fogLayers[b + 6].w > 0.0)
-                tint = mix(u_fogLayers[b + 7].rgb, tint, thickness(scene, 1.0 / u_fogLayers[b + 6].w, 0.0));
-            if (u_fogLayers[b + 7].w > 0.0)
-                tint = mix(u_fogLayers[b + 8].rgb, tint, thickness(scene, 1.0 / u_fogLayers[b + 7].w, 0.0));
+            float rise = handOver(altitude, vec2(u_fogLayers[b + 3].w, u_fogLayers[b + 5].w));
+            vec3 tint = saturate(layerColour(b, rise, facing, scene) *
+                                 layerLight(b, layerFar, ground, reached, dir));
             colour = mix(colour, toGamma(tint), opacity);
             alpha = max(alpha, opacity);
         }

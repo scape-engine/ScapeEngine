@@ -703,6 +703,18 @@ void DrawHeightFogSettings(HeightFogComponent& fog, bool placement) {
                      1.0f, "%.4f /m", "How soon its colour shows");
   IMComponents::Drag("Sea Level", fog.sea_level_, 1.0f, -1.0e6f, 1.0e6f,
                      "%.0f m", "Over the ground radius");
+  const auto band = [](const char* name, float& start, float& length,
+                       const char* tooltip) {
+    IMComponents::Drag(std::string(name) + " Start", start, 10.0f, 0.0f,
+                       1.0e7f, "%.0f m", tooltip);
+    IMComponents::Drag(std::string(name) + " Length", length, 10.0f, 0.0f,
+                       1.0e7f, "%.0f m", "0: a step at the start");
+  };
+  band("Height Cap", fog.height_cap_start_, fog.height_cap_length_,
+       "Viewer height over the ground: the height fog's opacity is capped "
+       "away");
+  IMComponents::Drag("Height Cap Power", fog.height_cap_power_, 0.01f, 0.0f,
+                     16.0f, "%.2f", "The cap is (1 - share)^power");
 
   _SpacingS();
   _Headline("Planet");
@@ -714,42 +726,11 @@ void DrawHeightFogSettings(HeightFogComponent& fog, bool placement) {
                        "Without a Sky Atmosphere on this entity: the "
                        "ground's radius, the ground at the entity. With "
                        "one, its planet is used");
-
-  _SpacingS();
-  _Headline("Haze From Space");
-  const auto band = [](const char* name, float& start, float& length,
-                       const char* tooltip) {
-    IMComponents::Drag(std::string(name) + " Start", start, 10.0f, 0.0f,
-                       1.0e7f, "%.0f m", tooltip);
-    IMComponents::Drag(std::string(name) + " Length", length, 10.0f, 0.0f,
-                       1.0e7f, "%.0f m", "0: a step at the start");
-  };
-  band("Haze", fog.haze_start_, fog.haze_length_,
-       "Viewer height over the ground: the fog's density and colour turn "
-       "to the haze's from here");
-  band("Haze Colour", fog.haze_colour_start_, fog.haze_colour_length_,
-       "The colour turns from the sky's to the haze colour, the max "
-       "opacity to 1");
-  band("Height Cap", fog.height_cap_start_, fog.height_cap_length_,
-       "The height fog's opacity is capped away");
-  IMComponents::Drag("Height Cap Power", fog.height_cap_power_, 0.01f, 0.0f,
-                     16.0f, "%.2f", "The cap is (1 - share)^power");
-  band("Haze Far", fog.haze_far_start_, fog.haze_far_length_,
-       "The density turns to the far one and the sun lights the haze");
-  IMComponents::Drag("Haze Density", fog.haze_density_, 0.01f, 0.0f, 1000.0f,
-                     "%.2f /R", "Per planet radius");
-  IMComponents::Drag("Haze Far Density", fog.haze_far_density_, 0.01f, 0.0f,
-                     1000.0f, "%.2f /R", "Per planet radius");
-  IMComponents::ColorPicker("Haze Colour", fog.haze_colour_);
-  IMComponents::Drag("Haze Thickness", fog.haze_thickness_, 0.001f, 0.001f,
-                     1.0f, "%.3f",
-                     "Of the radius: the shell the sun's light scatters in");
-  IMComponents::Drag("Haze Extinction", fog.haze_extinction_, 0.01f, 0.0f,
-                     100.0f, "%.2f");
-  IMComponents::Drag("Haze Multiplier", fog.haze_multiplier_, 0.01f, 0.0f,
-                     100.0f, "%.2f");
-  IMComponents::Drag("Haze Sun Strength", fog.haze_sun_strength_, 0.1f, 0.0f,
-                     1.0e4f, "%.1f");
+  IMComponents::Drag("Ground Reach", fog.ground_reach_, 0.001f, 0.0f, 1.0f,
+                     "%.3f",
+                     "Of the ground radius: the scene this far above the "
+                     "ground is the ground (layers' Ground Max Opacity; a "
+                     "replacing layer draws only there)");
 
   _SpacingS();
   _Headline("Layers");
@@ -775,15 +756,45 @@ void DrawHeightFogSettings(HeightFogComponent& fog, bool placement) {
     IMComponents::Drag(prefix + " Power", g.power_, 0.01f, 0.0f, 64.0f,
                        "%.2f", "How sharply it turns: |cos|^power");
   };
+  const auto replacing = std::find_if(
+      fog.layers_.begin(), fog.layers_.end(), [](const FogLayer& layer) {
+        return layer.enabled_ && layer.blend_ == FogBlend::Replace;
+      });
   size_t removed = fog.layers_.size();
   for (size_t i = 0; i < fog.layers_.size(); ++i) {
     FogLayer& layer = fog.layers_[i];
     ImGui::PushID(static_cast<int>(i));
     ImGui::SeparatorText(("Layer " + std::to_string(i + 1)).c_str());
     IMComponents::Input("Enabled", layer.enabled_);
-    IMComponents::Drag("Density", layer.density_, 0.00001f, 0.0f, 1.0f,
-                       "%.5f /m",
-                       "Opacity 1 - exp(-(distance x density)^2) to the scene");
+    const char* blends[] = {"Over", "Replace"};
+    int blend = static_cast<int>(layer.blend_);
+    if (IMComponents::Choice("Blend", blend, blends, IM_ARRAYSIZE(blends),
+                             "Over: drawn over the fog, on the scene. "
+                             "Replace: the fog turns into it over its fade "
+                             "band, on the ground only (the first such "
+                             "layer; the rest draw over)"))
+      layer.blend_ = static_cast<FogBlend>(blend);
+    const bool replaces = layer.enabled_ && replacing != fog.layers_.end() &&
+                          &*replacing == &layer;
+    if (layer.blend_ == FogBlend::Replace && layer.enabled_ && !replaces)
+      IMComponents::HelpBox("An earlier layer replaces the fog: this one "
+                            "draws over it",
+                            IMComponents::Message::Info);
+    IMComponents::Input("Per Radius", layer.per_radius_,
+                        "Densities per planet radius, not per metre");
+    const char* per = layer.per_radius_ ? "%.3f /R" : "%.5f /m";
+    const float step = layer.per_radius_ ? 0.01f : 0.00001f;
+    const float most = layer.per_radius_ ? 1000.0f : 1.0f;
+    IMComponents::Drag("Density", layer.density_, step, 0.0f, most, per,
+                       "Opacity 1 - exp(-(distance x density)^2)");
+    band("Far", layer.far_start_, layer.far_length_,
+         "Viewer height: the density turns to the far one, the sunlight "
+         "comes in; 0 length: none");
+    IMComponents::BeginDisabledIf(layer.far_length_ <= 0.0f,
+                                  "No far band: its length is 0");
+    IMComponents::Drag("Far Density", layer.far_density_, step, 0.0f, most,
+                       per);
+    IMComponents::EndDisabledIf();
     IMComponents::Slider("Max Opacity", layer.max_opacity_, 0.0f, 1.0f,
                          "%.2f");
     IMComponents::Slider("Ground Max Opacity", layer.ground_max_opacity_,
@@ -791,9 +802,20 @@ void DrawHeightFogSettings(HeightFogComponent& fog, bool placement) {
                          "On the ground the fog's haze sits on");
     IMComponents::Drag("Min Height", layer.min_height_, 10.0f, 0.0f, 1.0e7f,
                        "%.0f m", "Drawn only with the viewer above it");
-    IMComponents::Input("Follow Haze", layer.follow_haze_,
-                        "Faded in with the fog's hand-over to its haze, its "
-                        "density from the fog's");
+    band("Fade", layer.fade_start_, layer.fade_length_,
+         layer.blend_ == FogBlend::Replace
+             ? "Viewer height: the fog turns into this layer"
+             : "Viewer height: the layer eases in");
+    IMComponents::BeginDisabledIf(layer.blend_ == FogBlend::Replace,
+                                  "A replacing layer leads the hand-over");
+    IMComponents::BeginDisabledIf(
+        replacing == fog.layers_.end(),
+        "No enabled layer replaces the fog: its own bands are used");
+    IMComponents::Input("Follow Replace", layer.follow_replace_,
+                        "Faded in with the replacing layer's fade and far "
+                        "bands, its density from the fog's");
+    IMComponents::EndDisabledIf();
+    IMComponents::EndDisabledIf();
     gradient("High", layer.gradient_);
     gradient("Low", layer.low_gradient_);
     IMComponents::Drag("Colour Start", layer.colour_start_, 10.0f, 0.0f,
@@ -815,6 +837,21 @@ void DrawHeightFogSettings(HeightFogComponent& fog, bool placement) {
     IMComponents::BeginDisabledIf(layer.nearest_distance_ <= 0.0f,
                                   "No nearest colour: its distance is 0");
     IMComponents::ColorPicker("Nearest Colour", layer.nearest_colour_);
+    IMComponents::EndDisabledIf();
+    IMComponents::Input("Sunlight", layer.sunlight_.enabled_,
+                        "Lit by the sun where it meets the ground, over the "
+                        "far band");
+    IMComponents::BeginDisabledIf(!layer.sunlight_.enabled_,
+                                  "Sunlight is off");
+    IMComponents::Drag("Sun Thickness", layer.sunlight_.thickness_, 0.001f,
+                       0.001f, 1.0f, "%.3f",
+                       "Of the radius: the shell the sun's light scatters in");
+    IMComponents::Drag("Sun Extinction", layer.sunlight_.extinction_, 0.01f,
+                       0.0f, 100.0f, "%.2f");
+    IMComponents::Drag("Sun Multiplier", layer.sunlight_.multiplier_, 0.01f,
+                       0.0f, 100.0f, "%.2f");
+    IMComponents::Drag("Sun Strength", layer.sunlight_.strength_, 0.1f, 0.0f,
+                       1.0e4f, "%.1f");
     IMComponents::EndDisabledIf();
     if (ImGui::Button("Remove Layer"))
       removed = i;

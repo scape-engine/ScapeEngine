@@ -33,19 +33,22 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     view_sample_count_scale_, fade_altitude_, fade_length_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(DirectionalGradient, base_,
                                                 toward_, away_, power_)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FogSunlight, enabled_,
+                                                thickness_, extinction_,
+                                                multiplier_, strength_)
+NLOHMANN_JSON_SERIALIZE_ENUM(FogBlend, {{FogBlend::Over, "Over"},
+                                        {FogBlend::Replace, "Replace"}})
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
-    FogLayer, enabled_, density_, max_opacity_, ground_max_opacity_,
-    min_height_, gradient_, low_gradient_, colour_start_, colour_length_,
-    near_colour_, near_distance_, nearest_colour_, nearest_distance_,
-    follow_haze_)
+    FogLayer, enabled_, blend_, density_, per_radius_, max_opacity_,
+    ground_max_opacity_, min_height_, fade_start_, fade_length_,
+    far_density_, far_start_, far_length_, gradient_, low_gradient_,
+    colour_start_, colour_length_, near_colour_, near_distance_,
+    nearest_colour_, nearest_distance_, sunlight_, follow_replace_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     HeightFogComponent, enabled_, colour_, density_, max_opacity_, far_colour_,
     far_density_, far_max_, sky_mip_, height_colour_, height_density_, height_offset_,
-    height_band_, height_max_, height_fade_out_, sea_level_, shell_scale_,
-    haze_start_, haze_length_, haze_colour_start_, haze_colour_length_,
-    height_cap_start_, height_cap_length_, height_cap_power_,
-    haze_far_start_, haze_far_length_, haze_density_, haze_far_density_,
-    haze_colour_, haze_thickness_, haze_extinction_, haze_multiplier_,
-    haze_sun_strength_, planet_radius_, layers_)
+    height_band_, height_max_, height_fade_out_, sea_level_,
+    height_cap_start_, height_cap_length_, height_cap_power_, shell_scale_,
+    ground_reach_, planet_radius_, layers_)
 
 #endif  // SKY_JSON_H

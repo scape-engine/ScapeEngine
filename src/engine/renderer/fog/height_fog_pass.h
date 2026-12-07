@@ -52,10 +52,7 @@ private:
   bgfx::UniformHandle params_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle height_colour_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle height_ = BGFX_INVALID_HANDLE;
-  bgfx::UniformHandle fade_ = BGFX_INVALID_HANDLE;
-  bgfx::UniformHandle haze_ = BGFX_INVALID_HANDLE;
-  bgfx::UniformHandle haze_colour_ = BGFX_INVALID_HANDLE;
-  bgfx::UniformHandle haze_light_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle cap_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle sun_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle layers_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle layer_count_ = BGFX_INVALID_HANDLE;

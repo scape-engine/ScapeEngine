@@ -255,9 +255,9 @@ struct SkyStage : PCG::Stage {
   // far colour the sky's horizon (only the colours without the content's
   // fogs). Its sea level is the planet's. With a cloud_reference_radius
   // it scales as the clouds do (ScaledFog); its sphere stays a share of the
-  // radius; seen from space it is the planet's haze in its horizon colour,
-  // handed over at the content's heights for the planet's size class (none:
-  // `fog`'s own, a small planet's)
+  // radius; seen from space it turns into its replacing layer (added when
+  // missing), the content's haze for the planet's size class (none: the
+  // layer's own) in its horizon colour
   bool fog = true;
   bool fog_colours = true;
   HeightFogComponent fog_settings;
@@ -279,6 +279,9 @@ VolumetricCloudComponent ScaledClouds(const VolumetricCloudComponent& clouds,
 // and fade heights times it, its densities over it, so it thickens over the
 // same share of the scaled layer
 HeightFogComponent ScaledFog(const HeightFogComponent& fog, float scale);
+
+// A worldgen fog layer as the fog's
+FogLayer ToFogLayer(const Worldgen::FogLayer& from);
 
 // A volume's worldgen planet: regions of its content (JSON, project-relative)
 // load around the viewers, finer the closer they are, and its stages make

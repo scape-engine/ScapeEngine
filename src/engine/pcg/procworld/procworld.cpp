@@ -145,21 +145,23 @@ VolumetricCloudComponent ScaledClouds(const VolumetricCloudComponent& clouds,
 HeightFogComponent ScaledFog(const HeightFogComponent& fog, float scale) {
   HeightFogComponent scaled = fog;
   scaled.height_band_ *= scale;
-  for (float* length :
-       {&scaled.haze_start_, &scaled.haze_length_, &scaled.haze_colour_start_,
-        &scaled.haze_colour_length_, &scaled.height_cap_start_,
-        &scaled.height_cap_length_, &scaled.haze_far_start_,
-        &scaled.haze_far_length_})
-    *length *= scale;
+  scaled.height_cap_start_ *= scale;
+  scaled.height_cap_length_ *= scale;
   scaled.density_ /= scale;
   scaled.far_density_ /= scale;
   scaled.height_density_ /= scale;
   scaled.height_fade_out_ /= scale;
+  // Layers' densities per planet radius scale with the radius already
   for (FogLayer& layer : scaled.layers_) {
-    layer.density_ /= scale;
-    for (float* length : {&layer.min_height_, &layer.colour_start_,
-                          &layer.colour_length_, &layer.near_distance_,
-                          &layer.nearest_distance_})
+    if (!layer.per_radius_) {
+      layer.density_ /= scale;
+      layer.far_density_ /= scale;
+    }
+    for (float* length :
+         {&layer.min_height_, &layer.fade_start_, &layer.fade_length_,
+          &layer.far_start_, &layer.far_length_, &layer.colour_start_,
+          &layer.colour_length_, &layer.near_distance_,
+          &layer.nearest_distance_})
       *length *= scale;
   }
   return scaled;
@@ -235,11 +237,6 @@ static void _SkyFromColours(ECS& ecs, Entity entity, const SkyStage& stage,
              : Worldgen::FogSettings{});
     fog.colour_ = glm::make_vec3(params.colour);
     fog.far_colour_ = glm::make_vec3(sky.horizon);
-    // The haze from space in the horizon colour (the game's
-    // gaPlanetColoursVec4)
-    float horizon[4];
-    Worldgen::Linear(colours.horizon, 1.0f, horizon);
-    fog.haze_colour_ = glm::make_vec3(horizon);
     // The height fog lit by the light colour, as the game's fog shader
     float light[4];
     Worldgen::Linear(colours.light, 1.0f, light);
@@ -256,25 +253,17 @@ static void _SkyFromColours(ECS& ecs, Entity entity, const SkyStage& stage,
       fog.height_band_ = params.height_params[2];
       fog.height_max_ = params.height_params[3];
     }
+    // The size class's haze as the replacing layer (in place of the first,
+    // else first) and its height cap
+    HeightFogComponent fresh = fog;
+    fresh.layers_.clear();
     if (haze) {
-      fog.haze_start_ = haze->haze_start;
-      fog.haze_length_ = haze->haze_length;
-      fog.haze_colour_start_ = haze->colour_start;
-      fog.haze_colour_length_ = haze->colour_length;
-      fog.height_cap_start_ = haze->height_cap_start;
-      fog.height_cap_length_ = haze->height_cap_length;
-      fog.height_cap_power_ = haze->height_cap_power;
-      fog.haze_far_start_ = haze->far_start;
-      fog.haze_far_length_ = haze->far_length;
-      fog.haze_density_ = haze->density;
-      fog.haze_far_density_ = haze->far_density;
-      fog.haze_thickness_ = haze->thickness;
-      fog.haze_extinction_ = haze->extinction;
-      fog.haze_multiplier_ = haze->multiplier;
-      fog.haze_sun_strength_ = haze->sun_strength;
+      fresh.height_cap_start_ = haze->height_cap_start;
+      fresh.height_cap_length_ = haze->height_cap_length;
+      fresh.layers_.push_back(ToFogLayer(haze->haze));
     }
     // Scaled as _SetSky scaled the rest
-    const HeightFogComponent scaled = ScaledFog(fog, fog_scale);
+    const HeightFogComponent scaled = ScaledFog(fresh, fog_scale);
     if (sets) {
       fog.density_ = scaled.density_;
       fog.far_density_ = scaled.far_density_;
@@ -282,17 +271,64 @@ static void _SkyFromColours(ECS& ecs, Entity entity, const SkyStage& stage,
       fog.height_density_ = scaled.height_density_;
       fog.height_band_ = scaled.height_band_;
     }
+    auto replacing =
+        std::find_if(fog.layers_.begin(), fog.layers_.end(),
+                     [](const FogLayer& layer) {
+                       return layer.blend_ == FogBlend::Replace;
+                     });
     if (haze) {
-      fog.haze_start_ = scaled.haze_start_;
-      fog.haze_length_ = scaled.haze_length_;
-      fog.haze_colour_start_ = scaled.haze_colour_start_;
-      fog.haze_colour_length_ = scaled.haze_colour_length_;
       fog.height_cap_start_ = scaled.height_cap_start_;
       fog.height_cap_length_ = scaled.height_cap_length_;
-      fog.haze_far_start_ = scaled.haze_far_start_;
-      fog.haze_far_length_ = scaled.haze_far_length_;
+      fog.height_cap_power_ = haze->height_cap_power;
+      if (replacing != fog.layers_.end())
+        *replacing = scaled.layers_.front();
+      else
+        replacing = fog.layers_.insert(fog.layers_.begin(),
+                                       scaled.layers_.front());
+    }
+    // The haze in the horizon colour (the game's gaPlanetColoursVec4)
+    if (replacing != fog.layers_.end()) {
+      float horizon[4];
+      Worldgen::Linear(colours.horizon, 1.0f, horizon);
+      const glm::vec3 colour = glm::make_vec3(horizon);
+      for (DirectionalGradient* gradient :
+           {&replacing->gradient_, &replacing->low_gradient_})
+        gradient->base_ = gradient->toward_ = gradient->away_ = colour;
     }
   }
+}
+
+FogLayer ToFogLayer(const Worldgen::FogLayer& from) {
+  const auto gradient = [](const Worldgen::DirectionalGradient& g) {
+    return DirectionalGradient{glm::make_vec3(g.base), glm::make_vec3(g.toward),
+                               glm::make_vec3(g.away), g.power};
+  };
+  FogLayer layer;
+  layer.blend_ = from.blend == Worldgen::FogBlend::Replace ? FogBlend::Replace
+                                                            : FogBlend::Over;
+  layer.density_ = from.density;
+  layer.per_radius_ = from.per_radius;
+  layer.max_opacity_ = from.max;
+  layer.ground_max_opacity_ = from.ground_max;
+  layer.min_height_ = from.min_height;
+  layer.fade_start_ = from.fade_start;
+  layer.fade_length_ = from.fade_length;
+  layer.far_density_ = from.far_density;
+  layer.far_start_ = from.far_start;
+  layer.far_length_ = from.far_length;
+  layer.gradient_ = gradient(from.gradient);
+  layer.low_gradient_ = gradient(from.low_gradient);
+  layer.colour_start_ = from.colour_start;
+  layer.colour_length_ = from.colour_length;
+  layer.near_colour_ = glm::make_vec3(from.near_colour);
+  layer.near_distance_ = from.near_distance;
+  layer.nearest_colour_ = glm::make_vec3(from.nearest_colour);
+  layer.nearest_distance_ = from.nearest_distance;
+  layer.sunlight_ = {from.sunlight.enabled, from.sunlight.thickness,
+                     from.sunlight.extinction, from.sunlight.multiplier,
+                     from.sunlight.strength};
+  layer.follow_replace_ = from.follow_replace;
+  return layer;
 }
 
 static uint64_t _CellKey(const Worldgen::PlanetCell& cell) {

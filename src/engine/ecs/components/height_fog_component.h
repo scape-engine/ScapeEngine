@@ -16,23 +16,55 @@ struct DirectionalGradient {
   bool operator==(const DirectionalGradient&) const = default;
 };
 
-// A fog layer drawn over the fog, on the scene (not the sky): it thickens
-// with the distance to the scene as 1 - exp(-(distance x density)^2), up to
-// its max (ground_max_opacity_ on the ground the fog's haze sits on), drawn
-// only with the viewer over min_height_. Its colour: low_gradient_ near the
-// ground, toward gradient_ as the viewer rises from colour_start_ over
-// colour_length_, giving way near the viewer to near_colour_ and nearer
-// still to nearest_colour_, each over its distance (0: none). Following the
-// haze, it fades in with the fog's hand-over to the haze and its far
-// hand-over, its density from the fog's: on the ground by how dark the fog
-// there is, elsewhere as the height fog is capped. The defaults are the
-// reference game's space fog in one of its systems
+// The sun's light on a layer where it meets the ground: scattered through a
+// shell thickness_ of the planet radius thick, out by extinction_, times
+// strength_ and multiplier_, through a smoothstep (the reference game's
+// system space sky)
+struct FogSunlight {
+  bool enabled_ = false;
+  float thickness_ = 0.07f;
+  float extinction_ = 1.0f;
+  float multiplier_ = 1.0f;
+  float strength_ = 60.0f;
+
+  bool operator==(const FogSunlight&) const = default;
+};
+
+enum class FogBlend {
+  Over,     // drawn over the fog, on the scene
+  Replace,  // the fog turns into it as it fades in
+};
+
+// A fog layer drawn with the fog: it thickens with the distance as
+// 1 - exp(-(distance x density)^2), up to its max (ground_max_opacity_ on
+// the ground: the scene within the fog's ground_reach_), eased in as the
+// viewer rises over its fade band (heights over the ground; 0 length: a
+// step), drawn only with the viewer over min_height_. Its density turns to
+// far_density_ over its far band, per metre or per planet radius. Its
+// colour: low_gradient_ near the ground, toward gradient_ as the viewer
+// rises over its colour band, giving way near the viewer to near_colour_ and
+// nearer still to nearest_colour_, each over its distance (0: none), lit by
+// the sun over the far band where sunlight_ is on.
+// Over the fog it draws on the scene. Replacing it (the first such layer;
+// the rest draw over), the fog turns into it over its fade band: on the
+// ground only, and the fog's colour toward the layer's and its max to 1 over
+// the colour band. Following the replacing layer, an over layer fades in
+// with its fade and far bands, its density from the fog's: on the ground by
+// how dark the fog there is, elsewhere as the height fog is capped.
+// The defaults are the reference game's space fog in one of its systems
 struct FogLayer {
   bool enabled_ = true;
-  float density_ = 0.0004f;  // per metre
+  FogBlend blend_ = FogBlend::Over;
+  float density_ = 0.0004f;
+  bool per_radius_ = false;  // density per planet radius, not per metre
   float max_opacity_ = 0.7f;
   float ground_max_opacity_ = 0.6f;
   float min_height_ = 3000.0f;
+  float fade_start_ = 0.0f;
+  float fade_length_ = 0.0f;
+  float far_density_ = 0.0004f;
+  float far_start_ = 0.0f;
+  float far_length_ = 0.0f;
   DirectionalGradient gradient_;
   DirectionalGradient low_gradient_;
   float colour_start_ = 500.0f;
@@ -41,28 +73,50 @@ struct FogLayer {
   float near_distance_ = 0.0f;
   glm::vec3 nearest_colour_ = glm::vec3(0.00245f, 0.00822f, 0.0153f);
   float nearest_distance_ = 0.0f;
-  bool follow_haze_ = true;
+  FogSunlight sunlight_;
+  bool follow_replace_ = true;
 
   bool operator==(const FogLayer&) const = default;
 };
+
+// The haze from space a small planet's fog turns into (the reference game's
+// fog pass, 0x141704ff0's fade heights): replacing the fog from 700 m over
+// 2000 m, its max to 1 from 500 m over 500 m, 5 per radius toward 4 and lit
+// by the sun from 10 km over 10 km, in its horizon colour
+inline FogLayer HazeLayer() {
+  FogLayer haze;
+  haze.blend_ = FogBlend::Replace;
+  haze.density_ = 5.0f;
+  haze.per_radius_ = true;
+  haze.max_opacity_ = haze.ground_max_opacity_ = 1.0f;
+  haze.min_height_ = 0.0f;
+  haze.fade_start_ = 700.0f;
+  haze.fade_length_ = 2000.0f;
+  haze.far_density_ = 4.0f;
+  haze.far_start_ = 10000.0f;
+  haze.far_length_ = 10000.0f;
+  const glm::vec3 horizon(0.8369f, 0.9217f, 0.93925f);
+  haze.gradient_ = haze.low_gradient_ = {horizon, horizon, horizon, 1.0f};
+  haze.near_colour_ = haze.nearest_colour_ = horizon;
+  haze.sunlight_.enabled_ = true;
+  haze.follow_replace_ = false;
+  return haze;
+}
 
 // Fog round a planet, drawn over the scene (HeightFogPass): a distance fog
 // along the view ray inside a sphere of shell_scale_ times the ground
 // radius, turning toward the sky behind it with distance (the sky light's
 // capture; without a sky light, far_colour_), and a height fog that
-// is thickest while the viewer is near the ground (or the sea). Both thicken
-// as 1 - exp(-(distance x density)^2). It sits on the planet of a Sky
-// Atmosphere on the same entity, else on a planet of planet_radius_ with its
-// ground at the entity. Lengths are in metres, colours linear. The defaults
-// are the reference game's on a lush planet at noon.
-// Seen from higher up the fog turns into the planet's haze from space: thin,
-// per planet radius, in the haze colour, lit by the sun from the side it is
-// on (the reference game's fog pass, 0x141704ff0's fade heights; the
-// defaults are its small planets')
-// Layers draw over it in order (the first kMaxLayers)
+// is thickest while the viewer is near the ground (or the sea), capped away
+// as the viewer rises. Both thicken as 1 - exp(-(distance x density)^2). It
+// sits on the planet of a Sky Atmosphere on the same entity, else on a
+// planet of planet_radius_ with its ground at the entity. Its layers draw
+// with it in order (the first kMaxLayers enabled); by default the haze from
+// space it turns into. Lengths are in metres, colours linear. The defaults
+// are the reference game's on a lush planet at noon
 // TODO: the haze of another planet than the fog's
 struct HeightFogComponent {
-  static constexpr int kMaxLayers = 4;
+  static constexpr int kMaxLayers = 5;
 
   bool enabled_ = true;
 
@@ -88,38 +142,18 @@ struct HeightFogComponent {
   float height_max_ = 0.8f;          // 0..1
   float height_fade_out_ = 0.0025f;  // per metre: its colour fades in by
   float sea_level_ = 0.0f;           // over the ground radius
-
-  float shell_scale_ = 1.08f;  // of the ground radius: no fog beyond it
-
-  // Haze from space. Each hand-over runs as the viewer rises from its start
-  // over its length above the ground (0 length: a step at the start)
-  // Density and colour from the fog's to the haze's
-  float haze_start_ = 700.0f;
-  float haze_length_ = 2000.0f;
-  // Colour from the sky's toward the haze colour, and the max opacity to 1
-  float haze_colour_start_ = 500.0f;
-  float haze_colour_length_ = 500.0f;
-  // The height fog's opacity capped to (1 - x)^height_cap_power_
+  // Capped to (1 - x)^height_cap_power_ as the viewer rises over the band
   float height_cap_start_ = 6000.0f;
   float height_cap_length_ = 2600.0f;
   float height_cap_power_ = 3.0f;
-  // Density from haze_density_ to haze_far_density_, and the sun's light on
-  // the haze in full
-  float haze_far_start_ = 10000.0f;
-  float haze_far_length_ = 10000.0f;
-  float haze_density_ = 5.0f;      // per planet radius
-  float haze_far_density_ = 4.0f;  // per planet radius
-  glm::vec3 haze_colour_ = glm::vec3(0.8369f, 0.9217f, 0.93925f);
-  // The sun's light on the haze: scattered through a shell this thick (of
-  // the radius), out by haze_extinction_, times the sun's strength and the
-  // multiplier, through a smoothstep (the reference game's system space sky)
-  float haze_thickness_ = 0.07f;
-  float haze_extinction_ = 1.0f;
-  float haze_multiplier_ = 1.0f;
-  float haze_sun_strength_ = 60.0f;
+
+  float shell_scale_ = 1.08f;  // of the ground radius: no fog beyond it
+  // Of the ground radius: the scene this far above the ground is the ground
+  // (layers' ground max; a replacing layer draws only there)
+  float ground_reach_ = 0.08f;
   float planet_radius_ = 6360000.0f;  // without a Sky Atmosphere
 
-  std::vector<FogLayer> layers_;
+  std::vector<FogLayer> layers_ = {HazeLayer()};
 
   bool operator==(const HeightFogComponent&) const = default;
 };

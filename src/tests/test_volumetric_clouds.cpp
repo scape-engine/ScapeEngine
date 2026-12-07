@@ -121,14 +121,17 @@ void TestVolumetricClouds() {
   assert(scaled_fog.height_band_ == 128.0f && scaled_fog.density_ == 0.0016f &&
          scaled_fog.height_fade_out_ == 0.01f &&
          scaled_fog.shell_scale_ == 1.08f &&
-         scaled_fog.haze_start_ == 175.0f &&
-         scaled_fog.haze_far_length_ == 2500.0f &&
-         scaled_fog.haze_density_ == 5.0f);
-  // And its layers
+         scaled_fog.height_cap_start_ == 1500.0f);
+  // And its layers: the haze's bands, its density per radius kept
+  const FogLayer& scaled_haze = scaled_fog.layers_.at(0);
+  assert(scaled_haze.blend_ == FogBlend::Replace &&
+         scaled_haze.fade_start_ == 175.0f &&
+         scaled_haze.far_length_ == 2500.0f && scaled_haze.density_ == 5.0f);
   HeightFogComponent layered = stage.fog_settings;
   layered.layers_.push_back({});
-  layered.layers_[0].near_distance_ = 100.0f;
-  const FogLayer& scaled_layer = ProcWorld::ScaledFog(layered, 0.25f).layers_[0];
+  layered.layers_.back().near_distance_ = 100.0f;
+  const FogLayer& scaled_layer =
+      ProcWorld::ScaledFog(layered, 0.25f).layers_.back();
   assert(scaled_layer.density_ == 0.0016f && scaled_layer.min_height_ == 750.0f &&
          scaled_layer.colour_start_ == 125.0f &&
          scaled_layer.near_distance_ == 25.0f &&
@@ -149,11 +152,11 @@ void TestVolumetricClouds() {
   ecs.Add<HeightFogComponent>(alone, fog);
   HeightFogComponent planet_fog;
   planet_fog.density_ = 0.002f;
-  planet_fog.haze_colour_ = glm::vec3(0.25f, 0.5f, 1.0f);
+  planet_fog.layers_.at(0).gradient_.base_ = glm::vec3(0.25f, 0.5f, 1.0f);
   planet_fog.height_cap_power_ = 2.0f;
   planet_fog.layers_.push_back({});
-  planet_fog.layers_[0].gradient_.toward_ = glm::vec3(1.0f, 0.5f, 0.25f);
-  planet_fog.layers_[0].follow_haze_ = false;
+  planet_fog.layers_.back().gradient_.toward_ = glm::vec3(1.0f, 0.5f, 0.25f);
+  planet_fog.layers_.back().follow_replace_ = false;
   ecs.Add<HeightFogComponent>(planet, planet_fog);
   HeightFogView fogged = HeightFog::Gather(ecs, glm::vec3(1.0e7f, 3100, 0));
   assert(fogged.enabled && fogged.settings == planet_fog &&
