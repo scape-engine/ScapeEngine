@@ -51,6 +51,11 @@ HeightFogView Gather(ECS& ecs, const glm::vec3& viewpoint) {
 
 }  // namespace HeightFog
 
+namespace {
+// Vectors per fog layer in u_fogLayers (fs_height_fog's layout)
+constexpr int kLayerVectors = 9;
+}  // namespace
+
 void HeightFogPass::Create() {
   program_ = EngineContext::Shader().LoadProgram(
       "height_fog", "vs_volumetric_cloud.bin", "fs_height_fog.bin");
@@ -73,6 +78,8 @@ void HeightFogPass::Create() {
   haze_colour_ = vec4("u_fogHazeColour");
   haze_light_ = vec4("u_fogHazeLight");
   sun_ = vec4("u_fogSun");
+  layers_ = vec4("u_fogLayers", kLayerVectors * HeightFogComponent::kMaxLayers);
+  layer_count_ = vec4("u_fogLayerCount");
   depth_sampler_ =
       bgfx::createUniform("s_fogDepth", bgfx::UniformType::Sampler);
 }
@@ -81,7 +88,7 @@ void HeightFogPass::Destroy() {
   for (bgfx::UniformHandle* handle :
        {&camera_, &basis_, &screen_, &colour_, &far_, &params_,
         &height_colour_, &height_, &fade_, &haze_, &haze_colour_,
-        &haze_light_, &sun_, &depth_sampler_})
+        &haze_light_, &sun_, &layers_, &layer_count_, &depth_sampler_})
     if (bgfx::isValid(*handle)) {
       bgfx::destroy(*handle);
       *handle = BGFX_INVALID_HANDLE;
@@ -138,6 +145,32 @@ void HeightFogPass::Render(const HeightFogView& fog, const AtmosphereView& sky,
                                ? glm::normalize(sky.sun_direction)
                                : glm::vec3(0.0f, 1.0f, 0.0f);
   const float sun[4] = {to_sun.x, to_sun.y, to_sun.z, f.sky_mip_};
+  // The enabled layers, in order
+  float layers[kLayerVectors * HeightFogComponent::kMaxLayers * 4] = {};
+  int count = 0;
+  for (const FogLayer& layer : f.layers_) {
+    if (!layer.enabled_ || count == HeightFogComponent::kMaxLayers)
+      continue;
+    float* at = layers + count++ * kLayerVectors * 4;
+    const auto put = [&at](const glm::vec3& rgb, float w) {
+      *at++ = rgb.r;
+      *at++ = rgb.g;
+      *at++ = rgb.b;
+      *at++ = w;
+    };
+    put(glm::vec3(layer.density_, layer.max_opacity_,
+                  layer.ground_max_opacity_),
+        layer.min_height_);
+    put(layer.gradient_.base_, layer.gradient_.power_);
+    put(layer.gradient_.toward_, layer.follow_haze_ ? 1.0f : 0.0f);
+    put(layer.gradient_.away_, layer.colour_start_);
+    put(layer.low_gradient_.base_, layer.low_gradient_.power_);
+    put(layer.low_gradient_.toward_, layer.colour_length_);
+    put(layer.low_gradient_.away_, layer.near_distance_);
+    put(layer.near_colour_, layer.nearest_distance_);
+    put(layer.nearest_colour_, 0.0f);
+  }
+  const float layer_count[4] = {float(count), 0.0f, 0.0f, 0.0f};
 
   bgfx::setViewRect(ViewID::FOG, 0, 0, width, height);
   bgfx::setViewFrameBuffer(ViewID::FOG, scene);
@@ -154,6 +187,8 @@ void HeightFogPass::Render(const HeightFogView& fog, const AtmosphereView& sky,
   bgfx::setUniform(haze_colour_, haze_colour);
   bgfx::setUniform(haze_light_, haze_light);
   bgfx::setUniform(sun_, sun);
+  bgfx::setUniform(layers_, layers, kLayerVectors * HeightFogComponent::kMaxLayers);
+  bgfx::setUniform(layer_count_, layer_count);
   bgfx::setTexture(0, depth_sampler_, depth,
                    BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP |
                        BGFX_SAMPLER_V_CLAMP);

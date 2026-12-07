@@ -124,6 +124,16 @@ void TestVolumetricClouds() {
          scaled_fog.haze_start_ == 175.0f &&
          scaled_fog.haze_far_length_ == 2500.0f &&
          scaled_fog.haze_density_ == 5.0f);
+  // And its layers
+  HeightFogComponent layered = stage.fog_settings;
+  layered.layers_.push_back({});
+  layered.layers_[0].near_distance_ = 100.0f;
+  const FogLayer& scaled_layer = ProcWorld::ScaledFog(layered, 0.25f).layers_[0];
+  assert(scaled_layer.density_ == 0.0016f && scaled_layer.min_height_ == 750.0f &&
+         scaled_layer.colour_start_ == 125.0f &&
+         scaled_layer.near_distance_ == 25.0f &&
+         scaled_layer.nearest_distance_ == 0.0f &&
+         scaled_layer.max_opacity_ == 0.7f);
 
   // A set ambient colour, kept through JSON
   VolumetricCloudComponent lit;
@@ -141,6 +151,9 @@ void TestVolumetricClouds() {
   planet_fog.density_ = 0.002f;
   planet_fog.haze_colour_ = glm::vec3(0.25f, 0.5f, 1.0f);
   planet_fog.height_cap_power_ = 2.0f;
+  planet_fog.layers_.push_back({});
+  planet_fog.layers_[0].gradient_.toward_ = glm::vec3(1.0f, 0.5f, 0.25f);
+  planet_fog.layers_[0].follow_haze_ = false;
   ecs.Add<HeightFogComponent>(planet, planet_fog);
   HeightFogView fogged = HeightFog::Gather(ecs, glm::vec3(1.0e7f, 3100, 0));
   assert(fogged.enabled && fogged.settings == planet_fog &&

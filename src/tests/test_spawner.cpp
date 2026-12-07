@@ -3,6 +3,7 @@
 #include <cassert>
 
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <set>
 
@@ -18,6 +19,7 @@
 #include "engine/pcg/procworld/generator_settings.h"
 #include "engine/pcg/procworld/star_system_source.h"
 #include "engine/scene/scene_serializer.h"
+#include "engine/scene/sky_json.h"
 
 namespace Tests {
 
@@ -152,6 +154,38 @@ void TestSpawner() {
               << found[3] << "\n";
     std::cout << suns.size() << " suns, the first "
               << suns.front().attributes.dump() << "\n";
+
+    // With a fog layer in its content each planet carries it, bound into a
+    // planet's sky fog by the default binding
+    nlohmann::json content =
+        nlohmann::json::parse(std::ifstream(example / "worldgen/system.json"));
+    const nlohmann::json grey = {{"r", 0.5}, {"g", 0.5}, {"b", 0.5}, {"a", 1}};
+    content["space_fog"] = {
+        {"colours",
+         {nlohmann::json::array({{{"mid", grey}, {"top", grey}}}),
+          nlohmann::json::array({{{"mid", grey}}})}},
+        {"layer", {{"density", 0.0004}, {"min_height", 3000}}}};
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "scape_fog_layer_test";
+    std::filesystem::create_directories(root / "worldgen");
+    std::ofstream(root / "worldgen/system.json") << content.dump();
+    system.suns = false;
+    system.address.index = 1;
+    std::vector<PCG::Point> fogged;
+    assert(system.Build(root, fogged, error) && !fogged.empty());
+    const nlohmann::json& layers = fogged.front().attributes.at("fog_layers");
+    assert(layers.size() == 1);
+    const FogLayer layer = layers[0].get<FogLayer>();
+    assert(layer.density_ == 0.0004f && layer.min_height_ == 3000.0f &&
+           std::abs(layer.gradient_.base_.r - 0.2150f) < 1e-3f);
+    const nlohmann::json bound = PCG::SpawnSettings(
+        {{"sky", {{"fog_settings", {{"density_", 0.001}}}}}}, fogged.front(),
+        {{"fog_layers", "/sky/fog_settings/layers_"}});
+    const HeightFogComponent fog =
+        bound.at("sky").at("fog_settings").get<HeightFogComponent>();
+    assert(fog.layers_.size() == 1 && fog.layers_[0] == layer &&
+           fog.density_ == 0.001f);
+    std::filesystem::remove_all(root);
   }
 
   std::cout << "Spawner tests passed\n";

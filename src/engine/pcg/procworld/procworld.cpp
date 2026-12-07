@@ -155,6 +155,13 @@ HeightFogComponent ScaledFog(const HeightFogComponent& fog, float scale) {
   scaled.far_density_ /= scale;
   scaled.height_density_ /= scale;
   scaled.height_fade_out_ /= scale;
+  for (FogLayer& layer : scaled.layers_) {
+    layer.density_ /= scale;
+    for (float* length : {&layer.min_height_, &layer.colour_start_,
+                          &layer.colour_length_, &layer.near_distance_,
+                          &layer.nearest_distance_})
+      *length *= scale;
+  }
   return scaled;
 }
 

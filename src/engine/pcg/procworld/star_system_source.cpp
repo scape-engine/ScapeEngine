@@ -4,8 +4,10 @@
 #include <sstream>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 #include "content_json.h"
+#include "engine/scene/sky_json.h"
 #include "world/day_cycle.h"
 
 namespace ProcWorld {
@@ -84,6 +86,34 @@ bool StarSystemSource::Build(const std::filesystem::path& root,
     }
     return true;
   }
+  // The system's fog layer as a HeightFogComponent's layers (none: empty)
+  nlohmann::json fog_layers = nlohmann::json::array();
+  if (system.fog_layer) {
+    const Worldgen::FogLayer& from = *system.fog_layer;
+    const auto gradient = [](const Worldgen::DirectionalGradient& g) {
+      DirectionalGradient to;
+      to.base_ = glm::make_vec3(g.base);
+      to.toward_ = glm::make_vec3(g.toward);
+      to.away_ = glm::make_vec3(g.away);
+      to.power_ = g.power;
+      return to;
+    };
+    FogLayer layer;
+    layer.density_ = from.density;
+    layer.max_opacity_ = from.max;
+    layer.ground_max_opacity_ = from.ground_max;
+    layer.min_height_ = from.min_height;
+    layer.gradient_ = gradient(from.gradient);
+    layer.low_gradient_ = gradient(from.low_gradient);
+    layer.colour_start_ = from.colour_start;
+    layer.colour_length_ = from.colour_length;
+    layer.near_colour_ = glm::make_vec3(from.near_colour);
+    layer.near_distance_ = from.near_distance;
+    layer.nearest_colour_ = glm::make_vec3(from.nearest_colour);
+    layer.nearest_distance_ = from.nearest_distance;
+    layer.follow_haze_ = from.follow_haze;
+    fog_layers.push_back(layer);
+  }
   for (size_t slot = 0; slot < system.planets.size(); ++slot) {
     const Worldgen::SystemPlanet& planet = system.planets[slot];
     PCG::Point& point = points.emplace_back();
@@ -119,6 +149,7 @@ bool StarSystemSource::Build(const std::filesystem::path& root,
     // game's main sun is sun 0 for all)
     attributes["sun"] =
         system.suns.empty() ? 0 : static_cast<int>(slot % system.suns.size());
+    attributes["fog_layers"] = fog_layers;
   }
   return true;
 }

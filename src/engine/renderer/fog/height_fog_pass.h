@@ -57,6 +57,8 @@ private:
   bgfx::UniformHandle haze_colour_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle haze_light_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle sun_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle layers_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle layer_count_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle depth_sampler_ = BGFX_INVALID_HANDLE;
 };
 

@@ -16,7 +16,8 @@ namespace ProcWorld {
 // layout's), "rings", and, when the star type has biome rules, "biome",
 // "subtype" and "force_continents"; the star's "star_type" and "race"; and
 // "sun", a sun of its own (slot modulo the suns) for planets that don't
-// share the first's. With `suns`, one point per sun instead: on the day's
+// share the first's, and "fog_layers", the system's fog layer as a
+// HeightFogComponent's "layers_" (none: empty). With `suns`, one point per sun instead: on the day's
 // direction at angle 0, as far out as its star sits (unplaced, 1 m), with
 // "index", "spread" (how far the day's turn spreads it off that direction:
 // SpreadComponent), "scale", "look", "placed", "star_type", the day's "axis"

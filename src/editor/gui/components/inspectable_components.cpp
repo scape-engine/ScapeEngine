@@ -750,6 +750,80 @@ void DrawHeightFogSettings(HeightFogComponent& fog, bool placement) {
                      100.0f, "%.2f");
   IMComponents::Drag("Haze Sun Strength", fog.haze_sun_strength_, 0.1f, 0.0f,
                      1.0e4f, "%.1f");
+
+  _SpacingS();
+  _Headline("Layers");
+  int enabled = 0;
+  for (const FogLayer& layer : fog.layers_)
+    enabled += layer.enabled_;
+  if (enabled > HeightFogComponent::kMaxLayers &&
+      IMComponents::HelpBox("Only the first " +
+                                std::to_string(HeightFogComponent::kMaxLayers) +
+                                " enabled layers draw",
+                            IMComponents::Message::Warning, "Disable The Rest")) {
+    int kept = 0;
+    for (FogLayer& layer : fog.layers_)
+      if (layer.enabled_ && ++kept > HeightFogComponent::kMaxLayers)
+        layer.enabled_ = false;
+  }
+  const auto gradient = [](const char* name, DirectionalGradient& g) {
+    const std::string prefix = name;
+    IMComponents::ColorPicker(prefix + " Base", g.base_, "Side on to the sun");
+    IMComponents::ColorPicker(prefix + " Toward", g.toward_,
+                              "Facing the sun");
+    IMComponents::ColorPicker(prefix + " Away", g.away_, "Facing from it");
+    IMComponents::Drag(prefix + " Power", g.power_, 0.01f, 0.0f, 64.0f,
+                       "%.2f", "How sharply it turns: |cos|^power");
+  };
+  size_t removed = fog.layers_.size();
+  for (size_t i = 0; i < fog.layers_.size(); ++i) {
+    FogLayer& layer = fog.layers_[i];
+    ImGui::PushID(static_cast<int>(i));
+    ImGui::SeparatorText(("Layer " + std::to_string(i + 1)).c_str());
+    IMComponents::Input("Enabled", layer.enabled_);
+    IMComponents::Drag("Density", layer.density_, 0.00001f, 0.0f, 1.0f,
+                       "%.5f /m",
+                       "Opacity 1 - exp(-(distance x density)^2) to the scene");
+    IMComponents::Slider("Max Opacity", layer.max_opacity_, 0.0f, 1.0f,
+                         "%.2f");
+    IMComponents::Slider("Ground Max Opacity", layer.ground_max_opacity_,
+                         0.0f, 1.0f, "%.2f",
+                         "On the ground the fog's haze sits on");
+    IMComponents::Drag("Min Height", layer.min_height_, 10.0f, 0.0f, 1.0e7f,
+                       "%.0f m", "Drawn only with the viewer above it");
+    IMComponents::Input("Follow Haze", layer.follow_haze_,
+                        "Faded in with the fog's hand-over to its haze, its "
+                        "density from the fog's");
+    gradient("High", layer.gradient_);
+    gradient("Low", layer.low_gradient_);
+    IMComponents::Drag("Colour Start", layer.colour_start_, 10.0f, 0.0f,
+                       1.0e7f, "%.0f m",
+                       "Viewer height: from the low colours to the high ones");
+    IMComponents::Drag("Colour Length", layer.colour_length_, 10.0f, 0.0f,
+                       1.0e7f, "%.0f m", "0: a step at the start");
+    IMComponents::Drag("Near Distance", layer.near_distance_, 1.0f, 0.0f,
+                       1.0e7f, "%.0f m",
+                       "Near the viewer the colour gives way to the near "
+                       "colour, over this distance; 0: none");
+    IMComponents::BeginDisabledIf(layer.near_distance_ <= 0.0f,
+                                  "No near colour: its distance is 0");
+    IMComponents::ColorPicker("Near Colour", layer.near_colour_);
+    IMComponents::EndDisabledIf();
+    IMComponents::Drag("Nearest Distance", layer.nearest_distance_, 1.0f,
+                       0.0f, 1.0e7f, "%.0f m",
+                       "Nearer still, to the nearest colour; 0: none");
+    IMComponents::BeginDisabledIf(layer.nearest_distance_ <= 0.0f,
+                                  "No nearest colour: its distance is 0");
+    IMComponents::ColorPicker("Nearest Colour", layer.nearest_colour_);
+    IMComponents::EndDisabledIf();
+    if (ImGui::Button("Remove Layer"))
+      removed = i;
+    ImGui::PopID();
+  }
+  if (removed < fog.layers_.size())
+    fog.layers_.erase(fog.layers_.begin() + removed);
+  if (ImGui::Button("Add Layer"))
+    fog.layers_.push_back({});
 }
 
 void DrawSkylightComponent(Entity entity, SkyLightComponent& skylight) {

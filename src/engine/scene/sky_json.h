@@ -31,6 +31,13 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     multi_scattering_contribution_, multi_scattering_occlusion_,
     multi_scattering_eccentricity_, tracing_max_distance_,
     view_sample_count_scale_, fade_altitude_, fade_length_)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(DirectionalGradient, base_,
+                                                toward_, away_, power_)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
+    FogLayer, enabled_, density_, max_opacity_, ground_max_opacity_,
+    min_height_, gradient_, low_gradient_, colour_start_, colour_length_,
+    near_colour_, near_distance_, nearest_colour_, nearest_distance_,
+    follow_haze_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     HeightFogComponent, enabled_, colour_, density_, max_opacity_, far_colour_,
     far_density_, far_max_, sky_mip_, height_colour_, height_density_, height_offset_,
@@ -39,6 +46,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     height_cap_start_, height_cap_length_, height_cap_power_,
     haze_far_start_, haze_far_length_, haze_density_, haze_far_density_,
     haze_colour_, haze_thickness_, haze_extinction_, haze_multiplier_,
-    haze_sun_strength_, planet_radius_)
+    haze_sun_strength_, planet_radius_, layers_)
 
 #endif  // SKY_JSON_H

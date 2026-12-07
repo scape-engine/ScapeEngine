@@ -1344,10 +1344,13 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
                            "Where the points come from")) {
     spawner.source = ProcWorld::CreatePointSource({{"type", types[type]}});
     // A system's points carry a planet's inputs: bound to a planet
-    // template's settings of the same names unless set already
-    if (type == 1 && spawner.bindings.empty())
+    // template's settings of the same names, and its fog layers to its
+    // sky's fog, unless set already
+    if (type == 1 && spawner.bindings.empty()) {
       for (const char* input : {"seed", "biome", "subtype", "size"})
         spawner.bindings.push_back({input, std::string("/") + input});
+      spawner.bindings.push_back({"fog_layers", "/sky/fog_settings/layers_"});
+    }
     changed = true;
   }
   if (auto* grid = dynamic_cast<PCG::GridSource*>(spawner.source.get())) {

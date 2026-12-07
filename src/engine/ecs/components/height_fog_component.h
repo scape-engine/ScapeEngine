@@ -2,6 +2,49 @@
 #define HEIGHT_FOG_COMPONENT_H
 
 #include <glm/glm.hpp>
+#include <vector>
+
+// A colour by the view's direction to the sun: base_ side on, toward
+// toward_ facing the sun and toward away_ facing from it, by |cos|^power_.
+// Linear
+struct DirectionalGradient {
+  glm::vec3 base_ = glm::vec3(0.00578f, 0.02227f, 0.0291f);
+  glm::vec3 toward_ = glm::vec3(0.00838f, 0.05474f, 0.06845f);
+  glm::vec3 away_ = glm::vec3(0.00245f, 0.00822f, 0.0153f);
+  float power_ = 2.5f;
+
+  bool operator==(const DirectionalGradient&) const = default;
+};
+
+// A fog layer drawn over the fog, on the scene (not the sky): it thickens
+// with the distance to the scene as 1 - exp(-(distance x density)^2), up to
+// its max (ground_max_opacity_ on the ground the fog's haze sits on), drawn
+// only with the viewer over min_height_. Its colour: low_gradient_ near the
+// ground, toward gradient_ as the viewer rises from colour_start_ over
+// colour_length_, giving way near the viewer to near_colour_ and nearer
+// still to nearest_colour_, each over its distance (0: none). Following the
+// haze, it fades in with the fog's hand-over to the haze and its far
+// hand-over, its density from the fog's: on the ground by how dark the fog
+// there is, elsewhere as the height fog is capped. The defaults are the
+// reference game's space fog in one of its systems
+struct FogLayer {
+  bool enabled_ = true;
+  float density_ = 0.0004f;  // per metre
+  float max_opacity_ = 0.7f;
+  float ground_max_opacity_ = 0.6f;
+  float min_height_ = 3000.0f;
+  DirectionalGradient gradient_;
+  DirectionalGradient low_gradient_;
+  float colour_start_ = 500.0f;
+  float colour_length_ = 500.0f;
+  glm::vec3 near_colour_ = glm::vec3(0.00245f, 0.00822f, 0.0153f);
+  float near_distance_ = 0.0f;
+  glm::vec3 nearest_colour_ = glm::vec3(0.00245f, 0.00822f, 0.0153f);
+  float nearest_distance_ = 0.0f;
+  bool follow_haze_ = true;
+
+  bool operator==(const FogLayer&) const = default;
+};
 
 // Fog round a planet, drawn over the scene (HeightFogPass): a distance fog
 // along the view ray inside a sphere of shell_scale_ times the ground
@@ -16,9 +59,11 @@
 // per planet radius, in the haze colour, lit by the sun from the side it is
 // on (the reference game's fog pass, 0x141704ff0's fade heights; the
 // defaults are its small planets')
-// TODO: the reference game's space fog over it from 3 km up (the system's
-// space sky colours); the haze of another planet than the fog's
+// Layers draw over it in order (the first kMaxLayers)
+// TODO: the haze of another planet than the fog's
 struct HeightFogComponent {
+  static constexpr int kMaxLayers = 4;
+
   bool enabled_ = true;
 
   // Distance fog
@@ -73,6 +118,8 @@ struct HeightFogComponent {
   float haze_multiplier_ = 1.0f;
   float haze_sun_strength_ = 60.0f;
   float planet_radius_ = 6360000.0f;  // without a Sky Atmosphere
+
+  std::vector<FogLayer> layers_;
 
   bool operator==(const HeightFogComponent&) const = default;
 };
