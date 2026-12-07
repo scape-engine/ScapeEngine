@@ -226,6 +226,8 @@ private:
     // extreme
     std::optional<Worldgen::FogSets> fog_sets;
     bool extreme_weather = false;
+    // Its size class's fog-to-haze hand-over (none: the fog settings' own)
+    std::optional<Worldgen::HazeHandOver> haze;
     Worldgen::CloudCoverState cloud_cover;
     Entity cloud_shell = entt::null;
     Entity cloud_shade = entt::null;

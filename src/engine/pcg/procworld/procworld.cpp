@@ -193,11 +193,13 @@ static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
 // A planet's sky entity lit and fogged from its blended colours (`sky`:
 // AtmosphereShellFor's), as SkyStage's colour settings say; the content's
 // fogs scaled by `fog_scale` (CloudScale); `cover`: the planet's cloud cover
-// (negative: none); `atmosphere` off: the fogs' no-atmosphere values
+// (negative: none); `atmosphere` off: the fogs' no-atmosphere values;
+// `haze`: the size class's hand-over to the haze from space, scaled too
 static void _SkyFromColours(ECS& ecs, Entity entity, const SkyStage& stage,
                             const Worldgen::SkyColours& colours,
                             const Worldgen::AtmosphereShell& sky,
                             const std::optional<Worldgen::FogSets>& sets,
+                            const std::optional<Worldgen::HazeHandOver>& haze,
                             bool extreme, float storm, float fog_scale,
                             float cover, bool atmosphere) {
   if (stage.cloud_colours) {
@@ -246,13 +248,42 @@ static void _SkyFromColours(ECS& ecs, Entity entity, const SkyStage& stage,
       fog.height_offset_ = params.height_params[1];
       fog.height_band_ = params.height_params[2];
       fog.height_max_ = params.height_params[3];
-      // Scaled as _SetSky scaled the rest
-      const HeightFogComponent scaled = ScaledFog(fog, fog_scale);
+    }
+    if (haze) {
+      fog.haze_start_ = haze->haze_start;
+      fog.haze_length_ = haze->haze_length;
+      fog.haze_colour_start_ = haze->colour_start;
+      fog.haze_colour_length_ = haze->colour_length;
+      fog.height_cap_start_ = haze->height_cap_start;
+      fog.height_cap_length_ = haze->height_cap_length;
+      fog.height_cap_power_ = haze->height_cap_power;
+      fog.haze_far_start_ = haze->far_start;
+      fog.haze_far_length_ = haze->far_length;
+      fog.haze_density_ = haze->density;
+      fog.haze_far_density_ = haze->far_density;
+      fog.haze_thickness_ = haze->thickness;
+      fog.haze_extinction_ = haze->extinction;
+      fog.haze_multiplier_ = haze->multiplier;
+      fog.haze_sun_strength_ = haze->sun_strength;
+    }
+    // Scaled as _SetSky scaled the rest
+    const HeightFogComponent scaled = ScaledFog(fog, fog_scale);
+    if (sets) {
       fog.density_ = scaled.density_;
       fog.far_density_ = scaled.far_density_;
       fog.height_fade_out_ = scaled.height_fade_out_;
       fog.height_density_ = scaled.height_density_;
       fog.height_band_ = scaled.height_band_;
+    }
+    if (haze) {
+      fog.haze_start_ = scaled.haze_start_;
+      fog.haze_length_ = scaled.haze_length_;
+      fog.haze_colour_start_ = scaled.haze_colour_start_;
+      fog.haze_colour_length_ = scaled.haze_colour_length_;
+      fog.height_cap_start_ = scaled.height_cap_start_;
+      fog.height_cap_length_ = scaled.height_cap_length_;
+      fog.haze_far_start_ = scaled.haze_far_start_;
+      fog.haze_far_length_ = scaled.haze_far_length_;
     }
   }
 }
@@ -1006,7 +1037,7 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
                             blend));
     if (ecs.Reg().valid(state.sky))
       _SkyFromColours(ecs, state.sky, generator.sky, colours, sky,
-                      state.fog_sets, state.extreme_weather,
+                      state.fog_sets, state.haze, state.extreme_weather,
                       generator.weather_event_strength, air_scale,
                       state.clouds ? state.cloud_cover.cover : -1.0f,
                       state.atmosphere);
@@ -1431,6 +1462,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     state.storm_clouds = {};
     state.fog_sets.reset();
     state.extreme_weather = false;
+    state.haze.reset();
     state.cloud_cover = {};
     generator.water_state = generator.water_state_from = -1;
     state.weather_events = {.never = true};
@@ -1470,6 +1502,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       state.storm_clouds = planet.storm_clouds;
       generator.planet_terrain = !planet.terrain_types.empty();
       generator.planet_radius = built.radius;
+      state.haze = built.haze;
       state.weather_events = built.weather_events;
       state.weather_event_kinds = built.weather_event_kinds;
       if (!planet.water_states.weights[0].empty() ||
