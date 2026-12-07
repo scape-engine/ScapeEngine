@@ -110,5 +110,105 @@
       0.15
     ],
     "sun_spread": 0.3
+  },
+  "pois": {
+    "type_names": [
+      "Wreck",
+      "Beacon"
+    ],
+    "sets": [
+      {
+        "version": 0,
+        "types": [
+          {
+            "count_weights": [
+              0,
+              1,
+              2,
+              1
+            ]
+          },
+          {
+            "count_weights": [
+              1,
+              1
+            ],
+            "in_abandoned": true,
+            "in_empty": true
+          }
+        ]
+      }
+    ],
+    "items": [
+      {
+        "id": "WRECK",
+        "type": 0,
+        "spawn": "Band",
+        "radius": 500,
+        "scale": 1
+      },
+      {
+        "id": "BEACON",
+        "type": 1,
+        "spawn": "Far",
+        "radius": 200,
+        "scale": 1,
+        "in_abandoned": true,
+        "in_empty": true
+      }
+    ],
+    "max_pois": 16,
+    "max_seeded": 16
+  },
+  "poi_placement": {
+    "atmosphere_scale": 0.75,
+    "spacing": 5000,
+    "station_clearance": 10000,
+    "band_min": 0.5,
+    "band_max": 1.5,
+    "far_scale": 2,
+    "flatten": 0.1,
+    "tries": 20
+  },
+  "station": {
+    "height_min": 2000,
+    "height_range": 6000,
+    "avoid_radius": 15000,
+    "warp_min": 0.3,
+    "warp_max": 0.6
+  },
+  "asteroids": {
+    "seed": 99,
+    "ring_count": 200,
+    "surround_count": 100,
+    "ring_push": {
+      "min": 0.5,
+      "size": 0.5
+    },
+    "ring_spread": {
+      "min": 0.2,
+      "size": 0.1
+    },
+    "ring_rotation": {
+      "min": 0,
+      "size": 360
+    },
+    "surround_scale": {
+      "min": 0.5,
+      "size": 0.5
+    },
+    "ring_lower": 500,
+    "surround_lower": 500,
+    "ring_upper": 2000,
+    "surround_upper": 2000,
+    "ring_push_radius": 300,
+    "surround_apply": 0.1,
+    "sobol": [
+      1,
+      2,
+      4,
+      8,
+      16
+    ]
   }
 }

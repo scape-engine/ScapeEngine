@@ -12,6 +12,7 @@
 #include "engine/pcg/pcg_engine.h"
 #include "engine/pcg/points/spawner_generator.h"
 #include "engine/pcg/procworld/generator_settings.h"
+#include "engine/pcg/procworld/instancing/point_instancer.h"
 #include "engine/scene/scene_serializer.h"
 
 namespace PCG {
@@ -59,12 +60,13 @@ void SpawnerSystem::Update() {
           std::launch::async,
           [source = std::shared_ptr<PointSource>(spawner->source->Clone()),
            profile = spawner->template_profile,
-           components = !spawner->components.empty(), root] {
+           components = !spawner->components.empty(),
+           instances = spawner->output == SpawnOutput::Instances, root] {
             const auto start = std::chrono::steady_clock::now();
             Build build;
-            // Components alone need no profile
+            // Components alone, or instances, need no profile
             if (source->Build(root, build.points, build.error) &&
-                !(profile.empty() && components)) {
+                !(profile.empty() && components) && !instances) {
               build.profile = LoadProfile(root / profile);
               if (profile.empty())
                 build.error = "Choose a template profile or components";
@@ -89,7 +91,8 @@ void SpawnerSystem::Update() {
     }
     // Its activation settings change without a respawn
     for (const Spawned& spawned : state.spawned)
-      if (ecs.Reg().valid(spawned.entity)) {
+      if (ecs.Reg().valid(spawned.entity) &&
+          ecs.Has<ActivationComponent>(spawned.entity)) {
         auto& activation = ecs.Get<ActivationComponent>(spawned.entity);
         activation.distance = spawner->activation_distance;
         activation.max_active = spawner->max_active;
@@ -107,6 +110,23 @@ void SpawnerSystem::Spawn(Entity volume, SpawnerGenerator& spawner,
   auto& ecs = ECS::Main();
   const std::filesystem::path root =
       EngineContext::PCG().GetProcWorld().Root();
+  if (spawner.output == SpawnOutput::Instances) {
+    std::vector<std::string> missing;
+    for (const Entity entity : ProcWorld::PointInstancer::Instance(
+             ecs, volume, build.points,
+             {spawner.model, spawner.model_attribute, spawner.models}, root,
+             missing))
+      state.spawned.push_back({entity, 0});
+    if (!missing.empty())
+      spawner.error = "Can't make " + missing.front() +
+                      (missing.size() > 1 ? " and " +
+                                                std::to_string(missing.size() -
+                                                               1) +
+                                                " more"
+                                          : "");
+    spawner.spawned = build.points.size();
+    return;
+  }
   const std::string folder =
       spawner.edits_folder.empty()
           ? "edits/" + ecs.Get<TransformComponent>(volume).name_
@@ -114,6 +134,9 @@ void SpawnerSystem::Spawn(Entity volume, SpawnerGenerator& spawner,
   for (const Point& point : build.points) {
     auto [entity, transform] = ecs.CreateEntity(point.name, volume);
     transform.position_ = point.position;
+    transform.rotation_ = point.rotation;
+    transform.euler_angles_ = glm::degrees(glm::eulerAngles(point.rotation));
+    transform.scale_ = point.scale;
     ecs.Add<ProceduralInstanceComponent>(entity, volume);
     ecs.Add<ActivationComponent>(entity);  // set each update
     state.spawned.push_back({entity, 0});

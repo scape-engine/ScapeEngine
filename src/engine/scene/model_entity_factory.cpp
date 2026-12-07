@@ -186,6 +186,14 @@ std::vector<std::pair<const Mesh*, MaterialHandle>> ModelEntityFactory::Meshes(
   return meshes;
 }
 
+bool ModelEntityFactory::Animated(const std::string& source,
+                                  const std::filesystem::path& root) {
+  if (source.rfind(primitive_prefix, 0) == 0)
+    return false;
+  const Model* model = _LoadModel(source, root);
+  return model && model->Skeletal();
+}
+
 std::string ModelEntityFactory::ModelKey(const std::string& source,
                                          const std::filesystem::path& root) {
   return (root / source).lexically_normal().string();

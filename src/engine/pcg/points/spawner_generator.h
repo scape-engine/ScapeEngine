@@ -12,6 +12,12 @@
 
 namespace PCG {
 
+enum class SpawnOutput {
+  Entities,   // an entity per point: its components, and a generator from
+              // the template profile when there is one
+  Instances,  // a model per point, drawn instanced where it can be
+};
+
 // Makes a generator at each point of its source, as UE's PCG spawns actors
 // at points: each starts from the template profile (a .generator asset) with
 // its point's attributes bound into its settings, so a spawned generator is
@@ -35,6 +41,14 @@ public:
 
   // Where the points come from; never null
   std::unique_ptr<PointSource> source;
+  SpawnOutput output = SpawnOutput::Entities;
+  // Instances: each point's model source, the table's entry for its
+  // model_attribute (as text), else `model` (empty: none). Sources as a
+  // region's objects name them: "primitive:<shape>", "procmodel:<descriptor>"
+  // or a model path, project-relative
+  std::string model = "primitive:sphere";
+  std::string model_attribute;
+  nlohmann::json models = nlohmann::json::object();
   // The profile each spawned generator starts from, project-relative
   std::string template_profile;
   // A point's attribute set into a setting, by JSON pointer ("/seed",

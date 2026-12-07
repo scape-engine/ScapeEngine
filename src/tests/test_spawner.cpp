@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iostream>
 #include <set>
+#include <sstream>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -17,9 +18,12 @@
 #include "engine/paging/viewers.h"
 #include "engine/pcg/points/spawner_generator.h"
 #include "engine/pcg/procworld/generator_settings.h"
+#include "engine/pcg/procworld/instancing/point_instancer.h"
 #include "engine/pcg/procworld/star_system_source.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/sky_json.h"
+
+#include "content_json.h"
 
 namespace Tests {
 
@@ -119,7 +123,7 @@ void TestSpawner() {
     // ones 1 m out), each with the day's axis and its spread; each planet
     // has the same axis for its own day, and a sun of its own among them
     auto& system = static_cast<ProcWorld::StarSystemSource&>(*spawner.source);
-    system.suns = true;
+    system.output = "suns";
     assert(ProcWorld::CreatePointSource(system.Write())->Write() ==
            system.Write());
     std::vector<PCG::Point> suns;
@@ -169,7 +173,7 @@ void TestSpawner() {
         std::filesystem::temp_directory_path() / "scape_fog_layer_test";
     std::filesystem::create_directories(root / "worldgen");
     std::ofstream(root / "worldgen/system.json") << content.dump();
-    system.suns = false;
+    system.output = "planets";
     system.address.index = 1;
     std::vector<PCG::Point> fogged;
     assert(system.Build(root, fogged, error) && !fogged.empty());
@@ -186,6 +190,97 @@ void TestSpawner() {
     assert(fog.layers_.size() == 1 && fog.layers_[0] == layer &&
            fog.density_ == 0.001f);
     std::filesystem::remove_all(root);
+
+    // The content's other sets: its POIs, named after their items and of
+    // its types; its station; its asteroids
+    const std::vector<std::string> outputs = system.Outputs(example);
+    for (const char* output : {"planets", "suns", "space_pois", "station",
+                               "asteroids"})
+      assert(std::find(outputs.begin(), outputs.end(), output) !=
+             outputs.end());
+    Worldgen::SystemContent read;
+    {
+      std::ifstream file(example / "worldgen/system.json");
+      std::stringstream text;
+      text << file.rdbuf();
+      assert(Worldgen::Json::LoadSystemContent(text.str(), read, nullptr));
+    }
+    system.address.index = 1;
+    const Worldgen::StarSystem built =
+        Worldgen::BuildSystem(read, system.address);
+    system.output = "space_pois";
+    std::vector<PCG::Point> pois;
+    assert(system.Build(example, pois, error) && !pois.empty());
+    size_t placed = 0;
+    for (const Worldgen::PoiPlacement& at : built.poi_placements)
+      placed += at.placed;
+    assert(pois.size() == placed);
+    for (const PCG::Point& poi : pois) {
+      const std::string type = poi.attributes.at("type").get<std::string>();
+      const std::string item = poi.attributes.at("item").get<std::string>();
+      assert((type == "Wreck" && item == "WRECK") ||
+             (type == "Beacon" && item == "BEACON"));
+      assert(poi.name.starts_with(item + " "));
+      const size_t index = poi.attributes.at("index").get<size_t>();
+      const Worldgen::Vec4& at = built.poi_placements[index].position;
+      assert(poi.position == glm::vec3(at.x, at.y, at.z));
+    }
+    system.output = "station";
+    std::vector<PCG::Point> station;
+    assert(system.Build(example, station, error) && station.size() == 1);
+    assert(station[0].attributes.at("seed").get<uint64_t>() ==
+           built.station.seed);
+    // Its -z along its facing
+    const glm::vec3 facing = glm::normalize(
+        glm::vec3(built.station.facing.x, built.station.facing.y,
+                  built.station.facing.z));
+    assert(glm::length(station[0].rotation * glm::vec3(0, 0, -1) - facing) <
+           1e-4f);
+    system.output = "asteroids";
+    std::vector<PCG::Point> asteroids;
+    assert(system.Build(example, asteroids, error) && !asteroids.empty() &&
+           asteroids.size() == built.asteroids.size());
+    // A set the content doesn't have
+    std::filesystem::create_directories(root / "worldgen");
+    nlohmann::json bare =
+        nlohmann::json::parse(std::ifstream(example / "worldgen/system.json"));
+    bare.erase("pois");
+    std::ofstream(root / "worldgen/system.json") << bare.dump();
+    std::vector<PCG::Point> none;
+    system.output = "space_pois";
+    assert(!system.Build(root, none, error) && none.empty());
+    std::filesystem::remove_all(root);
+    std::cout << pois.size() << " POIs, " << asteroids.size()
+              << " asteroids\n";
+  }
+
+  // Instances: each point's model by its attribute's table entry, else the
+  // default; the settings read back the same
+  {
+    ProcWorld::PointInstancer::Models models{
+        "primitive:sphere", "type", {{"Wreck", "primitive:cube"}}};
+    PCG::Point wreck, beacon;
+    wreck.attributes = {{"type", "Wreck"}};
+    beacon.attributes = {{"type", "Beacon"}};
+    assert(ProcWorld::PointInstancer::ModelOf(wreck, models) ==
+           "primitive:cube");
+    assert(ProcWorld::PointInstancer::ModelOf(beacon, models) ==
+           "primitive:sphere");
+    models.model.clear();
+    assert(ProcWorld::PointInstancer::ModelOf(beacon, models).empty());
+
+    PCG::SpawnerGenerator instancing;
+    instancing.output = PCG::SpawnOutput::Instances;
+    instancing.model = "models/rock.glb";
+    instancing.model_attribute = "type";
+    instancing.models = {{"Wreck", "primitive:cube"}};
+    const auto back =
+        ProcWorld::CreateGenerator(ProcWorld::WriteSettings(instancing));
+    const auto& again = static_cast<const PCG::SpawnerGenerator&>(*back);
+    assert(again.output == PCG::SpawnOutput::Instances &&
+           again.model == instancing.model &&
+           again.model_attribute == "type" &&
+           again.models == instancing.models);
   }
 
   std::cout << "Spawner tests passed\n";

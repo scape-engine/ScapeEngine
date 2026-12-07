@@ -1,9 +1,11 @@
 #include "star_system_source.h"
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 #include "content_json.h"
@@ -22,7 +24,7 @@ nlohmann::json StarSystemSource::Write() const {
             {"z", address.z},
             {"galaxy", address.galaxy},
             {"index", address.index}}},
-          {"points", suns ? "suns" : "planets"}};
+          {"points", output}};
 }
 
 void StarSystemSource::Read(const nlohmann::json& in) {
@@ -34,25 +36,131 @@ void StarSystemSource::Read(const nlohmann::json& in) {
     address.galaxy = it->value("galaxy", address.galaxy);
     address.index = it->value("index", address.index);
   }
-  suns = in.value("points", std::string(suns ? "suns" : "planets")) == "suns";
+  output = in.value("points", output);
+}
+
+namespace {
+constexpr const char* kPlanets = "planets";
+constexpr const char* kSuns = "suns";
+constexpr const char* kPois = "space_pois";
+constexpr const char* kStation = "station";
+constexpr const char* kAsteroids = "asteroids";
+
+bool _Read(const std::filesystem::path& path, std::string& text,
+           std::string& error) {
+  std::ifstream file(path);
+  if (!file) {
+    error = "Can't open " + path.string();
+    return false;
+  }
+  std::stringstream read;
+  read << file.rdbuf();
+  text = read.str();
+  return true;
+}
+}  // namespace
+
+std::vector<std::string> StarSystemSource::Outputs(
+    const std::filesystem::path& root) const {
+  std::vector<std::string> outputs = {kPlanets, kSuns};
+  std::string text, error;
+  if (content_path.empty() || !_Read(root / content_path, text, error))
+    return outputs;
+  const nlohmann::json content = nlohmann::json::parse(text, nullptr, false);
+  if (!content.is_object())
+    return outputs;
+  for (const auto& [output, section] :
+       {std::pair{kPois, "pois"}, {kStation, "station"},
+        {kAsteroids, "asteroids"}})
+    if (content.contains(section))
+      outputs.push_back(output);
+  return outputs;
 }
 
 bool StarSystemSource::Build(const std::filesystem::path& root,
                              std::vector<PCG::Point>& points,
                              std::string& error) const {
-  std::ifstream file(root / content_path);
-  if (content_path.empty() || !file) {
-    error = "Can't open " + (root / content_path).string();
+  std::string text;
+  if (content_path.empty()) {
+    error = "Choose the system content";
     return false;
   }
-  std::stringstream text;
-  text << file.rdbuf();
-  Worldgen::SystemContent content;
-  if (!Worldgen::Json::LoadSystemContent(text.str(), content, &error))
+  if (!_Read(root / content_path, text, error))
     return false;
+  Worldgen::SystemContent content;
+  if (!Worldgen::Json::LoadSystemContent(text, content, &error))
+    return false;
+  const std::string made = output.empty() ? kPlanets : output;
+  const std::vector<std::string> outputs = Outputs(root);
+  if (std::find(outputs.begin(), outputs.end(), made) == outputs.end()) {
+    error = "The content has no " + made;
+    return false;
+  }
 
   const Worldgen::StarSystem system = Worldgen::BuildSystem(content, address);
-  if (suns) {
+  const auto position = [](const Worldgen::Vec4& at) {
+    return glm::vec3(at.x, at.y, at.z);
+  };
+  if (made == kPois) {
+    const Worldgen::SpacePoiRules& rules = content.pois;
+    for (size_t i = 0; i < system.pois.size(); ++i) {
+      if (i >= system.poi_placements.size() || !system.poi_placements[i].placed)
+        continue;
+      const Worldgen::SpacePoi& poi = system.pois[i];
+      const Worldgen::PoiItem* item =
+          poi.item >= 0 && poi.item < static_cast<int>(rules.items.size())
+              ? &rules.items[poi.item]
+              : nullptr;
+      nlohmann::json type = poi.type;
+      if (poi.type >= 0 &&
+          poi.type < static_cast<int>(rules.type_names.size()))
+        type = rules.type_names[poi.type];
+      PCG::Point& point = points.emplace_back();
+      point.name = (item && !item->id.empty() ? item->id
+                    : type.is_string()        ? type.get<std::string>()
+                                              : "POI") +
+                   " " + std::to_string(i + 1);
+      point.position = position(system.poi_placements[i].position);
+      point.scale = glm::vec3(item ? item->scale : 1.0f);
+      point.attributes = {{"seed", poi.seed},
+                          {"index", i},
+                          {"type", type},
+                          {"item", item ? item->id : std::string()},
+                          {"hidden", poi.hidden},
+                          {"discovery", poi.discovery},
+                          {"radius", item ? item->radius : 0.0f}};
+    }
+    return true;
+  }
+  if (made == kStation) {
+    const Worldgen::StationPlacement& station = system.station;
+    PCG::Point& point = points.emplace_back();
+    point.name = "Station";
+    point.position = position(station.position);
+    const glm::vec3 facing = position(station.facing);
+    if (glm::length(facing) > 0.0f)
+      point.rotation =
+          glm::quatLookAt(glm::normalize(facing), glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::vec3 warp_in = position(station.warp_in[3]);
+    point.attributes = {{"seed", station.seed},
+                        {"warp_in", {warp_in.x, warp_in.y, warp_in.z}}};
+    return true;
+  }
+  if (made == kAsteroids) {
+    for (size_t i = 0; i < system.asteroids.size(); ++i) {
+      const Worldgen::Asteroid& asteroid = system.asteroids[i];
+      PCG::Point& point = points.emplace_back();
+      point.name = "Asteroid " + std::to_string(i + 1);
+      point.position = {asteroid.position[0], asteroid.position[1],
+                        asteroid.position[2]};
+      point.attributes = {{"index", i},
+                          {"data",
+                           {asteroid.data[0], asteroid.data[1],
+                            asteroid.data[2], asteroid.data[3]}}};
+    }
+    return true;
+  }
+  if (made == kSuns) {
     // Every sun starts on the day's direction at angle 0; turned by the day,
     // the others are spread off it each frame (SpreadComponent), as the
     // reference game moves its stars

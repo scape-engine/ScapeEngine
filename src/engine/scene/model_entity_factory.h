@@ -32,6 +32,9 @@ public:
   // none if it can't be loaded
   static std::vector<std::pair<const Mesh*, MaterialHandle>> Meshes(
       const std::string& source, const std::filesystem::path& root);
+  // Whether a source's model has a skeleton (InstanceModel animates it)
+  static bool Animated(const std::string& source,
+                       const std::filesystem::path& root);
 
   // The cache key of a model source (its normalised path under the root):
   // MeshCache and MaterialCache entries read under it serve its first load

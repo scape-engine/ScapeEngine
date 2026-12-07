@@ -6,6 +6,10 @@ SpawnerGenerator::SpawnerGenerator() : source(std::make_unique<GridSource>()) {}
 
 SpawnerGenerator::SpawnerGenerator(const SpawnerGenerator& other)
     : source(other.source->Clone()),
+      output(other.output),
+      model(other.model),
+      model_attribute(other.model_attribute),
+      models(other.models),
       template_profile(other.template_profile),
       bindings(other.bindings),
       components(other.components),

@@ -1387,12 +1387,71 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
                                  ImGuiInputTextFlags_EnterReturnsTrue);
         },
         "The system's index in its region, from 1");
-    static const char* const bodies[] = {"Planets", "Suns"};
-    int suns = system->suns ? 1 : 0;
-    if (IMComponents::Choice("Points", suns, bodies, 2,
-                             "A point per planet slot, or per sun (where it "
-                             "sits, with the day's axis and length)")) {
-      system->suns = suns == 1;
+  }
+  // The source's sets of points, as its content offers them
+  const std::filesystem::path root = Runtime::Project().AbsolutePath("");
+  if (!spawner.source->Outputs(root).empty())
+    changed |= IMComponents::Pick(
+        "Points", spawner.source->output,
+        [&] { return spawner.source->Outputs(root); }, "",
+        "Which of the source's sets of points it makes (its content's)",
+        "The first");
+}
+
+// The names of the attributes the source's points have, sorted
+static std::vector<std::string> _AttributeNames(
+    const PCG::SpawnerGenerator& spawner) {
+  std::vector<std::string> names;
+  for (const PCG::Point& point : spawner.points)
+    for (const auto& [name, value] : point.attributes.items())
+      if (std::find(names.begin(), names.end(), name) == names.end())
+        names.push_back(name);
+  std::sort(names.begin(), names.end());
+  return names;
+}
+
+// Instances: the default model and one per value of the chosen attribute
+static void _DrawInstances(PCG::SpawnerGenerator& spawner, bool& changed) {
+  static const IMComponents::AssetKind model = {
+      "None", ICON_FA_CUBE,
+      EditorIcons::GetAssetExtensions(EditorIcons::AssetKind::Model)};
+  const auto files = [] { return Runtime::Project().Files(model.extensions); };
+  changed |= IMComponents::AssetField(
+      "Model", spawner.model, model, files,
+      "Each point's model unless Models By gives it one: a model file, a "
+      "procmodel (procmodel:<descriptor>) or a primitive "
+      "(primitive:sphere); none: those points get nothing");
+  changed |= IMComponents::Pick(
+      "Models By", spawner.model_attribute,
+      [&] { return _AttributeNames(spawner); }, "",
+      "The attribute whose value picks each point's model", "None",
+      "The source hasn't made its points yet (see Points)");
+  if (spawner.model_attribute.empty())
+    return;
+  // A row per value the points have, as the table keys them (text)
+  std::vector<std::string> values;
+  for (const PCG::Point& point : spawner.points)
+    if (const auto it = point.attributes.find(spawner.model_attribute);
+        it != point.attributes.end()) {
+      const std::string key =
+          it->is_string() ? it->get<std::string>() : it->dump();
+      if (std::find(values.begin(), values.end(), key) == values.end())
+        values.push_back(key);
+    }
+  std::sort(values.begin(), values.end());
+  if (values.empty())
+    IMComponents::HelpBox("No point has " + spawner.model_attribute,
+                          IMComponents::Message::Warning);
+  if (!spawner.models.is_object())
+    spawner.models = nlohmann::json::object();
+  for (const std::string& value : values) {
+    std::string source = spawner.models.value(value, std::string());
+    if (IMComponents::AssetField(value, source, model, files,
+                                 "Its points' model; none: the Model")) {
+      if (source.empty())
+        spawner.models.erase(value);
+      else
+        spawner.models[value] = source;
       changed = true;
     }
   }
@@ -1528,15 +1587,7 @@ static void _DrawBindings(PCG::SpawnerGenerator& spawner, bool& changed) {
     }
     changed |= IMComponents::Pick(
         "Attribute", binding.attribute,
-        [&] {
-          std::vector<std::string> names;
-          for (const PCG::Point& point : spawner.points)
-            for (const auto& [name, value] : point.attributes.items())
-              if (std::find(names.begin(), names.end(), name) == names.end())
-                names.push_back(name);
-          std::sort(names.begin(), names.end());
-          return names;
-        },
+        [&] { return _AttributeNames(spawner); },
         "Choose...",
         "The point's attribute (those of the source's points; see Points)",
         nullptr, "The source hasn't made its points yet (see Points)");
@@ -1631,6 +1682,28 @@ static void _DrawSpawner(ResourceID id) {
 
   bool changed = false;
   _DrawSource(spawner, changed);
+  static const char* const outputs[] = {"Entities", "Instances"};
+  int output = static_cast<int>(spawner.output);
+  if (IMComponents::Choice(
+          "Output", output, outputs, IM_ARRAYSIZE(outputs),
+          "Entities: an entity per point, with its components and a "
+          "generator from the Template. Instances: a model per point, drawn "
+          "instanced where it can be")) {
+    spawner.output = static_cast<PCG::SpawnOutput>(output);
+    changed = true;
+  }
+  if (spawner.output == PCG::SpawnOutput::Instances) {
+    _DrawInstances(spawner, changed);
+    changed |= ImGui::Button("Regenerate");
+    char timing[32];
+    std::snprintf(timing, sizeof(timing), "%.1f", spawner.build_ms);
+    _Status(spawner.error, std::to_string(spawner.points.size()) +
+                               " points (" + timing + " ms)");
+    _DrawPoints(id, spawner);
+    if (changed)
+      _RequestRebuild(id);
+    return;
+  }
   static const IMComponents::AssetKind profile = {
       "Generator", ICON_FA_DIAGRAM_PROJECT, {".generator"}};
   changed |= IMComponents::AssetField(

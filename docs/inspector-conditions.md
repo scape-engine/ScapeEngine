@@ -21,6 +21,7 @@ notice with a fix. Same idea as UE's `EditCondition` and Unity's `HelpBox`.
 ## Covered
 
 - Spawner: template + components, neither set, generator-only fields, bindings that do nothing
+- Spawner Instances: a model row per value of Models By; no point with that attribute; the source's Points list is its content's sets
 - Directional Light: clamp fades, Reference Distance greyed out off a system, another light is the sky's sun, a system sun not lighting the camera's planet, shadow placeholders
 - Spin / Orbit / Look At: off, period 0
 - Skylight: extra sky lights ignored

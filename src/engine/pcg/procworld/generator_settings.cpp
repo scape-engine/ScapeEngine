@@ -470,6 +470,13 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       }
       return {{"type", "Spawner"},
               {"source", spawner.source->Write()},
+              {"output", spawner.output == PCG::SpawnOutput::Instances
+                             ? "Instances"
+                             : "Entities"},
+              {"instances",
+               {{"model", spawner.model},
+                {"attribute", spawner.model_attribute},
+                {"models", spawner.models}}},
               {"template", spawner.template_profile},
               {"bindings", std::move(bindings)},
               {"components", spawner.components},
@@ -546,6 +553,18 @@ void ReadSettings(PCG::Generator& generator, const nlohmann::json& in) {
         } else {
           spawner->source->Read(*source);
         }
+      }
+      if (const auto it = in.find("output"); it != in.end())
+        spawner->output = it->get<std::string>() == "Instances"
+                              ? PCG::SpawnOutput::Instances
+                              : PCG::SpawnOutput::Entities;
+      if (const auto it = in.find("instances"); it != in.end()) {
+        spawner->model = it->value("model", spawner->model);
+        spawner->model_attribute =
+            it->value("attribute", spawner->model_attribute);
+        if (const auto table = it->find("models");
+            table != it->end() && table->is_object())
+          spawner->models = *table;
       }
       spawner->template_profile =
           in.value("template", spawner->template_profile);
