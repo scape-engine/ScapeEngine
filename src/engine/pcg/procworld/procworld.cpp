@@ -145,8 +145,12 @@ VolumetricCloudComponent ScaledClouds(const VolumetricCloudComponent& clouds,
 HeightFogComponent ScaledFog(const HeightFogComponent& fog, float scale) {
   HeightFogComponent scaled = fog;
   scaled.height_band_ *= scale;
-  scaled.fade_altitude_ *= scale;
-  scaled.fade_length_ *= scale;
+  for (float* length :
+       {&scaled.haze_start_, &scaled.haze_length_, &scaled.haze_colour_start_,
+        &scaled.haze_colour_length_, &scaled.height_cap_start_,
+        &scaled.height_cap_length_, &scaled.haze_far_start_,
+        &scaled.haze_far_length_})
+    *length *= scale;
   scaled.density_ /= scale;
   scaled.far_density_ /= scale;
   scaled.height_density_ /= scale;
@@ -222,6 +226,11 @@ static void _SkyFromColours(ECS& ecs, Entity entity, const SkyStage& stage,
              : Worldgen::FogSettings{});
     fog.colour_ = glm::make_vec3(params.colour);
     fog.far_colour_ = glm::make_vec3(sky.horizon);
+    // The haze from space in the horizon colour (the game's
+    // gaPlanetColoursVec4)
+    float horizon[4];
+    Worldgen::Linear(colours.horizon, 1.0f, horizon);
+    fog.haze_colour_ = glm::make_vec3(horizon);
     // The height fog lit by the light colour, as the game's fog shader
     float light[4];
     Worldgen::Linear(colours.light, 1.0f, light);
@@ -237,7 +246,13 @@ static void _SkyFromColours(ECS& ecs, Entity entity, const SkyStage& stage,
       fog.height_offset_ = params.height_params[1];
       fog.height_band_ = params.height_params[2];
       fog.height_max_ = params.height_params[3];
-      fog = ScaledFog(fog, fog_scale);
+      // Scaled as _SetSky scaled the rest
+      const HeightFogComponent scaled = ScaledFog(fog, fog_scale);
+      fog.density_ = scaled.density_;
+      fog.far_density_ = scaled.far_density_;
+      fog.height_fade_out_ = scaled.height_fade_out_;
+      fog.height_density_ = scaled.height_density_;
+      fog.height_band_ = scaled.height_band_;
     }
   }
 }

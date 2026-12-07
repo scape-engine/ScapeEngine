@@ -255,10 +255,11 @@ struct SkyStage : PCG::Stage {
   // far colour the sky's horizon (only the colours without the content's
   // fogs). Its sea level is the planet's. With a cloud_reference_radius
   // it scales as the clouds do (ScaledFog); its sphere stays a share of the
-  // radius
-  // TODO: which fog lengths follow a small planet's radius (its sphere
-  // scaled to the reference planet's depth shows as a ball from space
-  // unless the fog fades with altitude)
+  // radius; seen from space it is the planet's haze in its horizon colour
+  // TODO: the game's hand-over heights by planet size (cGcEnvironmentGlobals
+  // SkyBlendLength, SkyAtmosphereBlendLength, FarBlendHeight by size class;
+  // HeightFogComponent's defaults are a small planet's) and the system's
+  // space sky values (thickness, sun strength)
   bool fog = true;
   bool fog_colours = true;
   HeightFogComponent fog_settings;

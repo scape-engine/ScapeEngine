@@ -6,6 +6,7 @@
 
 #include "engine/ecs/components/height_fog_component.h"
 #include "engine/ecs/world.h"
+#include "engine/renderer/skybox/atmosphere.h"
 
 // The fog seen from a viewpoint and the planet it wraps
 struct HeightFogView {
@@ -33,8 +34,10 @@ public:
   void Destroy();
 
   // Over the top left width x height of `scene`; the depth (linear view
-  // depth, PrePass) is target_width x target_height
-  void Render(const HeightFogView& fog, const glm::mat4& view,
+  // depth, PrePass) is target_width x target_height; the haze lit by the
+  // sky's main sun
+  void Render(const HeightFogView& fog, const AtmosphereView& sky,
+              const glm::mat4& view,
               const glm::mat4& projection, bgfx::TextureHandle depth,
               uint16_t width, uint16_t height, uint16_t target_width,
               uint16_t target_height, bgfx::FrameBufferHandle scene);
@@ -49,6 +52,11 @@ private:
   bgfx::UniformHandle params_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle height_colour_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle height_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle fade_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle haze_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle haze_colour_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle haze_light_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle sun_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle depth_sampler_ = BGFX_INVALID_HANDLE;
 };
 

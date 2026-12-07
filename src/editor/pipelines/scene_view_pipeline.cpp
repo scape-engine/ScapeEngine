@@ -727,7 +727,7 @@ void SceneViewPipeline::RenderCloudsNode(const Node::Context& context) {
 
 void SceneViewPipeline::RenderFogNode(const Node::Context&) {
   auto* renderer = static_cast<GraphicsRenderer*>(Runtime::Renderer());
-  fog_pass_.Render(fog_, view_, projection_, pre_pass_.GetDepthOutput(),
+  fog_pass_.Render(fog_, sky_, view_, projection_, pre_pass_.GetDepthOutput(),
                    canvasViewportW, canvasViewportH,
                    renderer->GetFramebufferWidth(),
                    renderer->GetFramebufferHeight(),

@@ -68,6 +68,11 @@ void HeightFogPass::Create() {
   params_ = vec4("u_fogParams");
   height_colour_ = vec4("u_fogHeightColour");
   height_ = vec4("u_fogHeight");
+  fade_ = vec4("u_fogFade");
+  haze_ = vec4("u_fogHaze");
+  haze_colour_ = vec4("u_fogHazeColour");
+  haze_light_ = vec4("u_fogHazeLight");
+  sun_ = vec4("u_fogSun");
   depth_sampler_ =
       bgfx::createUniform("s_fogDepth", bgfx::UniformType::Sampler);
 }
@@ -75,7 +80,8 @@ void HeightFogPass::Create() {
 void HeightFogPass::Destroy() {
   for (bgfx::UniformHandle* handle :
        {&camera_, &basis_, &screen_, &colour_, &far_, &params_,
-        &height_colour_, &height_, &depth_sampler_})
+        &height_colour_, &height_, &fade_, &haze_, &haze_colour_,
+        &haze_light_, &sun_, &depth_sampler_})
     if (bgfx::isValid(*handle)) {
       bgfx::destroy(*handle);
       *handle = BGFX_INVALID_HANDLE;
@@ -85,7 +91,8 @@ void HeightFogPass::Destroy() {
   program_ = BGFX_INVALID_HANDLE;
 }
 
-void HeightFogPass::Render(const HeightFogView& fog, const glm::mat4& view,
+void HeightFogPass::Render(const HeightFogView& fog, const AtmosphereView& sky,
+                           const glm::mat4& view,
                            const glm::mat4& projection,
                            bgfx::TextureHandle depth, uint16_t width,
                            uint16_t height, uint16_t target_width,
@@ -108,8 +115,8 @@ void HeightFogPass::Render(const HeightFogView& fog, const glm::mat4& view,
                            up.x,      up.y,      up.z,      0.0f,
                            forward.x, forward.y, forward.z, 0.0f};
   const float screen[4] = {1.0f / float(target_width),
-                           1.0f / float(target_height), f.fade_altitude_,
-                           f.fade_length_};
+                           1.0f / float(target_height), f.haze_extinction_,
+                           f.haze_multiplier_};
   const float colour[4] = {f.colour_.r, f.colour_.g, f.colour_.b, f.density_};
   const float far[4] = {f.far_colour_.r, f.far_colour_.g, f.far_colour_.b,
                         f.far_density_};
@@ -119,6 +126,18 @@ void HeightFogPass::Render(const HeightFogView& fog, const glm::mat4& view,
                                   f.height_colour_.b, f.height_density_};
   const float height_params[4] = {f.height_offset_, f.height_band_,
                                   f.height_max_, f.height_fade_out_};
+  const float fade[4] = {f.haze_start_, f.haze_length_, f.height_cap_start_,
+                         f.height_cap_length_};
+  const float haze[4] = {f.haze_colour_start_, f.haze_colour_length_,
+                         f.haze_far_start_, f.haze_far_length_};
+  const float haze_colour[4] = {f.haze_colour_.r, f.haze_colour_.g,
+                                f.haze_colour_.b, f.haze_sun_strength_};
+  const float haze_light[4] = {f.haze_density_, f.haze_far_density_,
+                               f.haze_thickness_, f.height_cap_power_};
+  const glm::vec3 to_sun = glm::length(sky.sun_direction) > 0.0f
+                               ? glm::normalize(sky.sun_direction)
+                               : glm::vec3(0.0f, 1.0f, 0.0f);
+  const float sun[4] = {to_sun.x, to_sun.y, to_sun.z, f.sky_mip_};
 
   bgfx::setViewRect(ViewID::FOG, 0, 0, width, height);
   bgfx::setViewFrameBuffer(ViewID::FOG, scene);
@@ -130,6 +149,11 @@ void HeightFogPass::Render(const HeightFogView& fog, const glm::mat4& view,
   bgfx::setUniform(params_, params);
   bgfx::setUniform(height_colour_, height_colour);
   bgfx::setUniform(height_, height_params);
+  bgfx::setUniform(fade_, fade);
+  bgfx::setUniform(haze_, haze);
+  bgfx::setUniform(haze_colour_, haze_colour);
+  bgfx::setUniform(haze_light_, haze_light);
+  bgfx::setUniform(sun_, sun);
   bgfx::setTexture(0, depth_sampler_, depth,
                    BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP |
                        BGFX_SAMPLER_V_CLAMP);

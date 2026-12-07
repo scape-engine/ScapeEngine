@@ -121,8 +121,9 @@ void TestVolumetricClouds() {
   assert(scaled_fog.height_band_ == 128.0f && scaled_fog.density_ == 0.0016f &&
          scaled_fog.height_fade_out_ == 0.01f &&
          scaled_fog.shell_scale_ == 1.08f &&
-         scaled_fog.fade_altitude_ == 500.0f &&
-         scaled_fog.fade_length_ == 100.0f);
+         scaled_fog.haze_start_ == 175.0f &&
+         scaled_fog.haze_far_length_ == 2500.0f &&
+         scaled_fog.haze_density_ == 5.0f);
 
   // A set ambient colour, kept through JSON
   VolumetricCloudComponent lit;
@@ -138,6 +139,8 @@ void TestVolumetricClouds() {
   ecs.Add<HeightFogComponent>(alone, fog);
   HeightFogComponent planet_fog;
   planet_fog.density_ = 0.002f;
+  planet_fog.haze_colour_ = glm::vec3(0.25f, 0.5f, 1.0f);
+  planet_fog.height_cap_power_ = 2.0f;
   ecs.Add<HeightFogComponent>(planet, planet_fog);
   HeightFogView fogged = HeightFog::Gather(ecs, glm::vec3(1.0e7f, 3100, 0));
   assert(fogged.enabled && fogged.settings == planet_fog &&

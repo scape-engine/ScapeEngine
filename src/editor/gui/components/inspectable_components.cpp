@@ -682,6 +682,9 @@ void DrawHeightFogSettings(HeightFogComponent& fog, bool placement) {
                      "%.5f /m", "How soon it turns");
   IMComponents::Slider("Far Max", fog.far_max_, 0.0f, 1.0f, "%.2f",
                        "How far it turns");
+  IMComponents::Drag("Sky Mip", fog.sky_mip_, 0.1f, 0.0f, 8.0f, "%.1f",
+                     "The sky light's capture is read at this mip: blurred, "
+                     "so its stars and horizon edge don't speck far ground");
 
   _SpacingS();
   _Headline("Height Fog");
@@ -705,18 +708,48 @@ void DrawHeightFogSettings(HeightFogComponent& fog, bool placement) {
   _Headline("Planet");
   IMComponents::Drag("Shell Scale", fog.shell_scale_, 0.001f, 1.0f, 10.0f,
                      "%.3f", "Of the ground radius: no fog beyond it");
-  IMComponents::Drag("Fade Altitude", fog.fade_altitude_, 10.0f, 0.0f, 1.0e7f,
-                     "%.0f m",
-                     "Over the ground: the fog fades out as the viewer "
-                     "rises from here over the fade length");
-  IMComponents::Drag("Fade Length", fog.fade_length_, 10.0f, 0.0f, 1.0e7f,
-                     "%.0f m", "0: never faded");
   if (placement)
     IMComponents::Drag("Planet Radius", fog.planet_radius_, 1000.0f, 1.0f,
                        1.0e9f, "%.0f m",
                        "Without a Sky Atmosphere on this entity: the "
                        "ground's radius, the ground at the entity. With "
                        "one, its planet is used");
+
+  _SpacingS();
+  _Headline("Haze From Space");
+  const auto band = [](const char* name, float& start, float& length,
+                       const char* tooltip) {
+    IMComponents::Drag(std::string(name) + " Start", start, 10.0f, 0.0f,
+                       1.0e7f, "%.0f m", tooltip);
+    IMComponents::Drag(std::string(name) + " Length", length, 10.0f, 0.0f,
+                       1.0e7f, "%.0f m", "0: a step at the start");
+  };
+  band("Haze", fog.haze_start_, fog.haze_length_,
+       "Viewer height over the ground: the fog's density and colour turn "
+       "to the haze's from here");
+  band("Haze Colour", fog.haze_colour_start_, fog.haze_colour_length_,
+       "The colour turns from the sky's to the haze colour, the max "
+       "opacity to 1");
+  band("Height Cap", fog.height_cap_start_, fog.height_cap_length_,
+       "The height fog's opacity is capped away");
+  IMComponents::Drag("Height Cap Power", fog.height_cap_power_, 0.01f, 0.0f,
+                     16.0f, "%.2f", "The cap is (1 - share)^power");
+  band("Haze Far", fog.haze_far_start_, fog.haze_far_length_,
+       "The density turns to the far one and the sun lights the haze");
+  IMComponents::Drag("Haze Density", fog.haze_density_, 0.01f, 0.0f, 1000.0f,
+                     "%.2f /R", "Per planet radius");
+  IMComponents::Drag("Haze Far Density", fog.haze_far_density_, 0.01f, 0.0f,
+                     1000.0f, "%.2f /R", "Per planet radius");
+  IMComponents::ColorPicker("Haze Colour", fog.haze_colour_);
+  IMComponents::Drag("Haze Thickness", fog.haze_thickness_, 0.001f, 0.001f,
+                     1.0f, "%.3f",
+                     "Of the radius: the shell the sun's light scatters in");
+  IMComponents::Drag("Haze Extinction", fog.haze_extinction_, 0.01f, 0.0f,
+                     100.0f, "%.2f");
+  IMComponents::Drag("Haze Multiplier", fog.haze_multiplier_, 0.01f, 0.0f,
+                     100.0f, "%.2f");
+  IMComponents::Drag("Haze Sun Strength", fog.haze_sun_strength_, 0.1f, 0.0f,
+                     1.0e4f, "%.1f");
 }
 
 void DrawSkylightComponent(Entity entity, SkyLightComponent& skylight) {

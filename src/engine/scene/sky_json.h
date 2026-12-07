@@ -33,8 +33,12 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     view_sample_count_scale_, fade_altitude_, fade_length_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     HeightFogComponent, enabled_, colour_, density_, max_opacity_, far_colour_,
-    far_density_, far_max_, height_colour_, height_density_, height_offset_,
+    far_density_, far_max_, sky_mip_, height_colour_, height_density_, height_offset_,
     height_band_, height_max_, height_fade_out_, sea_level_, shell_scale_,
-    fade_altitude_, fade_length_, planet_radius_)
+    haze_start_, haze_length_, haze_colour_start_, haze_colour_length_,
+    height_cap_start_, height_cap_length_, height_cap_power_,
+    haze_far_start_, haze_far_length_, haze_density_, haze_far_density_,
+    haze_colour_, haze_thickness_, haze_extinction_, haze_multiplier_,
+    haze_sun_strength_, planet_radius_)
 
 #endif  // SKY_JSON_H
