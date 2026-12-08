@@ -164,6 +164,13 @@ void TestVolumetricClouds() {
          fogged.ground_radius == 3000.0f);
   fogged = HeightFog::Gather(ecs, glm::vec3(0.0f));
   assert(fogged.settings == fog && fogged.centre == glm::vec3(0, 5 - 1000, 0));
+  // The other planets' fogs, for the scene on them: their sphere and haze
+  assert(fogged.others.size() == 1 &&
+         fogged.others[0].centre == glm::vec3(1.0e7f, 0, 0) &&
+         fogged.others[0].ground_radius == 3000.0f &&
+         fogged.others[0].sphere_radius == 3000.0f * planet_fog.shell_scale_ &&
+         fogged.others[0].hazes &&
+         fogged.others[0].haze == glm::vec3(0.25f, 0.5f, 1.0f));
   ecs.Get<HeightFogComponent>(alone).enabled_ = false;
   assert(HeightFog::Gather(ecs, glm::vec3(0.0f)).settings == planet_fog);
   assert(nlohmann::json(planet_fog).get<HeightFogComponent>() == planet_fog);
@@ -175,8 +182,8 @@ void TestVolumetricClouds() {
   fogged = HeightFog::Gather(ecs, glm::vec3(0.0f));
   assert(fogged.settings.space_ && fogged.ground_radius == 0.0f &&
          fogged.centre == glm::vec3(0, 5, 0));
-  assert(HeightFog::Gather(ecs, glm::vec3(1.0e7f, 3100, 0)).settings ==
-         planet_fog);
+  fogged = HeightFog::Gather(ecs, glm::vec3(1.0e7f, 3100, 0));
+  assert(fogged.settings == planet_fog && fogged.others.empty());
   ecs.Get<HeightFogComponent>(alone).enabled_ = false;
   assert(nlohmann::json(ecs.Get<HeightFogComponent>(alone))
              .get<HeightFogComponent>()

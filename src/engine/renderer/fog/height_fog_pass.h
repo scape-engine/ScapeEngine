@@ -8,12 +8,27 @@
 #include "engine/ecs/world.h"
 #include "engine/renderer/skybox/atmosphere.h"
 
+// Another planet's fog, for the scene on that planet: its haze is drawn in
+// its colour (its replacing layer's gradient base), with the viewed fog's
+// replacing layer's bands
+struct HeightFogPlanet {
+  glm::vec3 centre = glm::vec3(0.0f);
+  float ground_radius = 0.0f;
+  float sphere_radius = 0.0f;  // its fog's sphere
+  glm::vec3 haze = glm::vec3(0.0f);
+  bool hazes = false;  // it has a replacing layer
+};
+
 // The fog seen from a viewpoint and the planet it wraps
 struct HeightFogView {
+  static constexpr int kMaxOthers = 5;
+
   bool enabled = false;  // none in the scene
   HeightFogComponent settings;
   glm::vec3 centre = glm::vec3(0.0f);
   float ground_radius = 0.0f;
+  // The other planets' fogs, nearest first (up to kMaxOthers)
+  std::vector<HeightFogPlanet> others;
 };
 
 namespace HeightFog {
@@ -21,8 +36,8 @@ namespace HeightFog {
 // The enabled, shown fog whose sphere is nearest `viewpoint` (inside it: 0),
 // on the planet of the Sky Atmosphere on its entity, else its own
 // planet_radius_ with the ground at the entity; in space ground radius 0 at
-// the entity, nearer than any planet's sphere the viewer is outside of.
-// Reads the world matrices
+// the entity, nearer than any planet's sphere the viewer is outside of; and
+// the other enabled, shown planets' fogs. Reads the world matrices
 HeightFogView Gather(ECS& ecs, const glm::vec3& viewpoint);
 
 }  // namespace HeightFog
@@ -58,6 +73,7 @@ private:
   bgfx::UniformHandle sun_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle layers_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle layer_count_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle planets_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle depth_sampler_ = BGFX_INVALID_HANDLE;
 };
 

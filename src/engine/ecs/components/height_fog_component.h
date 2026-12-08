@@ -114,9 +114,9 @@ inline FogLayer HazeLayer() {
 // with it in order (the first kMaxLayers enabled); by default the haze from
 // space it turns into. In space (no planet) only its layers draw, on the
 // scene by its distance, with the viewer far above any ground. Lengths are
-// in metres, colours linear. The defaults are the reference game's on a
-// lush planet at noon
-// TODO: the haze of another planet than the fog's
+// in metres, colours linear. The scene on another planet takes that
+// planet's fog's haze (HeightFogPass). The defaults are the reference game's
+// on a lush planet at noon
 struct HeightFogComponent {
   static constexpr int kMaxLayers = 5;
 

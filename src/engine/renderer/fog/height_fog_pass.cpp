@@ -15,7 +15,13 @@ namespace HeightFog {
 
 HeightFogView Gather(ECS& ecs, const glm::vec3& viewpoint) {
   HeightFogView view;
-  float nearest = std::numeric_limits<float>::infinity();
+  struct Candidate {
+    float away;
+    const HeightFogComponent* fog;
+    glm::vec3 centre;
+    float ground;
+  };
+  std::vector<Candidate> candidates;
   for (auto [entity, fog, transform] :
        ecs.View<HeightFogComponent, TransformComponent>().each()) {
     if (!fog.enabled_ || FadeSystem::Visibility(ecs, entity) <= 0.0f)
@@ -46,13 +52,33 @@ HeightFogView Gather(ECS& ecs, const glm::vec3& viewpoint) {
                    : std::max(glm::length(viewpoint - centre) -
                                   ground * fog.shell_scale_,
                               0.0f);
-    if (away < nearest) {
-      nearest = away;
+    candidates.push_back({away, &fog, centre, ground});
+  }
+  // Stable: of equally near fogs, the first in the view
+  std::stable_sort(candidates.begin(), candidates.end(),
+                   [](const Candidate& a, const Candidate& b) {
+                     return a.away < b.away;
+                   });
+  for (const Candidate& c : candidates) {
+    if (!view.enabled) {
       view.enabled = true;
-      view.settings = fog;
-      view.centre = centre;
-      view.ground_radius = ground;
+      view.settings = *c.fog;
+      view.centre = c.centre;
+      view.ground_radius = c.ground;
+      continue;
     }
+    if (c.fog->space_ || int(view.others.size()) == HeightFogView::kMaxOthers)
+      continue;
+    HeightFogPlanet& other = view.others.emplace_back();
+    other.centre = c.centre;
+    other.ground_radius = c.ground;
+    other.sphere_radius = c.ground * c.fog->shell_scale_;
+    for (const FogLayer& layer : c.fog->layers_)
+      if (layer.enabled_ && layer.blend_ == FogBlend::Replace) {
+        other.haze = layer.gradient_.base_;
+        other.hazes = true;
+        break;
+      }
   }
   return view;
 }
@@ -85,6 +111,7 @@ void HeightFogPass::Create() {
   sun_ = vec4("u_fogSun");
   layers_ = vec4("u_fogLayers", kLayerVectors * HeightFogComponent::kMaxLayers);
   layer_count_ = vec4("u_fogLayerCount");
+  planets_ = vec4("u_fogPlanets", 2 * HeightFogView::kMaxOthers);
   depth_sampler_ =
       bgfx::createUniform("s_fogDepth", bgfx::UniformType::Sampler);
 }
@@ -93,7 +120,7 @@ void HeightFogPass::Destroy() {
   for (bgfx::UniformHandle* handle :
        {&camera_, &basis_, &screen_, &colour_, &far_, &params_,
         &height_colour_, &height_, &cap_, &sun_, &layers_, &layer_count_,
-        &depth_sampler_})
+        &planets_, &depth_sampler_})
     if (bgfx::isValid(*handle)) {
       bgfx::destroy(*handle);
       *handle = BGFX_INVALID_HANDLE;
@@ -185,7 +212,24 @@ void HeightFogPass::Render(const HeightFogView& fog, const AtmosphereView& sky,
     *at++ = layer.sunlight_.multiplier_;
     *at++ = layer.sunlight_.strength_;
   }
-  const float layer_count[4] = {float(count), float(replacing), 0.0f, 0.0f};
+  // The other planets, from the fog's centre: (centre, ground radius),
+  // (haze colour, sphere radius; 0: no haze)
+  float planets[2 * HeightFogView::kMaxOthers * 4] = {};
+  for (size_t i = 0; i < fog.others.size(); i++) {
+    const HeightFogPlanet& other = fog.others[i];
+    const glm::vec3 at = other.centre - fog.centre;
+    float* p = planets + 8 * i;
+    p[0] = at.x;
+    p[1] = at.y;
+    p[2] = at.z;
+    p[3] = other.ground_radius;
+    p[4] = other.haze.r;
+    p[5] = other.haze.g;
+    p[6] = other.haze.b;
+    p[7] = other.hazes ? other.sphere_radius : 0.0f;
+  }
+  const float layer_count[4] = {float(count), float(replacing),
+                                float(fog.others.size()), 0.0f};
 
   bgfx::setViewRect(ViewID::FOG, 0, 0, width, height);
   bgfx::setViewFrameBuffer(ViewID::FOG, scene);
@@ -201,6 +245,7 @@ void HeightFogPass::Render(const HeightFogView& fog, const AtmosphereView& sky,
   bgfx::setUniform(sun_, sun);
   bgfx::setUniform(layers_, layers, kLayerVectors * HeightFogComponent::kMaxLayers);
   bgfx::setUniform(layer_count_, layer_count);
+  bgfx::setUniform(planets_, planets, 2 * HeightFogView::kMaxOthers);
   bgfx::setTexture(0, depth_sampler_, depth,
                    BGFX_SAMPLER_POINT | BGFX_SAMPLER_U_CLAMP |
                        BGFX_SAMPLER_V_CLAMP);
