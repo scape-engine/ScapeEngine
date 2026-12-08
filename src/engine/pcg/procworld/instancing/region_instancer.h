@@ -15,10 +15,12 @@
 
 #include "engine/ecs/components/instance_source_component.h"
 #include "engine/ecs/world.h"
+#include "engine/geometry/ground/ground_mesh.h"
 #include "engine/renderer/material/material_registry.h"
 #include "engine/renderer/model/mesh.h"
 #include "engine/pcg/procmodel/procmodel.h"
 #include "engine/pcg/procworld/instancing/building_library.h"
+#include "engine/pcg/procworld/instancing/point_instancer.h"
 #include "engine/pcg/procworld/region_mesher.h"
 
 #include "api/procedural_texture.h"
@@ -26,9 +28,10 @@
 
 namespace ProcWorld {
 
-// Makes a built region's entities: its terrain and one entity per object
-// instance, as children of the source (the volume entity, which marks the
-// region origin), tagged with ProceduralInstanceComponent.
+// Makes a built region's entities: its terrain, its objects (placements a
+// PointInstancer makes), creatures and buildings, as children of the source
+// (the volume entity, which marks the region origin), tagged with
+// ProceduralInstanceComponent.
 // Object ids are sources: "primitive:<shape>", "procmodel:<descriptor>" or a
 // model path, relative to the project root. A skirt depth hangs a strip
 // from the terrain's border (see RegionMesher). A planet (its seed and
@@ -40,11 +43,8 @@ public:
   using Archetypes =
       std::unordered_map<std::string,
                          std::shared_ptr<const ProcModel::ProcModelResource>>;
-  // Procmodel instances generated off the main thread, by object id and seed;
-  // nullopt: generation failed. Objects not here are generated when made
-  using ObjectModels =
-      std::map<std::pair<std::string, uint64_t>,
-               std::optional<ProcModel::InstanceData>>;
+  // Procmodel instances generated off the main thread (PointInstancer's)
+  using ObjectModels = PointInstancer::ObjectModels;
 
   // An object's seed and which point of its cell it is (for edits)
   struct ObjectTag {
@@ -73,8 +73,9 @@ public:
     std::unique_ptr<Mesh> terrain_mesh;  // owned by the caller while in use
   };
 
-  // `pool`: the terrain mesh goes in the renderer's shared buffers (many
-  // streamed regions). `mesh`: its terrain already meshed (RegionMesher, on a
+  // Its terrain and, with `objects`, its objects made at once. `pool`: the
+  // terrain mesh goes in the renderer's shared buffers (many streamed
+  // regions). `mesh`: its terrain already meshed (RegionMesher, on a
   // worker); null: meshed here
   static InstanceResult Instance(ECS& ecs, const Worldgen::Region& region,
                                  const Worldgen::RegionContent& content,
@@ -87,66 +88,53 @@ public:
                                  const MeshPool::Settings* pool = nullptr,
                                  const RegionMeshData* mesh = nullptr);
 
-  // How far InstanceObjects got through a region's objects
-  struct ObjectProgress {
-    // The stage and cell the objects' edits are keyed by
-    // (InstanceSourceComponent); an empty stage: none
-    std::string stage;
-    uint64_t cell = 0;
-    size_t kind = 0;  // into region.objects
-    size_t at = 0;    // into its matrices
-    uint64_t seed = 0;
-    bool started = false;
-    size_t made = 0;  // objects, instanced or not
-    // The instanced ones' matrices in the region and their objects' origins
-    // (InstancedMeshComponent::anchors_), by mesh, material, their kind's
-    // fade distances and their draw range (InstancedMeshComponent::Part)
-    struct PartInstances {
-      std::vector<glm::mat4> matrices;
-      std::vector<glm::vec3> anchors;
-    };
-    std::map<std::tuple<const Mesh*, MaterialHandle, float, float, float,
-                        float, float>,
-             PartInstances>
-        instances;
-    // What made each instanced object (InstanceSourceComponent)
-    std::vector<InstanceSourceComponent::Source> sources;
-    // What keeps the instanced ones' meshes alive (deformed ones,
-    // imposters), for the set
-    std::vector<std::shared_ptr<const void>> owned;
-    // The current kind's imposter, once looked up (null: none)
-    std::shared_ptr<const ProcModel::Subsystem::ModelImposter> imposter;
-    size_t imposter_kind = SIZE_MAX;
-  };
-  // The region's objects (as Instance makes them) from where `progress`
-  // stands, one at a time while `more` allows, so a frame can stop partway;
-  // true once every one is made. Static models are drawn as instances, one
-  // InstancedMeshComponent for the region made once all are gathered;
-  // animated ones and primitives get an entity each. `made` collects the
-  // entities, the instanced set's among them.
-  // Instanced parts take their kind's fade distances (ObjectSpawn). A
-  // procmodel with an imposter places only the imposter's variants (picked by
-  // the object's seed), so its card shows the same model; once baked, the
-  // card draws past the imposter's distance. Tags as GenerateObjects'.
-  // TODO: Coarser meshes at the kind's LOD distances
-  // TODO: Other engine runtime systems. The game's own streaming, LOD
-  // selection and render batching can be decompiled like the PCG code was;
-  // a larger project of its own
-  static bool InstanceObjects(ECS& ecs, const Worldgen::Region& region,
-                              const Worldgen::RegionContent& content,
-                              Entity source, const std::filesystem::path& root,
-                              const Worldgen::TextureInput* planet,
-                              const ObjectModels* models,
-                              ObjectProgress& progress,
-                              const std::function<bool()>& more,
-                              std::vector<Entity>* made = nullptr,
-                              const ObjectTags* tags = nullptr);
+  // The region's objects as PointInstancer makes them: in the region, with
+  // their kinds' fade distances (ObjectSpawn); seeds and keys as tagged, else
+  // Tags'
+  static std::vector<PointInstancer::Placement> ObjectPlacements(
+      const Worldgen::Region& region, const Worldgen::RegionContent& content,
+      const ObjectTags* tags = nullptr);
 
   // One entity per creature of the region's herds, as children of the source,
-  // made from the content's herd ids (sources as above). With a `stage`, each
+  // made at once from the content's herd ids (PointInstancer placements that
+  // are always entities), then spread round their spawn's spot and set
+  // roaming. With a `stage`, each
   // is keyed in the region's `cell` (its object its herd id, its matrix as
   // placed, before the spawn's creatures spread out) and takes the cell's
   // `edits` (null: none); `orphans` gets how many found no creature
+  // InstanceHerds in two steps, so the making can be spread over frames:
+  // StartHerds gives the source its ground and navmesh and plans the
+  // creatures; MakeHerds makes and spreads what `more` allows, adding them
+  // to `made`, true once done
+  struct HerdBuild {
+    std::shared_ptr<PointInstancer::Build> build;
+    // Each placement's spawn, place in it and whether it was moved by hand
+    struct Creature {
+      int spawn;
+      size_t place;
+      bool moved;
+    };
+    std::vector<Creature> creatures;
+    // Each spawn's spiral: a body apart (< 0: none made yet), the next slot
+    struct Spread {
+      float spacing = -1.0f;
+      int slot = 0;
+    };
+    std::vector<Spread> spreads;
+    std::shared_ptr<const GroundMesh> ground;
+    size_t orphans = 0;  // edits that found no creature
+    std::vector<std::string> missing;
+  };
+  static std::shared_ptr<HerdBuild> StartHerds(
+      ECS& ecs, const Worldgen::Region& region,
+      const Worldgen::RegionContent& content, Entity source,
+      const std::filesystem::path& root,
+      const Worldgen::TextureInput* planet = nullptr,
+      const ObjectModels* models = nullptr, const std::string& stage = {},
+      uint64_t cell = 0, const PCG::CellEdits* edits = nullptr);
+  static bool MakeHerds(ECS& ecs, Entity source, HerdBuild& herds,
+                        std::vector<Entity>& made,
+                        const std::function<bool()>& more = FrameBudget::More);
   static std::vector<Entity> InstanceHerds(
       ECS& ecs, const Worldgen::Region& region,
       const Worldgen::RegionContent& content, Entity source,
@@ -156,25 +144,16 @@ public:
       uint64_t cell = 0, const PCG::CellEdits* edits = nullptr,
       size_t* orphans = nullptr);
 
-  // A region's building pieces by source, as matrices in the region with
-  // their buildings' origins as anchors, so a building fades and switches LOD
-  // as a whole
+  // A region's building pieces as placements in the region, each a piece of
+  // its building, so a building fades, switches LOD and is edited as a whole
   struct BuildingPieces {
-    // By model, primitives too
-    std::map<std::string, ObjectProgress::PartInstances> models;
-    struct Object {
-      std::string id;
-      uint64_t seed;
-      glm::mat4 matrix;
-    };
-    std::vector<Object> objects;  // procmodels: their seeds pick their parts
+    // Procmodel pieces' seeds pick their parts
+    std::vector<PointInstancer::Placement> placements;
     size_t buildings = 0;
-    // What made each building, keyed for edits: its cell is its seed as
-    // placed (unique to it, whatever the region's level), its object its
-    // class's name, its matrix in the planet's space; the objects' building
-    // by index
+    // What made each building (the placements' objects), keyed for edits:
+    // its cell is its seed as placed (unique to it, whatever the region's
+    // level), its object its class's name, its matrix in the planet's space
     std::vector<InstanceSourceComponent::Source> sources;
-    std::vector<size_t> object_sources;
     size_t orphan_edits = 0;  // edits whose building isn't there any more
   };
 
@@ -186,11 +165,15 @@ public:
                                         const std::filesystem::path& root,
                                         const PCG::EditLayer* edits = nullptr);
 
-  // The pieces as children of the source: one entity whose
-  // InstancedMeshComponent draws every model piece, a part per model mesh; one
-  // entity per procmodel piece. Their buildings' sources are in `stage`
-  // (empty: no edits apply to them)
-  // TODO: instance procmodel pieces too
+  // The pieces as children of the source, made at once (PointInstancer:
+  // model pieces drawn instanced, a set named "Building pieces"). Their
+  // buildings' sources are in `stage` (empty: no edits apply to them)
+  // InstanceBuildings' build, to make within the frame's budget
+  // (PointInstancer::Make)
+  static std::shared_ptr<PointInstancer::Build> StartBuildings(
+      const BuildingPieces& pieces, const std::filesystem::path& root,
+      const Worldgen::TextureInput* planet = nullptr,
+      const std::string& stage = {});
   static std::vector<Entity> InstanceBuildings(
       ECS& ecs, const BuildingPieces& pieces, Entity source,
       const std::filesystem::path& root,

@@ -1104,6 +1104,9 @@ void Subsystem::Clear(Entity volume) {
     it->second.placements.clear();  // destroyed above
     it->second.old_placements.clear();
     it->second.placing.Clear();
+    it->second.making.clear();  // their entities destroyed above
+    it->second.herd_making.clear();
+    it->second.building_making.clear();
   }
 }
 
@@ -1624,17 +1627,26 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
         state.object_archetypes.insert(*archetype);
       }
   }
-  // A region's buildings, made again (at once) from the edits now
-  const auto remake_buildings = [&](LoadedRegion& loaded,
-                                    RegionInstancer::BuildingPieces pieces) {
-    for (const Entity entity : loaded.building_entities)
-      if (ecs.Reg().valid(entity))
-        ecs.DestroyEntity(entity);
-    loaded.building_entities = RegionInstancer::InstanceBuildings(
-        ecs, pieces, loaded.entity, root_, &state.textures, "buildings");
-    for (const Entity building : loaded.building_entities)
-      ecs.Get<ProceduralInstanceComponent>(building).stage_ = "buildings";
-    loaded.orphan_edits = pieces.orphan_edits;
+  // A region's buildings, made again from the edits now within the frame
+  // budget (one still being made gives way to it)
+  const auto remake_buildings = [&](uint64_t key, const LoadedRegion& loaded,
+                                    const RegionInstancer::BuildingPieces&
+                                        pieces) {
+    std::erase_if(state.building_making,
+                  [&](const PlanetState::BuildingWork& work) {
+                    if (work.key != key)
+                      return false;
+                    for (const Entity entity : work.made)
+                      if (ecs.Reg().valid(entity))
+                        ecs.DestroyEntity(entity);
+                    return true;
+                  });
+    state.building_making.push_back(
+        {key, loaded.entity,
+         RegionInstancer::StartBuildings(pieces, root_, &state.textures,
+                                         "buildings"),
+         {},
+         pieces.orphan_edits});
   };
   const auto gather_buildings = [&](const LoadedRegion& loaded) {
     Worldgen::Region region;
@@ -1677,7 +1689,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       if (loaded.has_buildings &&
           std::any_of(loaded.buildings.begin(), loaded.buildings.end(),
                       changed))
-        remake_buildings(loaded, gather_buildings(loaded));
+        remake_buildings(key, loaded, gather_buildings(loaded));
     }
   // Cells whose edits changed are made again, each old one kept until its
   // new one is made
@@ -1942,19 +1954,20 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       ecs.Add<HerdComponent>(entity).settings_ = herds.creatures;
       PlanetState::HerdCell& made = state.herds[key];
       made.entity = entity;
-      RegionInstancer::InstanceHerds(
+      const auto herd_build = RegionInstancer::StartHerds(
           ecs, region, *state.herd_content, entity, root_, &state.textures,
           &build.objects, "herds", key,
-          state.edits ? state.edits->Find("herds", key) : nullptr,
-          &made.orphan_edits);
-      // One made again for its edits replaces its old one at once
-      const auto old = state.old_herds.find(key);
-      _FadeIn(ecs, {entity},
-              old == state.old_herds.end() ? generator.fade_time : 0.0f);
-      if (old != state.old_herds.end()) {
-        _FadeOut(ecs, old->second, 0.0f);
-        state.old_herds.erase(old);
-      }
+          state.edits ? state.edits->Find("herds", key) : nullptr);
+      made.orphan_edits = herd_build->orphans;
+      // Its creatures made within the frame budget; one made again for its
+      // edits hidden until it replaces its old one at once
+      const bool replacing = state.old_herds.count(key) > 0;
+      if (replacing)
+        ecs.Reg().emplace_or_replace<FadeComponent>(entity, 0.0f, 0.0f, 1.0f,
+                                                    false);
+      else
+        _FadeIn(ecs, {entity}, generator.fade_time);
+      state.herd_making.push_back({key, entity, herd_build, replacing});
     }
   });
   std::erase_if(state.herds, [&](auto& entry) {
@@ -2045,6 +2058,21 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       is_wanted[entry.first] = true;
     }
   }
+  // A built region's objects as placements, made a few per frame with the
+  // instances its worker generated, keyed in `stage` and `cell`
+  const auto start_objects = [&](RegionBuild& build,
+                                 const Worldgen::RegionContent& content,
+                                 const std::string& stage, uint64_t cell) {
+    PointInstancer::Options options;
+    options.stage = stage;
+    options.cell = cell;
+    options.textures = &state.textures;
+    return PointInstancer::Start(
+        RegionInstancer::ObjectPlacements(
+            build.region, content,
+            build.tags.empty() ? nullptr : &build.tags),
+        std::move(options), std::move(build.objects), root_);
+  };
   state.placing.Finish([&](uint64_t key, RegionBuild build) {
     const Worldgen::Region& region = build.region;
     // One built with edits since changed is started again
@@ -2075,12 +2103,11 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
         placed.radius = 0.5f * glm::length(high - low);
       }
       // Made a few per frame, with the other regions' objects
-      if (!build.region.objects.empty()) {
-        auto& work = state.making.emplace_back(PlanetState::ObjectWork{
-            entity, state.instance_content, std::move(build)});
-        work.progress.stage = "objects";
-        work.progress.cell = key;
-      } else
+      if (!build.region.objects.empty())
+        state.making.push_back(
+            {entity, start_objects(build, *state.instance_content, "objects",
+                                   key)});
+      else
         retire(key);
     }
   });
@@ -2114,18 +2141,88 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
   const auto start = Clock::now();
   const std::function<bool()> more = FrameBudget::More;
   size_t objects_made = 0;
+  // Buildings: those replacing others hidden until done, then swapped
+  while (!state.building_making.empty() && more()) {
+    auto& work = state.building_making.front();
+    const auto loaded = state.regions.find(work.key);
+    const bool alive = loaded != state.regions.end() &&
+                       loaded->second.entity == work.region &&
+                       ecs.Reg().valid(work.region);
+    bool done = true;
+    if (alive) {
+      Diagnostics::ScopedSection section("Buildings");
+      std::vector<Entity> made;
+      std::vector<std::string> missing;
+      done = PointInstancer::Make(ecs, work.region, *work.build, made, missing,
+                                  more);
+      const bool replacing = !loaded->second.building_entities.empty();
+      for (const Entity building : made) {
+        ecs.Get<ProceduralInstanceComponent>(building).stage_ = "buildings";
+        if (replacing)
+          ecs.Reg().emplace_or_replace<FadeComponent>(building, 0.0f, 0.0f,
+                                                      1.0f, false);
+      }
+      if (!replacing)
+        _FadeIn(ecs, made, generator.fade_time);
+      work.made.insert(work.made.end(), made.begin(), made.end());
+    }
+    if (!done)
+      break;
+    if (alive) {
+      LoadedRegion& region = loaded->second;
+      if (!region.building_entities.empty()) {
+        for (const Entity entity : region.building_entities)
+          if (ecs.Reg().valid(entity))
+            ecs.DestroyEntity(entity);
+        for (const Entity building : work.made)
+          if (ecs.Reg().valid(building))
+            ecs.Reg().remove<FadeComponent>(building);
+      }
+      region.building_entities = std::move(work.made);
+      region.orphan_edits = work.orphan_edits;
+    }
+    state.building_making.pop_front();
+  }
+  // Creatures, spread as they are made
+  while (!state.herd_making.empty() && more()) {
+    auto& work = state.herd_making.front();
+    const auto cell = state.herds.find(work.key);
+    const bool alive = cell != state.herds.end() &&
+                       cell->second.entity == work.entity &&
+                       ecs.Reg().valid(work.entity);
+    bool done = true;
+    if (alive) {
+      std::vector<Entity> made;
+      done = RegionInstancer::MakeHerds(ecs, work.entity, *work.herds, made,
+                                        more);
+      if (!work.replacing)
+        _FadeIn(ecs, made, generator.fade_time);
+    }
+    if (!done)
+      break;
+    if (alive && work.replacing) {
+      ecs.Reg().remove<FadeComponent>(work.entity);
+      if (const auto old = state.old_herds.find(work.key);
+          old != state.old_herds.end() && old->second != work.entity) {
+        _FadeOut(ecs, old->second, 0.0f);
+        state.old_herds.erase(old);
+      }
+    }
+    state.herd_making.pop_front();
+  }
   while (!state.making.empty() && more()) {
     auto& work = state.making.front();
-    const size_t before = work.progress.made;
+    const size_t before = work.objects->made;
     std::vector<Entity> made;
-    const bool done =
-        !ecs.Reg().valid(work.region) ||
-        RegionInstancer::InstanceObjects(
-            ecs, work.build.region, *work.content, work.region, root_,
-            &state.textures, &work.build.objects, work.progress, more, &made,
-            work.build.tags.empty() ? nullptr : &work.build.tags);
+    std::vector<std::string> missing;
+    bool done = true;
+    if (ecs.Reg().valid(work.region)) {
+      Diagnostics::ScopedSection section("Objects");
+      done = PointInstancer::Make(ecs, work.region, *work.objects, made,
+                                  missing, more);
+    }
     _FadeIn(ecs, made, generator.fade_time);
-    objects_made += work.progress.made - before;
+    objects_made += work.objects->made - before;
     if (done) {
       // A cell made again replaces its old one now its objects show
       for (const auto& [key, old] : state.old_placements)
@@ -2169,14 +2266,15 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
         loaded.buildings = region.buildings;
         loaded.origin =
             glm::vec3(region.origin[0], region.origin[1], region.origin[2]);
-        remake_buildings(loaded, build.layer == state.edits
-                                     ? std::move(build.pieces)
-                                     : gather_buildings(loaded));
+        remake_buildings(key, loaded,
+                         build.layer == state.edits ? build.pieces
+                                                    : gather_buildings(loaded));
       }
       _FadeIn(ecs, {entity}, generator.fade_time);
       state.regions[key] = std::move(loaded);
       if (!build.region.objects.empty())
-        state.making.push_back({entity, content_of, std::move(build)});
+        state.making.push_back(
+            {entity, start_objects(build, content, "", 0)});
       if (const float ms = _Milliseconds(region_start); ms > slowest_ms) {
         slowest_ms = ms;
         slowest = cell;

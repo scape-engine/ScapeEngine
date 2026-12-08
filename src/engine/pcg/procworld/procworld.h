@@ -165,11 +165,28 @@ private:
     // Loaded regions whose objects are still being made, a few per frame
     struct ObjectWork {
       Entity region = entt::null;
-      std::shared_ptr<const Worldgen::RegionContent> content;
-      RegionBuild build;
-      RegionInstancer::ObjectProgress progress;
+      std::shared_ptr<PointInstancer::Build> objects;
     };
     std::deque<ObjectWork> making;
+    // Herd cells whose creatures are still being made; one replacing an old
+    // cell stays hidden until it is done
+    struct HerdWork {
+      uint64_t key = 0;
+      Entity entity = entt::null;
+      std::shared_ptr<RegionInstancer::HerdBuild> herds;
+      bool replacing = false;
+    };
+    std::deque<HerdWork> herd_making;
+    // Regions whose buildings are still being made; those they replace
+    // (LoadedRegion::building_entities) show until they are done
+    struct BuildingWork {
+      uint64_t key = 0;
+      Entity region = entt::null;
+      std::shared_ptr<PointInstancer::Build> build;
+      std::vector<Entity> made;
+      size_t orphan_edits = 0;
+    };
+    std::deque<BuildingWork> building_making;
     // The planet's tile colours (sRGB); alpha 0: the look's colour
     std::array<glm::vec4, TerrainMaterialData::tile_count> tile_colours{};
     // The planet's seed and palettes, for the models' procedural textures

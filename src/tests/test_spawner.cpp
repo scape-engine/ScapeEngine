@@ -19,6 +19,7 @@
 #include "engine/pcg/points/spawner_generator.h"
 #include "engine/pcg/procworld/generator_settings.h"
 #include "engine/pcg/procworld/instancing/point_instancer.h"
+#include "engine/pcg/procworld/instancing/region_instancer.h"
 #include "engine/pcg/procworld/star_system_source.h"
 #include "engine/renderer/skybox/atmosphere.h"
 #include "engine/scene/scene_serializer.h"
@@ -355,6 +356,52 @@ void TestSpawner() {
            again.model == instancing.model &&
            again.model_attribute == "type" && again.attribute_is_model &&
            again.models == instancing.models && again.texture_size == 256);
+  }
+
+  // A region's objects as placements: each the next seed from the region's
+  // first (Tags'), unless tagged, in the region, the decorator's w lanes
+  // cleared, with its kind's fade distances
+  {
+    Worldgen::RegionContent content;
+    content.objects.resize(2);
+    content.objects[0].id = "primitive:cube";
+    content.objects[1].id = "procmodel:tree.json";
+    content.objects[1].spawn.fade_start = 100.0f;
+    content.objects[1].spawn.fade_end = 150.0f;
+    Worldgen::Region region;
+    region.origin[0] = 10.0f;
+    region.origin[1] = 20.0f;
+    region.origin[2] = 30.0f;
+    std::array<float, 16> rows{};
+    rows[0] = rows[5] = rows[10] = 2.0f;
+    rows[3] = rows[7] = rows[11] = 9.0f;  // w lanes: not a projective row
+    rows[12] = 1.0f;
+    rows[13] = 2.0f;
+    rows[14] = 3.0f;
+    rows[15] = 5.0f;
+    region.objects = {{1, {rows, rows}}, {0, {rows}}};
+    const auto tags = ProcWorld::RegionInstancer::Tags(region);
+    auto placements =
+        ProcWorld::RegionInstancer::ObjectPlacements(region, content);
+    assert(placements.size() == 3);
+    assert(placements[0].id == "procmodel:tree.json" &&
+           placements[2].id == "primitive:cube");
+    assert(placements[0].seed == tags[0][0].seed &&
+           placements[1].seed == tags[0][1].seed &&
+           placements[2].seed == tags[1][0].seed &&
+           placements[1].seed == placements[0].seed + 1);
+    assert(placements[0].fade_start == 100.0f &&
+           placements[0].fade_end == 150.0f && placements[2].fade_end == 0.0f);
+    const glm::mat4 expected =
+        glm::translate(glm::mat4(1.0f), glm::vec3(1, 2, 3)) *
+        glm::scale(glm::mat4(1.0f), glm::vec3(2.0f));
+    assert(placements[0].matrix == expected);
+    auto tagged = tags;
+    tagged[1][0].seed = 77;
+    tagged[1][0].key.index = 4;
+    placements =
+        ProcWorld::RegionInstancer::ObjectPlacements(region, content, &tagged);
+    assert(placements[2].seed == 77 && placements[2].key.index == 4);
   }
 
   std::cout << "Spawner tests passed\n";

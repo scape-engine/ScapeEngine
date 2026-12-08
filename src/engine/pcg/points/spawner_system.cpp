@@ -7,6 +7,7 @@
 #include "engine/ecs/components/activation_component.h"
 #include "engine/ecs/components/hlod_component.h"
 #include "engine/ecs/components/procedural_instance_component.h"
+#include "engine/paging/frame_budget.h"
 #include "engine/pcg/generator_profile.h"
 #include "engine/pcg/generator_resource.h"
 #include "engine/pcg/pcg_engine.h"
@@ -91,8 +92,12 @@ void SpawnerSystem::Update() {
     }
     if (state.instancing) {
       std::vector<Entity> made;
-      const bool done = ProcWorld::PointInstancer::Make(
-          ecs, entity, *state.instancing, made, state.missing);
+      bool done = false;
+      if (FrameBudget::More()) {
+        const FrameBudget::Spend spend;
+        done = ProcWorld::PointInstancer::Make(ecs, entity, *state.instancing,
+                                               made, state.missing);
+      }
       for (const Entity instance : made)
         state.spawned.push_back({instance, 0});
       spawner->spawned = state.instancing->made;

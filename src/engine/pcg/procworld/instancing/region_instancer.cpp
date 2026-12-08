@@ -1,6 +1,7 @@
 #include "region_instancer.h"
 
 #include <cstring>
+#include <set>
 #include <glm/gtc/type_ptr.hpp>
 
 #include "engine/context/engine_context.h"
@@ -130,45 +131,6 @@ Entity RegionInstancer::CreateObject(ECS& ecs, const std::string& id,
   return entity;
 }
 
-// A static procmodel object's parts, in its space, for instancing; nullopt
-// for other objects and animated models, which CreateObject makes.
-// `deformed` takes what keeps their deformed meshes alive
-static std::optional<std::vector<ProcModel::ModelInstantiator::Part>>
-_ObjectParts(const std::string& id, uint64_t seed,
-             const std::filesystem::path& root,
-             const Worldgen::TextureInput* planet,
-             const RegionInstancer::ObjectModels* models,
-             std::shared_ptr<const ProcModel::Subsystem::DeformedMeshes>&
-                 deformed) {
-  if (!_StartsWith(id, procmodel_prefix) || !models)
-    return std::nullopt;
-  const auto it = models->find({id, seed});
-  if (it == models->end())
-    return std::nullopt;
-  if (!it->second)
-    return std::nullopt;  // failed: CreateObject skips the kind
-  const auto path = root / id.substr(std::strlen(procmodel_prefix));
-  return EngineContext::PCG().GetProcModel().InstanceParts(
-      path.string(), *it->second, planet, &deformed);
-}
-
-// Rows of x, y, z axes and the translation (worldgen's layout) as local TRS
-static void _SetTransform(TransformComponent& transform,
-                          const std::array<float, 16>& rows) {
-  glm::mat4 m = glm::make_mat4(rows.data());  // rows read as glm columns
-  const glm::vec3 scale(glm::length(glm::vec3(m[0])),
-                        glm::length(glm::vec3(m[1])),
-                        glm::length(glm::vec3(m[2])));
-  const glm::mat3 rotation(glm::vec3(m[0]) / scale.x,
-                           glm::vec3(m[1]) / scale.y,
-                           glm::vec3(m[2]) / scale.z);
-  transform.position_ = glm::vec3(m[3]);
-  transform.rotation_ = glm::quat_cast(rotation);
-  transform.euler_angles_ = glm::degrees(glm::eulerAngles(transform.rotation_));
-  transform.scale_ = scale;
-  transform.modified_ = true;
-}
-
 RegionInstancer::InstanceResult RegionInstancer::Instance(
     ECS& ecs, const Worldgen::Region& region,
     const Worldgen::RegionContent& content, Entity source,
@@ -203,150 +165,48 @@ RegionInstancer::InstanceResult RegionInstancer::Instance(
   }
 
   if (objects) {
-    ObjectProgress progress;
-    InstanceObjects(ecs, region, content, source, root, planet, models,
-                    progress, [] { return true; });
-    result.objects = progress.made;
+    Diagnostics::ScopedSection section("Objects");
+    PointInstancer::Options options;
+    options.textures = planet;
+    const auto build = PointInstancer::Start(
+        ObjectPlacements(region, content), std::move(options),
+        models ? *models : ObjectModels(), root);
+    std::vector<Entity> made;
+    std::vector<std::string> missing;
+    PointInstancer::Make(ecs, source, *build, made, missing,
+                         [] { return true; });
+    result.objects = build->placements.size();
   }
   return result;
 }
 
-bool RegionInstancer::InstanceObjects(
-    ECS& ecs, const Worldgen::Region& region,
-    const Worldgen::RegionContent& content, Entity source,
-    const std::filesystem::path& root, const Worldgen::TextureInput* planet,
-    const ObjectModels* models, ObjectProgress& progress,
-    const std::function<bool()>& more, std::vector<Entity>* made,
+std::vector<PointInstancer::Placement> RegionInstancer::ObjectPlacements(
+    const Worldgen::Region& region, const Worldgen::RegionContent& content,
     const ObjectTags* tags) {
-  Diagnostics::ScopedSection section("Objects");
-  if (!progress.started) {
-    progress.seed = _ObjectSeed(region);
-    progress.started = true;
-  }
-  while (progress.kind < region.objects.size()) {
-    const Worldgen::ObjectInstances& instances = region.objects[progress.kind];
-    if (progress.at >= instances.matrices.size()) {
-      progress.kind++;
-      progress.at = 0;
-      continue;
-    }
-    if (!more())
-      return false;
+  std::vector<PointInstancer::Placement> placements;
+  uint64_t seed = _ObjectSeed(region);
+  for (size_t kind = 0; kind < region.objects.size(); ++kind) {
+    const Worldgen::ObjectInstances& instances = region.objects[kind];
     const Worldgen::RegionObject& object = content.objects[instances.object];
-    const std::string& id = object.id;
-    ++progress.seed;
-    const ObjectTag* tag = tags ? &(*tags)[progress.kind][progress.at] : nullptr;
-    const uint64_t seed = tag ? tag->seed : progress.seed;
-    const PCG::InstanceKey key = tag ? tag->key : PCG::InstanceKey{};
-    glm::mat4 matrix = glm::make_mat4(
-        instances.matrices[progress.at].data());  // rows read as glm columns
-    // The decorator's w lanes are not a projective row (_SetTransform skips
-    // them too)
-    matrix[0][3] = matrix[1][3] = matrix[2][3] = 0.0f;
-    matrix[3][3] = 1.0f;
-    if (progress.imposter_kind != progress.kind) {
-      progress.imposter_kind = progress.kind;
-      progress.imposter =
-          _StartsWith(id, procmodel_prefix)
-              ? EngineContext::PCG().GetProcModel().Imposter(
-                    (root / id.substr(std::strlen(procmodel_prefix))).string(),
-                    planet)
-              : nullptr;
-      if (progress.imposter)
-        progress.owned.push_back(progress.imposter);
+    for (size_t i = 0; i < instances.matrices.size(); ++i) {
+      ++seed;
+      const ObjectTag* tag = tags ? &(*tags)[kind][i] : nullptr;
+      PointInstancer::Placement& placement = placements.emplace_back();
+      placement.id = object.id;
+      placement.seed = tag ? tag->seed : seed;
+      if (tag)
+        placement.key = tag->key;
+      // rows read as glm columns; the decorator's w lanes are not a
+      // projective row
+      placement.matrix = glm::make_mat4(instances.matrices[i].data());
+      placement.matrix[0][3] = placement.matrix[1][3] =
+          placement.matrix[2][3] = 0.0f;
+      placement.matrix[3][3] = 1.0f;
+      placement.fade_start = object.spawn.fade_start;
+      placement.fade_end = object.spawn.fade_end;
     }
-    const ProcModel::Subsystem::ModelImposter* imposter =
-        progress.imposter.get();
-    // Its meshes, up to the imposter's distance once its card is baked
-    const bool card = imposter && imposter->imposter->Baked();
-    const float distance = card ? imposter->distance : 0.0f;
-    const float blend = card ? imposter->blend : 0.0f;
-    const glm::vec3 origin(matrix[3]);
-    const auto place = [&](const Mesh* mesh, MaterialHandle material,
-                           const glm::mat4& local, float from, float until) {
-      auto& placed = progress.instances[{mesh, material,
-                                         object.spawn.fade_start,
-                                         object.spawn.fade_end, from, until,
-                                         blend}];
-      placed.matrices.push_back(local);
-      placed.anchors.push_back(origin);
-    };
-    if (imposter) {
-      progress.sources.push_back(
-          {origin, id, seed, key, matrix, progress.cell});
-      const auto& variants = imposter->imposter->Variants();
-      const size_t variant = seed % variants.size();
-      for (const Imposter::Part& part : variants[variant])
-        place(part.mesh, part.material, matrix * part.matrix, 0.0f, distance);
-      if (card)
-        place(imposter->imposter->Card(),
-              imposter->imposter->Material(variant), matrix, distance, 0.0f);
-      progress.at++;
-      progress.made++;
-      continue;
-    }
-    std::shared_ptr<const ProcModel::Subsystem::DeformedMeshes> deformed;
-    if (const auto parts =
-            _ObjectParts(id, seed, root, planet, models, deformed)) {
-      progress.sources.push_back(
-          {origin, id, seed, key, matrix, progress.cell});
-      for (const ProcModel::ModelInstantiator::Part& part : *parts)
-        place(part.mesh, part.material, matrix * part.matrix, 0.0f, 0.0f);
-      if (deformed)
-        progress.owned.push_back(std::move(deformed));
-      progress.at++;
-      progress.made++;
-      continue;
-    }
-    // An entity of its own (an animated model, a primitive), keyed as the
-    // instanced ones are
-    const Entity entity =
-        CreateObject(ecs, id, source, seed, root, planet, models);
-    if (entity == entt::null) {
-      // The source is missing: skip the rest of this kind
-      progress.kind++;
-      progress.at = 0;
-      continue;
-    }
-    _SetTransform(ecs.Get<TransformComponent>(entity),
-                  instances.matrices[progress.at++]);
-    ecs.Add<ProceduralInstanceComponent>(entity, source);
-    auto& sources = ecs.Add<InstanceSourceComponent>(entity);
-    sources.sources_.push_back({origin, id, seed, key, matrix, progress.cell});
-    sources.stage_ = progress.stage;
-    progress.made++;
-    if (made)
-      made->push_back(entity);
   }
-  if (!progress.instances.empty()) {
-    auto [entity, transform] = ecs.CreateEntity("Objects", source);
-    auto& set = ecs.Add<InstancedMeshComponent>(entity);
-    for (auto& [key, placed] : progress.instances) {
-      InstancedMeshComponent::Part part;
-      std::tie(part.mesh, part.material, part.fade_start, part.fade_end,
-               part.from, part.until, part.blend) = key;
-      part.first = static_cast<uint32_t>(set.locals_.size());
-      part.count = static_cast<uint32_t>(placed.matrices.size());
-      set.parts_.push_back(part);
-      set.locals_.insert(set.locals_.end(), placed.matrices.begin(),
-                         placed.matrices.end());
-      set.anchors_.insert(set.anchors_.end(), placed.anchors.begin(),
-                          placed.anchors.end());
-    }
-    if (!progress.owned.empty())
-      ecs.Add<MeshOwnerComponent>(entity).meshes_ =
-          std::move(progress.owned);
-    auto& sources = ecs.Add<InstanceSourceComponent>(entity);
-    sources.sources_ = std::move(progress.sources);
-    sources.stage_ = progress.stage;
-    ecs.Add<ProceduralInstanceComponent>(entity, source);
-    progress.instances.clear();
-    progress.owned.clear();
-    progress.sources.clear();
-    if (made)
-      made->push_back(entity);
-  }
-  return true;
+  return placements;
 }
 
 // The largest bounding radius of the meshes the entity and its children draw,
@@ -361,18 +221,18 @@ static float _BodyRadius(ECS& ecs, Entity entity) {
   return radius;
 }
 
-std::vector<Entity> RegionInstancer::InstanceHerds(
+std::shared_ptr<RegionInstancer::HerdBuild> RegionInstancer::StartHerds(
     ECS& ecs, const Worldgen::Region& region,
     const Worldgen::RegionContent& content, Entity source,
     const std::filesystem::path& root, const Worldgen::TextureInput* planet,
     const ObjectModels* models, const std::string& stage, uint64_t cell,
-    const PCG::CellEdits* edits, size_t* orphans) {
-  Diagnostics::ScopedSection section("Creatures");
-  std::vector<Entity> creatures;
+    const PCG::CellEdits* edits) {
+  auto herds = std::make_shared<HerdBuild>();
+  herds->spreads.resize(region.herds.size());
   // The region's terrain as ground for the creatures' feet, in the source's
   // space (region-local, as the herd matrices); up is away from the planet's
   // centre
-  std::shared_ptr<const GroundMesh> ground;
+  std::shared_ptr<const GroundMesh>& ground = herds->ground;
   if (!region.herds.empty() && !region.mesh.empty()) {
     std::vector<glm::vec3> triangles(region.mesh.size());
     glm::vec3 normal;
@@ -413,22 +273,14 @@ std::vector<Entity> RegionInstancer::InstanceHerds(
                         static_cast<int>((at / 12) << 16 | spawn)});
     }
   }
-  const size_t found =
+  herds->orphans =
       PCG::ApplyEdits(edits ? *edits : PCG::CellEdits(), points).size();
-  if (orphans)
-    *orphans = found;
-  // The matrices hold their scale. Skinned models animate (ModelInstantiator).
-  // The placement stands every creature of a spawn on one spot (the game's
-  // runtime spreads them out): they go round it on a sunflower spiral a body
-  // apart, on spots the navmesh reaches
-  struct Spread {
-    float spacing = -1.0f;  // < 0: none made yet
-    int slot = 0;
-  };
-  std::vector<Spread> spreads(region.herds.size());
-  std::vector<bool> missing(region.herds.size(), false);
-  for (size_t i = 0; i < points.size(); ++i) {
-    const PCG::InstancePoint& point = points[i];
+  // Each an entity of its own (PointInstancer), keyed as placed. The
+  // matrices hold their scale. Skinned models animate (ModelInstantiator)
+  std::vector<HerdBuild::Creature>& kinds = herds->creatures;
+  std::vector<PointInstancer::Placement> placements;
+  std::vector<InstanceSourceComponent::Source> sources;
+  for (const PCG::InstancePoint& point : points) {
     // Another herd id or one placed by hand: its spawn by id, its place its
     // key's
     int spawn = point.kind >= 0 ? point.kind & 0xffff : -1;
@@ -438,31 +290,63 @@ std::vector<Entity> RegionInstancer::InstanceHerds(
          ++k)
       if (content.herd_ids[k] == point.object)
         spawn = static_cast<int>(k);
-    if (spawn < 0 || missing[spawn])
+    if (spawn < 0)
       continue;
-    const std::string& id = point.object;
-    const uint64_t kind_seed = point.seed;
-    std::array<float, 16> rows = point.matrix;
-    const size_t at = 12 * place;
+    const glm::mat4 matrix = glm::make_mat4(point.matrix.data());
     // One moved by hand stands where it was put
-    const bool moved = point.key.addition >= 0 ||
-                       glm::vec3(rows[12], rows[13], rows[14]) !=
-                           point.key.anchor;
-    Spread& spread = spreads[spawn];
-    const Entity entity =
-        CreateObject(ecs, id, source, kind_seed, root, planet, models);
-    if (entity == entt::null) {
-      missing[spawn] = true;  // the source is missing: skip the rest
-      continue;
-    }
-    const glm::vec3 anchor(rows[12], rows[13], rows[14]);
+    kinds.push_back({spawn, place,
+                     point.key.addition >= 0 ||
+                         glm::vec3(matrix[3]) != point.key.anchor});
+    PointInstancer::Placement& placement = placements.emplace_back();
+    placement.id = point.object;
+    placement.matrix = matrix;
+    placement.seed = point.seed;
+    placement.key = point.key;
+    placement.object = static_cast<int>(sources.size());
+    placement.entity = true;
+    sources.push_back(
+        {point.key.anchor, point.object, point.seed, point.key, matrix, cell});
+  }
+  PointInstancer::Options options;
+  options.stage = stage;
+  options.cell = cell;
+  options.textures = planet;
+  herds->build = PointInstancer::Start(
+      std::move(placements), std::move(options),
+      models ? *models : ObjectModels(), root, std::move(sources));
+  return herds;
+}
+
+bool RegionInstancer::MakeHerds(ECS& ecs, Entity source, HerdBuild& herds,
+                                std::vector<Entity>& made,
+                                const std::function<bool()>& more) {
+  Diagnostics::ScopedSection section("Creatures");
+  const auto& build = herds.build;
+  const std::shared_ptr<const GroundMesh>& ground = herds.ground;
+  std::vector<Entity> creatures;
+  std::vector<size_t> placed;
+  const bool done = PointInstancer::Make(ecs, source, *build, creatures,
+                                         herds.missing, more, &placed);
+  // The placement stands every creature of a spawn on one spot (the game's
+  // runtime spreads them out): they go round it on a sunflower spiral a body
+  // apart, on spots the navmesh reaches
+  const auto* herd = ecs.Reg().try_get<HerdComponent>(source);
+  for (size_t i = 0; i < creatures.size(); ++i) {
+    const Entity entity = creatures[i];
+    const HerdBuild::Creature& kind = herds.creatures[placed[i]];
+    const PointInstancer::Placement& placement = build->placements[placed[i]];
+    const uint64_t kind_seed = placement.seed;
+    const size_t at = 12 * kind.place;
+    const glm::vec3 anchor(placement.matrix[3]);
+    glm::vec3 home = anchor;
     // The spawn's first stands on its spot
+    HerdBuild::Spread& spread = herds.spreads[kind.spawn];
     float& spacing = spread.spacing;
     int& slot = spread.slot;
     if (spacing < 0.0f)
       spacing = 2.2f * _BodyRadius(ecs, entity) *
-                glm::length(glm::vec3(rows[0], rows[1], rows[2]));
-    if (place > 0 && spacing > 0.0f && ground && !moved) {
+                glm::length(glm::vec3(placement.matrix[0]));
+    if (kind.place > 0 && spacing > 0.0f && ground && !kind.moved) {
       const glm::vec3 up = ground->Up();
       const glm::vec3 side = glm::normalize(glm::cross(
           up,
@@ -471,7 +355,6 @@ std::vector<Entity> RegionInstancer::InstanceHerds(
       glm::vec3 hit;
       const float height =
           ground->Under(anchor, hit) ? glm::dot(anchor - hit, up) : 0.0f;
-      const auto* herd = ecs.Reg().try_get<HerdComponent>(source);
       for (int tries = 0; tries < 8; ++tries) {
         ++slot;
         const float angle = 2.39996323f * static_cast<float>(slot);
@@ -480,28 +363,20 @@ std::vector<Entity> RegionInstancer::InstanceHerds(
                          (spacing * std::sqrt(static_cast<float>(slot)));
         if (!ground->Under(spot, hit))
           continue;
-        const glm::vec3 placed = hit + up * height;
+        const glm::vec3 there = hit + up * height;
         if (herd && herd->path_) {
-          const glm::vec3 world = placed + herd->origin_;
+          const glm::vec3 world = there + herd->origin_;
           if (Worldgen::NavMesh::FindPolygon(*herd->path_,
                                              {world.x, world.y, world.z},
                                              herd->settings_.nav_reach) < 0)
             continue;
         }
-        rows[12] = placed.x;
-        rows[13] = placed.y;
-        rows[14] = placed.z;
+        home = there;
+        auto& transform = ecs.Get<TransformComponent>(entity);
+        transform.position_ = home;
+        transform.modified_ = true;
         break;
       }
-    }
-    _SetTransform(ecs.Get<TransformComponent>(entity), rows);
-    ecs.Add<ProceduralInstanceComponent>(entity, source);
-    if (!stage.empty()) {
-      auto& sources = ecs.Add<InstanceSourceComponent>(entity);
-      sources.sources_.push_back({point.key.anchor, id, kind_seed, point.key,
-                                  glm::make_mat4(point.matrix.data()),
-                                  cell});
-      sources.stage_ = stage;
     }
     if (auto* animator = ecs.Reg().try_get<AnimatorComponent>(entity);
         animator && ground)
@@ -509,18 +384,33 @@ std::vector<Entity> RegionInstancer::InstanceHerds(
     // Resting from a random share of the longest rest, so they set out
     // apart
     auto& roam = ecs.Add<RoamComponent>(entity);
-    roam.home_ = glm::vec3(rows[12], rows[13], rows[14]);
+    roam.home_ = home;
     roam.random_ = (static_cast<uint32_t>(kind_seed ^ (kind_seed >> 32)) ^
                     static_cast<uint32_t>(at * 2654435761u)) |
                    1u;
-    if (const auto* herd = ecs.Reg().try_get<HerdComponent>(source))
+    if (herd)
       roam.rest_ = herd->settings_.rest_max *
                    ((roam.random_ >> 8) * (1.0f / 16777216.0f));
     glm::vec3 hit;
     if (ground && ground->Under(roam.home_, hit))
       roam.height_ = glm::dot(roam.home_ - hit, ground->Up());
-    creatures.push_back(entity);
+    made.push_back(entity);
   }
+  return done;
+}
+
+std::vector<Entity> RegionInstancer::InstanceHerds(
+    ECS& ecs, const Worldgen::Region& region,
+    const Worldgen::RegionContent& content, Entity source,
+    const std::filesystem::path& root, const Worldgen::TextureInput* planet,
+    const ObjectModels* models, const std::string& stage, uint64_t cell,
+    const PCG::CellEdits* edits, size_t* orphans) {
+  const auto herds = StartHerds(ecs, region, content, source, root, planet,
+                                models, stage, cell, edits);
+  std::vector<Entity> creatures;
+  MakeHerds(ecs, source, *herds, creatures, [] { return true; });
+  if (orphans)
+    *orphans = herds->orphans;
   return creatures;
 }
 
@@ -528,6 +418,7 @@ RegionInstancer::BuildingPieces RegionInstancer::GatherBuildings(
     const Worldgen::Region& region, BuildingLibrary& library,
     const std::filesystem::path& root, const PCG::EditLayer* edits) {
   BuildingPieces pieces;
+  std::set<std::string> preloaded;
   const glm::vec3 origin(region.origin[0], region.origin[1], region.origin[2]);
   for (const Worldgen::RegionBuilding& building : region.buildings) {
     // Each building is a cell of its own, edited in the planet's space
@@ -563,17 +454,17 @@ RegionInstancer::BuildingPieces RegionInstancer::GatherBuildings(
                               point.key, planet, building.seed});
     uint64_t seed = point.seed;
     for (const Worldgen::BuildingPiece& piece : *structure) {
-      const glm::mat4 matrix = place * glm::make_mat4(piece.matrix.data());
       ++seed;
-      if (_StartsWith(piece.model, procmodel_prefix)) {
-        pieces.objects.push_back({piece.model, seed, matrix});
-        pieces.object_sources.push_back(pieces.sources.size() - 1);
-        continue;
-      }
-      auto [it, added] = pieces.models.try_emplace(piece.model);
-      it->second.matrices.push_back(matrix);
-      it->second.anchors.push_back(glm::vec3(place[3]));
-      if (added && !_StartsWith(piece.model, primitive_prefix)) {
+      PointInstancer::Placement& placement =
+          pieces.placements.emplace_back();
+      placement.id = piece.model;
+      placement.matrix = place * glm::make_mat4(piece.matrix.data());
+      placement.seed = seed;
+      placement.object = static_cast<int>(pieces.sources.size() - 1);
+      // A model's data read here, so making it only uploads
+      if (!_StartsWith(piece.model, procmodel_prefix) &&
+          !_StartsWith(piece.model, primitive_prefix) &&
+          preloaded.insert(piece.model).second) {
         const std::string key = ModelEntityFactory::ModelKey(piece.model, root);
         Content::MeshCache::Instance().Get(key);
         Content::MaterialCache::Instance().Get(key);
@@ -583,53 +474,27 @@ RegionInstancer::BuildingPieces RegionInstancer::GatherBuildings(
   return pieces;
 }
 
+std::shared_ptr<PointInstancer::Build> RegionInstancer::StartBuildings(
+    const BuildingPieces& pieces, const std::filesystem::path& root,
+    const Worldgen::TextureInput* planet, const std::string& stage) {
+  PointInstancer::Options options;
+  options.stage = stage;
+  options.textures = planet;
+  options.name = "Building pieces";
+  return PointInstancer::Start(pieces.placements, std::move(options), {},
+                               root, pieces.sources);
+}
+
 std::vector<Entity> RegionInstancer::InstanceBuildings(
     ECS& ecs, const BuildingPieces& pieces, Entity source,
     const std::filesystem::path& root, const Worldgen::TextureInput* planet,
     const std::string& stage) {
   Diagnostics::ScopedSection section("Buildings");
+  const auto build = StartBuildings(pieces, root, planet, stage);
   std::vector<Entity> entities;
-  if (!pieces.models.empty()) {
-    auto [entity, transform] = ecs.CreateEntity("Building pieces", source);
-    auto& set = ecs.Add<InstancedMeshComponent>(entity);
-    for (const auto& [model, placed] : pieces.models) {
-      const uint32_t first = static_cast<uint32_t>(set.locals_.size());
-      set.locals_.insert(set.locals_.end(), placed.matrices.begin(),
-                         placed.matrices.end());
-      set.anchors_.insert(set.anchors_.end(), placed.anchors.begin(),
-                          placed.anchors.end());
-      for (const auto& [mesh, material] :
-           ModelEntityFactory::Meshes(model, root)) {
-        InstancedMeshComponent::Part part;
-        part.mesh = mesh;
-        part.material = material;
-        part.first = first;
-        part.count = static_cast<uint32_t>(placed.matrices.size());
-        set.parts_.push_back(part);
-      }
-    }
-    ecs.Add<ProceduralInstanceComponent>(entity, source);
-    auto& sources = ecs.Add<InstanceSourceComponent>(entity);
-    sources.sources_ = pieces.sources;
-    sources.stage_ = stage;
-    entities.push_back(entity);
-  }
-  for (size_t i = 0; i < pieces.objects.size(); ++i) {
-    const BuildingPieces::Object& object = pieces.objects[i];
-    const Entity entity =
-        CreateObject(ecs, object.id, source, object.seed, root, planet);
-    if (entity == entt::null)
-      continue;
-    std::array<float, 16> rows;
-    std::memcpy(rows.data(), glm::value_ptr(object.matrix), sizeof(rows));
-    _SetTransform(ecs.Get<TransformComponent>(entity), rows);
-    ecs.Add<ProceduralInstanceComponent>(entity, source);
-    // A piece of its building: edits on it are on the building
-    auto& sources = ecs.Add<InstanceSourceComponent>(entity);
-    sources.sources_.push_back(pieces.sources[pieces.object_sources[i]]);
-    sources.stage_ = stage;
-    entities.push_back(entity);
-  }
+  std::vector<std::string> missing;
+  PointInstancer::Make(ecs, source, *build, entities, missing,
+                       [] { return true; });
   return entities;
 }
 

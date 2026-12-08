@@ -14,7 +14,6 @@
 #include "engine/ecs/components/mesh_owner_component.h"
 #include "engine/ecs/components/mesh_renderer_component.h"
 #include "engine/ecs/components/procedural_instance_component.h"
-#include "engine/paging/frame_budget.h"
 #include "engine/paging/jobs.h"
 #include "engine/pcg/pcg_engine.h"
 #include "engine/pcg/procworld/instancing/region_instancer.h"
@@ -101,6 +100,44 @@ std::optional<Worldgen::TextureInput> _Textures(const PCG::Point& point) {
     return std::nullopt;
   return input;
 }
+
+// Each placement's plan: what kind of source it is
+std::vector<PointInstancer::Plan> _Plans(
+    const std::vector<PointInstancer::Placement>& placements,
+    const std::filesystem::path& root) {
+  std::vector<PointInstancer::Plan> plans(placements.size());
+  std::map<std::string, bool> animated;
+  for (size_t at = 0; at < placements.size(); at++) {
+    const std::string& id = placements[at].id;
+    PointInstancer::Plan& plan = plans[at];
+    if (id.rfind(kProcmodel, 0) == 0) {
+      plan.descriptor = (root / id.substr(std::strlen(kProcmodel))).string();
+    } else if (id.rfind(kVoxel, 0) == 0) {
+      plan.voxel = (root / id.substr(std::strlen(kVoxel))).string();
+    } else if (!id.empty()) {
+      auto [it, added] = animated.try_emplace(id);
+      if (added)
+        it->second = ModelEntityFactory::Animated(id, root);
+      plan.animated = it->second;
+    }
+  }
+  return plans;
+}
+
+// Rows of x, y, z axes and the translation as local TRS
+void _SetTransform(TransformComponent& transform, const glm::mat4& m) {
+  const glm::vec3 scale(glm::length(glm::vec3(m[0])),
+                        glm::length(glm::vec3(m[1])),
+                        glm::length(glm::vec3(m[2])));
+  const glm::mat3 rotation(glm::vec3(m[0]) / scale.x,
+                           glm::vec3(m[1]) / scale.y,
+                           glm::vec3(m[2]) / scale.z);
+  transform.position_ = glm::vec3(m[3]);
+  transform.rotation_ = glm::quat_cast(rotation);
+  transform.euler_angles_ = glm::degrees(glm::eulerAngles(transform.rotation_));
+  transform.scale_ = scale;
+  transform.modified_ = true;
+}
 }  // namespace
 
 std::string PointInstancer::ModelOf(const PCG::Point& point,
@@ -122,32 +159,41 @@ std::string PointInstancer::ModelOf(const PCG::Point& point,
 }
 
 std::shared_ptr<PointInstancer::Build> PointInstancer::Start(
+    std::vector<Placement> placements, Options options, ObjectModels models,
+    const std::filesystem::path& root,
+    std::vector<InstanceSourceComponent::Source> objects) {
+  auto build = std::make_shared<Build>();
+  build->tagged.resize(objects.size());
+  build->objects = std::move(objects);
+  build->plans = _Plans(placements, root);
+  build->placements = std::move(placements);
+  build->options = std::move(options);
+  build->work.models = std::move(models);
+  build->root = root;
+  return build;
+}
+
+std::shared_ptr<PointInstancer::Build> PointInstancer::Start(
     std::vector<PCG::Point> points, const Models& models,
     const std::filesystem::path& root) {
-  auto build = std::make_shared<Build>();
+  std::vector<Placement> placements(points.size());
+  for (size_t at = 0; at < points.size(); at++)
+    placements[at] = {ModelOf(points[at], models), _Matrix(points[at]),
+                      _Seed(points[at]), {}, 0.0f, 0.0f, at};
+  auto build = Start(std::move(placements), {}, {}, root);
   build->points = std::move(points);
-  build->root = root;
   auto& procmodel = EngineContext::PCG().GetProcModel();
-  for (size_t at = 0; at < build->points.size(); at++) {
-    Plan plan;
-    plan.id = ModelOf(build->points[at], models);
-    if (plan.id.rfind(kProcmodel, 0) == 0) {
-      plan.descriptor =
-          (root / plan.id.substr(std::strlen(kProcmodel))).string();
-      plan.archetype = procmodel.LoadedArchetype(plan.descriptor);
-    } else if (plan.id.rfind(kVoxel, 0) == 0) {
-      plan.voxel = (root / plan.id.substr(std::strlen(kVoxel))).string();
-    } else if (!plan.id.empty() && !ModelEntityFactory::Animated(plan.id, root)) {
-      plan.instanced = true;
-      build->batches[plan.id].push_back(at);
-    }
-    build->plans.push_back(std::move(plan));
-  }
+  // Those loaded already (looked up here: the main thread adds them)
+  std::vector<std::shared_ptr<const ProcModel::ProcModelResource>> archetypes(
+      build->plans.size());
+  for (size_t at = 0; at < build->plans.size(); at++)
+    if (!build->plans[at].descriptor.empty())
+      archetypes[at] = procmodel.LoadedArchetype(build->plans[at].descriptor);
   build->working = Jobs::Submit(
-      [plans = build->plans, points = build->points,
+      [plans = build->plans, placements = build->placements,
+       points = build->points, archetypes = std::move(archetypes),
        size = models.texture_size, &procmodel]() mutable {
         Work work;
-        work.instances.resize(plans.size());
         // The voxel models: each content read once, the models made on the
         // idle workers too
         std::map<std::string, std::optional<Worldgen::SystemContent>> contents;
@@ -170,36 +216,40 @@ std::shared_ptr<PointInstancer::Build> PointInstancer::Start(
               content->second)
             work.voxels[at] = _Voxel(points[at], *content->second);
         });
+        // The procmodels not loaded yet read, each placement's instance
+        // generated
         for (size_t at = 0; at < plans.size(); at++) {
-          Plan& plan = plans[at];
+          const Plan& plan = plans[at];
           if (Jobs::Stopping())
             return Work();
           if (plan.descriptor.empty())
             continue;
-          if (!plan.archetype) {
+          if (!archetypes[at]) {
             auto it = work.read.find(plan.descriptor);
             if (it == work.read.end())
               it = work.read
                        .emplace(plan.descriptor,
                                 procmodel.ReadArchetype(plan.descriptor))
                        .first;
-            plan.archetype = it->second;
+            archetypes[at] = it->second;
           }
-          if (plan.archetype)
-            work.instances[at] =
-                procmodel.Generate(*plan.archetype, _Seed(points[at]));
+          auto [it, added] = work.models.try_emplace(
+              {placements[at].id, placements[at].seed});
+          if (added && archetypes[at])
+            it->second =
+                procmodel.Generate(*archetypes[at], placements[at].seed);
         }
         // The textures on the idle workers too; an image several sets share
         // is left to the set that claims it first
         ProcModel::Subsystem::TextureClaims claims;
         work.textures.resize(plans.size());
         Jobs::ForEach(plans.size(), [&](size_t at) {
-          if (Jobs::Stopping() || !plans[at].archetype)
+          if (Jobs::Stopping() || !archetypes[at])
             return;
           if (const auto input = _Textures(points[at]))
             work.textures[at] = procmodel.PrepareTextures(
-                plans[at].descriptor, plans[at].archetype->GetDescriptor(),
-                *input, size, &claims);
+                plans[at].descriptor, archetypes[at]->GetDescriptor(), *input,
+                size, &claims);
         });
         return work;
       });
@@ -208,7 +258,9 @@ std::shared_ptr<PointInstancer::Build> PointInstancer::Start(
 
 bool PointInstancer::Make(ECS& ecs, Entity source, Build& build,
                           std::vector<Entity>& made,
-                          std::vector<std::string>& missing) {
+                          std::vector<std::string>& missing,
+                          const std::function<bool()>& more,
+                          std::vector<size_t>* placed) {
   auto& procmodel = EngineContext::PCG().GetProcModel();
   if (build.working.valid()) {
     if (build.working.wait_for(std::chrono::seconds(0)) !=
@@ -222,83 +274,140 @@ bool PointInstancer::Make(ECS& ecs, Entity source, Build& build,
         procmodel.StoreTextureImages(*textures);
   }
   const auto miss = [&](const std::string& id) {
+    build.failed.insert(id);
     if (std::find(missing.begin(), missing.end(), id) == missing.end())
       missing.push_back(id);
   };
-  const auto tag = [&](Entity entity, const std::string& id,
-                       const std::vector<size_t>& at) {
-    auto& sources = ecs.Add<InstanceSourceComponent>(entity);
-    for (const size_t i : at) {
-      const PCG::Point& point = build.points[i];
-      sources.sources_.push_back(
-          {point.position, id, _Seed(point), {}, _Matrix(point)});
-    }
-    ecs.Add<ProceduralInstanceComponent>(entity, source);
-    made.push_back(entity);
-  };
+  const Worldgen::TextureInput* textures = build.options.textures;
 
-  if (!FrameBudget::More())
+  if (!more())
     return false;
-  const FrameBudget::Spend spend;
   // The procmodels read, their meshes uploaded within the budget
-  while (!build.work.read.empty() && FrameBudget::More()) {
+  while (!build.work.read.empty() && more()) {
     const auto read = build.work.read.begin();
     if (read->second) {
       read->second->GetGraph().UploadMeshes(FrameBudget::Left());
       if (!read->second->GetGraph().Uploaded())
         return false;
     }
-    const auto archetype =
-        procmodel.AddArchetype(read->first, std::move(read->second));
-    for (Plan& plan : build.plans)
-      if (plan.descriptor == read->first)
-        plan.archetype = archetype;
+    procmodel.AddArchetype(read->first, std::move(read->second));
     build.work.read.erase(read);
   }
-  // A batch per model
-  while (!build.batches.empty() && FrameBudget::More()) {
-    const auto batch = build.batches.begin();
-    const std::string& id = batch->first;
-    const auto meshes = ModelEntityFactory::Meshes(id, build.root);
-    if (meshes.empty()) {
-      miss(id);
-    } else {
-      auto [entity, transform] = ecs.CreateEntity(
-          std::filesystem::path(id).filename().string(), source);
-      auto& set = ecs.Add<InstancedMeshComponent>(entity);
-      for (const auto& [mesh, material] : meshes) {
-        InstancedMeshComponent::Part part;
-        part.mesh = mesh;
-        part.material = material;
-        part.first = static_cast<uint32_t>(set.locals_.size());
-        part.count = static_cast<uint32_t>(batch->second.size());
-        set.parts_.push_back(part);
-        for (const size_t at : batch->second) {
-          set.locals_.push_back(_Matrix(build.points[at]));
-          set.anchors_.push_back(build.points[at].position);
-        }
-      }
-      tag(entity, id, batch->second);
-    }
-    build.batches.erase(batch);
-  }
-  // An entity per point for the rest
-  while (build.made < build.points.size() && FrameBudget::More()) {
+  if (!build.work.read.empty())
+    return false;
+
+  while (build.made < build.placements.size() && more()) {
     const size_t at = build.made++;
-    Plan& plan = build.plans[at];
-    if (plan.id.empty() || plan.instanced)
+    const Placement& placement = build.placements[at];
+    const Plan& plan = build.plans[at];
+    const std::string& id = placement.id;
+    if (id.empty() || build.failed.count(id))
       continue;
-    const PCG::Point& point = build.points[at];
+    const PCG::Point* point =
+        placement.point < build.points.size() ? &build.points[placement.point]
+                                              : nullptr;
+    const bool piece = placement.object >= 0 &&
+                       placement.object < static_cast<int>(build.objects.size());
+    const InstanceSourceComponent::Source tag =
+        piece ? build.objects[placement.object]
+              : InstanceSourceComponent::Source{glm::vec3(placement.matrix[3]),
+                                                id,
+                                                placement.seed,
+                                                placement.key,
+                                                placement.matrix,
+                                                build.options.cell};
+    const glm::vec3 origin = tag.anchor;
+    // An instanced one's source, once per object
+    const auto tag_instanced = [&] {
+      if (!piece)
+        build.sources.push_back(tag);
+      else if (!build.tagged[placement.object]) {
+        build.tagged[placement.object] = true;
+        build.sources.push_back(tag);
+      }
+    };
+
+    // Instanced: its parts gathered for the set
+    const auto place = [&](const Mesh* mesh, MaterialHandle material,
+                           const glm::mat4& local, float from, float until,
+                           float blend) {
+      auto& placed = build.instances[{mesh, material, placement.fade_start,
+                                      placement.fade_end, from, until, blend}];
+      placed.matrices.push_back(placement.matrix * local);
+      placed.anchors.push_back(origin);
+    };
+    const bool own_textures =
+        placement.entity ||
+        (at < build.work.textures.size() && build.work.textures[at]);
+    if (!plan.descriptor.empty() && !own_textures) {
+      auto [it, added] = build.imposters.try_emplace(plan.descriptor);
+      if (added) {
+        it->second = procmodel.Imposter(plan.descriptor, textures);
+        if (it->second)
+          build.owned.push_back(it->second);
+      }
+      // Its meshes, up to the imposter's distance once its card is baked
+      if (const auto* imposter = it->second.get()) {
+        const bool card = imposter->imposter->Baked();
+        const float distance = card ? imposter->distance : 0.0f;
+        const float blend = card ? imposter->blend : 0.0f;
+        const auto& variants = imposter->imposter->Variants();
+        const size_t variant = placement.seed % variants.size();
+        for (const Imposter::Part& part : variants[variant])
+          place(part.mesh, part.material, part.matrix, 0.0f, distance, blend);
+        if (card)
+          place(imposter->imposter->Card(),
+                imposter->imposter->Material(variant), glm::mat4(1.0f),
+                distance, 0.0f, blend);
+        tag_instanced();
+        continue;
+      }
+    }
+    const auto generated = build.work.models.find({id, placement.seed});
+    if (!plan.descriptor.empty() && generated != build.work.models.end() &&
+        !generated->second) {
+      miss(id);
+      continue;
+    }
+    if (!plan.descriptor.empty() && !own_textures &&
+        generated != build.work.models.end()) {
+      std::shared_ptr<const ProcModel::Subsystem::DeformedMeshes> deformed;
+      if (const auto parts = procmodel.InstanceParts(
+              plan.descriptor, *generated->second, textures, &deformed)) {
+        for (const ProcModel::ModelInstantiator::Part& part : *parts)
+          place(part.mesh, part.material, part.matrix, 0.0f, 0.0f, 0.0f);
+        if (deformed)
+          build.owned.push_back(std::move(deformed));
+        tag_instanced();
+        continue;
+      }
+    }
+    if (plan.descriptor.empty() && plan.voxel.empty() && !plan.animated &&
+        !placement.entity) {
+      auto [it, added] = build.meshes.try_emplace(id);
+      if (added)
+        it->second = ModelEntityFactory::Meshes(id, build.root);
+      if (it->second.empty()) {
+        miss(id);
+        continue;
+      }
+      for (const auto& [mesh, material] : it->second)
+        place(mesh, material, glm::mat4(1.0f), 0.0f, 0.0f, 0.0f);
+      tag_instanced();
+      continue;
+    }
+
+    // An entity of its own
     Entity entity = entt::null;
     if (!plan.voxel.empty()) {
-      if (build.work.voxels[at]) {
+      if (at < build.work.voxels.size() && build.work.voxels[at]) {
         const RegionMeshData& data = *build.work.voxels[at];
         auto mesh = std::make_shared<Mesh>(
             data.vertices.data(), static_cast<uint32_t>(data.vertices.size()),
             RegionMeshData::Layout(), data.indices);
         if (!build.voxel_look)
           build.voxel_look = _VoxelLook();
-        entity = std::get<0>(ecs.CreateEntity(point.name, source));
+        entity = std::get<0>(ecs.CreateEntity(id, source));
         auto& renderer = ecs.Add<MeshRendererComponent>(entity);
         renderer.mesh_ = mesh.get();
         renderer.material_ =
@@ -309,34 +418,86 @@ bool PointInstancer::Make(ECS& ecs, Entity source, Build& build,
         build.work.voxels[at].reset();
       }
     } else if (plan.descriptor.empty()) {
-      entity = RegionInstancer::CreateObject(ecs, plan.id, source, _Seed(point),
+      entity = RegionInstancer::CreateObject(ecs, id, source, placement.seed,
                                              build.root);
-    } else if (plan.archetype && build.work.instances[at]) {
-      auto& textures = build.work.textures[at];
-      const std::vector<MaterialHandle>* materials =
-          textures ? procmodel.ApplyTextures(plan.descriptor, *plan.archetype,
-                                             std::move(*textures))
-                   : nullptr;
+    } else if (generated == build.work.models.end()) {
       entity = procmodel
-                   .Instantiate(*build.work.instances[at], *plan.archetype,
-                                source, materials)
+                   .SpawnInstance(plan.descriptor, placement.seed, source,
+                                  textures)
+                   .root;
+    } else if (at < build.work.textures.size() && build.work.textures[at]) {
+      const auto archetype = procmodel.LoadedArchetype(plan.descriptor);
+      const std::vector<MaterialHandle>* materials =
+          archetype ? procmodel.ApplyTextures(plan.descriptor, *archetype,
+                                              std::move(*build.work.textures[at]))
+                    : nullptr;
+      if (archetype)
+        entity =
+            procmodel
+                .Instantiate(*generated->second, *archetype, source, materials)
+                .root;
+    } else {
+      entity = procmodel
+                   .SpawnInstance(plan.descriptor, *generated->second, source,
+                                  textures)
                    .root;
     }
     if (entity == entt::null) {
-      miss(plan.id);
+      miss(id);
       continue;
     }
     auto& transform = ecs.Get<TransformComponent>(entity);
-    transform.name_ = point.name;
-    transform.position_ = point.position;
-    transform.rotation_ = point.rotation;
-    transform.euler_angles_ = glm::degrees(glm::eulerAngles(point.rotation));
-    transform.scale_ = point.scale;
-    transform.modified_ = true;
-    tag(entity, plan.id, {at});
+    if (point) {
+      transform.name_ = point->name;
+      transform.position_ = point->position;
+      transform.rotation_ = point->rotation;
+      transform.euler_angles_ = glm::degrees(glm::eulerAngles(point->rotation));
+      transform.scale_ = point->scale;
+      transform.modified_ = true;
+    } else {
+      _SetTransform(transform, placement.matrix);
+    }
+    ecs.Add<ProceduralInstanceComponent>(entity, source);
+    auto& sources = ecs.Add<InstanceSourceComponent>(entity);
+    sources.sources_.push_back(tag);
+    sources.stage_ = build.options.stage;
+    made.push_back(entity);
+    if (placed)
+      placed->push_back(at);
   }
-  return build.work.read.empty() && build.batches.empty() &&
-         build.made == build.points.size();
+  if (build.made < build.placements.size())
+    return false;
+
+  // The instanced ones' set, once all are gathered
+  if (!build.instances.empty()) {
+    auto [entity, transform] = ecs.CreateEntity(build.options.name, source);
+    auto& set = ecs.Add<InstancedMeshComponent>(entity);
+    for (auto& [key, placed] : build.instances) {
+      InstancedMeshComponent::Part part;
+      std::tie(part.mesh, part.material, part.fade_start, part.fade_end,
+               part.from, part.until, part.blend) = key;
+      part.first = static_cast<uint32_t>(set.locals_.size());
+      part.count = static_cast<uint32_t>(placed.matrices.size());
+      set.parts_.push_back(part);
+      set.locals_.insert(set.locals_.end(), placed.matrices.begin(),
+                         placed.matrices.end());
+      set.anchors_.insert(set.anchors_.end(), placed.anchors.begin(),
+                          placed.anchors.end());
+    }
+    if (!build.owned.empty())
+      ecs.Add<MeshOwnerComponent>(entity).meshes_ = std::move(build.owned);
+    auto& sources = ecs.Add<InstanceSourceComponent>(entity);
+    sources.sources_ = std::move(build.sources);
+    sources.stage_ = build.options.stage;
+    ecs.Add<ProceduralInstanceComponent>(entity, source);
+    build.instances.clear();
+    build.owned.clear();
+    build.sources.clear();
+    made.push_back(entity);
+    if (placed)
+      placed->push_back(SIZE_MAX);
+  }
+  return true;
 }
 
 }  // namespace ProcWorld
