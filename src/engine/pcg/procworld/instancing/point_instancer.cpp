@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <fstream>
+#include <sstream>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -9,17 +11,25 @@
 #include "engine/context/engine_context.h"
 #include "engine/ecs/components/instance_source_component.h"
 #include "engine/ecs/components/instanced_mesh_component.h"
+#include "engine/ecs/components/mesh_owner_component.h"
+#include "engine/ecs/components/mesh_renderer_component.h"
 #include "engine/ecs/components/procedural_instance_component.h"
 #include "engine/paging/frame_budget.h"
 #include "engine/paging/jobs.h"
 #include "engine/pcg/pcg_engine.h"
 #include "engine/pcg/procworld/instancing/region_instancer.h"
+#include "engine/pcg/procworld/terrain_look.h"
+#include "engine/renderer/material/material_registry.h"
+#include "engine/renderer/material/terrain_material.h"
 #include "engine/scene/model_entity_factory.h"
+
+#include "api/star_system.h"
 
 namespace ProcWorld {
 
 namespace {
 constexpr const char* kProcmodel = "procmodel:";
+constexpr const char* kVoxel = "voxel:";
 
 uint64_t _Seed(const PCG::Point& point) {
   const auto it = point.attributes.find("seed");
@@ -34,6 +44,52 @@ glm::mat4 _Matrix(const PCG::Point& point) {
   return glm::translate(glm::mat4(1.0f), point.position) *
          glm::mat4_cast(point.rotation) *
          glm::scale(glm::mat4(1.0f), point.scale);
+}
+
+int64_t _Int(const PCG::Point& point, const char* name) {
+  const auto it = point.attributes.find(name);
+  return it != point.attributes.end() && it->is_number() ? it->get<int64_t>()
+                                                         : 0;
+}
+
+// The point's voxel asteroid, meshed: from its "seed", "size" and "material"
+// with the content's rules; none when it has no vertices
+std::optional<RegionMeshData> _Voxel(const PCG::Point& point,
+                                     const Worldgen::SystemContent& content) {
+  const Worldgen::VoxelRegionPick pick{static_cast<int>(_Int(point, "size")),
+                                       static_cast<int>(_Int(point, "material")),
+                                       _Seed(point)};
+  std::vector<Worldgen::TerrainVertex> vertices;
+  if (pick.size <= 0 ||
+      !Worldgen::MakeAsteroidMesh(pick, content.asteroid_voxels,
+                                  content.asteroid_mesh, vertices) ||
+      vertices.empty())
+    return std::nullopt;
+  // About its centre: the terrain shader's up is away from it
+  return RegionMesher(vertices, glm::vec3(0.0f)).Generate();
+}
+
+// The voxel models' terrain material (the default look), released with its
+// last model
+struct VoxelLook {
+  MaterialHandle material = INVALID_MATERIAL;
+  bgfx::TextureHandle constants = BGFX_INVALID_HANDLE;
+  ~VoxelLook() {
+    if (material != INVALID_MATERIAL)
+      MaterialRegistry::Instance().Unregister(material);
+    if (bgfx::isValid(constants))
+      bgfx::destroy(constants);
+  }
+};
+
+std::shared_ptr<const VoxelLook> _VoxelLook() {
+  const TerrainMaterialData data = DefaultTerrainLook();
+  const TerrainTileImages images;
+  auto look = std::make_shared<VoxelLook>();
+  look->constants = TerrainMaterial::CreateTileConstants(data, images);
+  look->material = MaterialRegistry::Instance().Register(
+      TerrainMaterial::Build(data, look->constants, images.texture));
+  return look;
 }
 
 // The point's texture input; none without a "textures" attribute that reads
@@ -79,6 +135,8 @@ std::shared_ptr<PointInstancer::Build> PointInstancer::Start(
       plan.descriptor =
           (root / plan.id.substr(std::strlen(kProcmodel))).string();
       plan.archetype = procmodel.LoadedArchetype(plan.descriptor);
+    } else if (plan.id.rfind(kVoxel, 0) == 0) {
+      plan.voxel = (root / plan.id.substr(std::strlen(kVoxel))).string();
     } else if (!plan.id.empty() && !ModelEntityFactory::Animated(plan.id, root)) {
       plan.instanced = true;
       build->batches[plan.id].push_back(at);
@@ -90,6 +148,28 @@ std::shared_ptr<PointInstancer::Build> PointInstancer::Start(
        size = models.texture_size, &procmodel]() mutable {
         Work work;
         work.instances.resize(plans.size());
+        // The voxel models: each content read once, the models made on the
+        // idle workers too
+        std::map<std::string, std::optional<Worldgen::SystemContent>> contents;
+        for (const Plan& plan : plans) {
+          if (plan.voxel.empty() || contents.count(plan.voxel))
+            continue;
+          std::ifstream file(plan.voxel);
+          std::stringstream text;
+          text << file.rdbuf();
+          Worldgen::SystemContent content;
+          contents[plan.voxel] =
+              file && Worldgen::Json::LoadSystemContent(text.str(), content)
+                  ? std::optional(std::move(content))
+                  : std::nullopt;
+        }
+        work.voxels.resize(plans.size());
+        Jobs::ForEach(plans.size(), [&](size_t at) {
+          const auto content = contents.find(plans[at].voxel);
+          if (!Jobs::Stopping() && content != contents.end() &&
+              content->second)
+            work.voxels[at] = _Voxel(points[at], *content->second);
+        });
         for (size_t at = 0; at < plans.size(); at++) {
           Plan& plan = plans[at];
           if (Jobs::Stopping())
@@ -210,7 +290,25 @@ bool PointInstancer::Make(ECS& ecs, Entity source, Build& build,
       continue;
     const PCG::Point& point = build.points[at];
     Entity entity = entt::null;
-    if (plan.descriptor.empty()) {
+    if (!plan.voxel.empty()) {
+      if (build.work.voxels[at]) {
+        const RegionMeshData& data = *build.work.voxels[at];
+        auto mesh = std::make_shared<Mesh>(
+            data.vertices.data(), static_cast<uint32_t>(data.vertices.size()),
+            RegionMeshData::Layout(), data.indices);
+        if (!build.voxel_look)
+          build.voxel_look = _VoxelLook();
+        entity = std::get<0>(ecs.CreateEntity(point.name, source));
+        auto& renderer = ecs.Add<MeshRendererComponent>(entity);
+        renderer.mesh_ = mesh.get();
+        renderer.material_ =
+            std::static_pointer_cast<const VoxelLook>(build.voxel_look)
+                ->material;
+        ecs.Add<MeshOwnerComponent>(entity).meshes_ = {mesh,
+                                                       build.voxel_look};
+        build.work.voxels[at].reset();
+      }
+    } else if (plan.descriptor.empty()) {
       entity = RegionInstancer::CreateObject(ecs, plan.id, source, _Seed(point),
                                              build.root);
     } else if (plan.archetype && build.work.instances[at]) {

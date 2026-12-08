@@ -240,6 +240,42 @@ void TestSpawner() {
     std::vector<PCG::Point> asteroids;
     assert(system.Build(example, asteroids, error) && !asteroids.empty() &&
            asteroids.size() == built.asteroids.size());
+    // Its voxel asteroid grid: a point per filled cell with what a "voxel:"
+    // model makes it from; the grid settings read back the same
+    assert(std::find(outputs.begin(), outputs.end(), "voxel_asteroids") !=
+           outputs.end());
+    system.output = "voxel_asteroids";
+    system.grid_seed = 7;
+    system.grid_centre[1] = 2;
+    const auto again = ProcWorld::CreatePointSource(system.Write());
+    assert(again->Write() == system.Write());
+    std::vector<PCG::Point> voxels;
+    assert(system.Build(example, voxels, error) && !voxels.empty());
+    const auto grid = Worldgen::BuildVoxelAsteroids(
+        read, built, system.grid_seed, system.asteroid_level,
+        system.grid_centre);
+    assert(voxels.size() == grid.size());
+    std::set<int> cells;
+    for (size_t i = 0; i < voxels.size(); ++i) {
+      const PCG::Point& voxel = voxels[i];
+      assert(voxel.attributes.at("seed").get<uint64_t>() == grid[i].pick.seed);
+      cells.insert(voxel.attributes.at("cell").get<int>());
+      // Turned as the grid turns it: its rotation takes x to the matrix's
+      const float* m = grid[i].matrix.m;
+      assert(glm::length(voxel.rotation * glm::vec3(1, 0, 0) -
+                         glm::normalize(glm::vec3(m[0], m[1], m[2]))) < 1e-4f);
+    }
+    assert(cells.size() == voxels.size());
+    std::vector<Worldgen::TerrainVertex> mesh;
+    assert(Worldgen::MakeAsteroidMesh(
+               {voxels[0].attributes.at("size").get<int>(),
+                voxels[0].attributes.at("material").get<int>(),
+                voxels[0].attributes.at("seed").get<uint64_t>()},
+               read.asteroid_voxels, read.asteroid_mesh, mesh) &&
+           !mesh.empty());
+    std::cout << voxels.size() << " voxel asteroids, the first "
+              << mesh.size() << " vertices\n";
+    system.output = "asteroids";
     // A set the content doesn't have
     std::filesystem::create_directories(root / "worldgen");
     nlohmann::json bare =

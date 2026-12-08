@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include "engine/ecs/world.h"
+#include "engine/pcg/procworld/region_mesher.h"
 #include "engine/pcg/points/point_source.h"
 #include "engine/pcg/procmodel/procmodel.h"
 
@@ -26,7 +27,11 @@ namespace ProcWorld {
 // InstancedMeshComponent per model, its meshes at every point. A procmodel
 // (its parts from the point's "seed", its procedural textures from its
 // "textures", worldgen's TextureInput as JSON) or an animated model is an
-// entity per point. All are children of `source`, tagged
+// entity per point. So is a voxel model ("voxel:<system content JSON>"): a
+// voxel asteroid of the content's rules from the point's "seed", "size" and
+// "material", meshed as terrain; its entity keeps its mesh and the terrain
+// material the build's voxel models share. All are children of `source`,
+// tagged
 // ProceduralInstanceComponent, with an InstanceSourceComponent naming what
 // each point was made from.
 // In two steps, so only the last runs on the main thread and it can be
@@ -34,6 +39,8 @@ namespace ProcWorld {
 // loaded yet, picking parts and compositing textures to a worker; Make
 // uploads and makes them within the frame budget (FrameBudget)
 // TODO: draw distances and imposters, as RegionInstancer's objects have
+// TODO: a voxel model's terrain look from the spawner's settings, not the
+// default
 class PointInstancer {
 public:
   struct Models {
@@ -60,6 +67,7 @@ public:
   struct Plan {
     std::string id;          // the model source; empty: none
     std::string descriptor;  // a procmodel's descriptor path
+    std::string voxel;       // a voxel model's system content path
     std::shared_ptr<const ProcModel::ProcModelResource> archetype;
     bool instanced = false;  // drawn in its model's batch
   };
@@ -71,6 +79,7 @@ public:
         read;
     std::vector<std::optional<ProcModel::InstanceData>> instances;
     std::vector<std::optional<ProcModel::Subsystem::TextureSet>> textures;
+    std::vector<std::optional<RegionMeshData>> voxels;  // made, meshed
   };
   struct Build {
     std::vector<PCG::Point> points;
@@ -79,6 +88,7 @@ public:
     std::future<Work> working;
     Work work;
     std::map<std::string, std::vector<size_t>> batches;  // points, by model
+    std::shared_ptr<const void> voxel_look;  // the voxel models' material
     size_t made = 0;  // points past
   };
 };

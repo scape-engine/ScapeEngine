@@ -22,6 +22,7 @@ notice with a fix. Same idea as UE's `EditCondition` and Unity's `HelpBox`.
 
 - Spawner: template + components, neither set, generator-only fields, bindings that do nothing
 - Spawner Instances: a model row per value of Models By; no point with that attribute; the source's Points list is its content's sets; Value Is Model greyed until Models By is chosen, and the table hidden while it is on
+- Spawner StarSystem source: Grid Seed, Asteroid Level and Grid Centre greyed unless Points is voxel_asteroids
 - Directional Light: clamp fades, Reference Distance greyed out off a system, another light is the sky's sun, a system sun not lighting the camera's planet, shadow placeholders
 - Spin / Orbit / Look At: off, period 0
 - Skylight: extra sky lights ignored

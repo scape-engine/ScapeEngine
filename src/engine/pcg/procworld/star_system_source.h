@@ -12,7 +12,8 @@ namespace ProcWorld {
 // The star system at an address (worldgen's BuildSystem over the system
 // content, JSON, project-relative), the star at the origin. Its outputs are
 // the content's: "planets" and "suns", then "space_pois", "station" and
-// "asteroids" when the content has their rules.
+// "asteroids" when the content has their rules, and
+// "voxel_asteroids" when it has a voxel asteroid grid.
 // "planets": one point per planet slot at its orbit position. Each point's
 // attributes: "seed", "size",
 // "parent" (a moon's planet slot; -1: a planet), "radius" (its orbit
@@ -33,7 +34,11 @@ namespace ProcWorld {
 // "warp_in" (where a traveller arrives, [x, y, z]).
 // "asteroids": one per asteroid of the ring and the surround, with "index"
 // and "data" (what an instance reads: two random rotations, a seed-like value
-// and the scale)
+// and the scale).
+// "voxel_asteroids": one per filled cell of the voxel asteroid grid about
+// `grid_centre` (a viewer's cell), turned as the grid turns it, with "seed",
+// "size" (its region's scale), "material" and "cell": what a "voxel:" model
+// makes it from
 class StarSystemSource : public PCG::PointSource {
 public:
   std::string Type() const override { return "StarSystem"; }
@@ -50,6 +55,11 @@ public:
 
   std::string content_path = "worldgen/system.json";
   Worldgen::SystemAddress address;
+  // The voxel asteroid grid's inputs: the reference game draws its grid seeds
+  // from a counter running through its session
+  uint64_t grid_seed = 0;
+  int asteroid_level = 1;  // 1, 2: more of the rare kind
+  int grid_centre[3] = {0, 0, 0};
 };
 
 }  // namespace ProcWorld

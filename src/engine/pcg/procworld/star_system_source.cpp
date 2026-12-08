@@ -24,6 +24,10 @@ nlohmann::json StarSystemSource::Write() const {
             {"z", address.z},
             {"galaxy", address.galaxy},
             {"index", address.index}}},
+          {"grid",
+           {{"seed", grid_seed},
+            {"level", asteroid_level},
+            {"centre", grid_centre}}},
           {"points", output}};
 }
 
@@ -36,6 +40,14 @@ void StarSystemSource::Read(const nlohmann::json& in) {
     address.galaxy = it->value("galaxy", address.galaxy);
     address.index = it->value("index", address.index);
   }
+  if (const auto it = in.find("grid"); it != in.end()) {
+    grid_seed = it->value("seed", grid_seed);
+    asteroid_level = it->value("level", asteroid_level);
+    const auto centre = it->find("centre");
+    if (centre != it->end() && centre->is_array() && centre->size() == 3)
+      for (int i = 0; i < 3; ++i)
+        grid_centre[i] = (*centre)[i].get<int>();
+  }
   output = in.value("points", output);
 }
 
@@ -45,6 +57,7 @@ constexpr const char* kSuns = "suns";
 constexpr const char* kPois = "space_pois";
 constexpr const char* kStation = "station";
 constexpr const char* kAsteroids = "asteroids";
+constexpr const char* kVoxelAsteroids = "voxel_asteroids";
 
 bool _Read(const std::filesystem::path& path, std::string& text,
            std::string& error) {
@@ -74,6 +87,9 @@ std::vector<std::string> StarSystemSource::Outputs(
         {kAsteroids, "asteroids"}})
     if (content.contains(section))
       outputs.push_back(output);
+  if (content.contains("asteroid_fields") &&
+      content.value("voxel_grid_side", 0) > 0)
+    outputs.push_back(kVoxelAsteroids);
   return outputs;
 }
 
@@ -157,6 +173,24 @@ bool StarSystemSource::Build(const std::filesystem::path& root,
                           {"data",
                            {asteroid.data[0], asteroid.data[1],
                             asteroid.data[2], asteroid.data[3]}}};
+    }
+    return true;
+  }
+  if (made == kVoxelAsteroids) {
+    for (const Worldgen::VoxelAsteroid& asteroid :
+         Worldgen::BuildVoxelAsteroids(content, system, grid_seed,
+                                       asteroid_level, grid_centre)) {
+      const float* m = asteroid.matrix.m;
+      PCG::Point& point = points.emplace_back();
+      point.name = "Voxel asteroid " + std::to_string(points.size());
+      point.position = {m[12], m[13], m[14]};
+      point.rotation = glm::normalize(glm::quat_cast(
+          glm::mat3(glm::make_vec3(m), glm::make_vec3(m + 4),
+                    glm::make_vec3(m + 8))));
+      point.attributes = {{"seed", asteroid.pick.seed},
+                          {"size", asteroid.pick.size},
+                          {"material", asteroid.pick.type},
+                          {"cell", asteroid.cell}};
     }
     return true;
   }

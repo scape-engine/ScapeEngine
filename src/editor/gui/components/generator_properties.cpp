@@ -1365,6 +1365,27 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
                                  ImGuiInputTextFlags_EnterReturnsTrue);
         },
         "The system's index in its region, from 1");
+    IMComponents::BeginDisabledIf(system->output != "voxel_asteroids",
+                                  "Points: voxel_asteroids");
+    changed |= IMComponents::Row(
+        "Grid Seed",
+        [&] {
+          ImGui::InputScalar("##grid_seed", ImGuiDataType_U64,
+                             &system->grid_seed);
+          return ImGui::IsItemDeactivatedAfterEdit();
+        },
+        "The voxel asteroid grid's seed (the reference game counts these "
+        "through its session)");
+    changed |= IMComponents::Slider("Asteroid Level", system->asteroid_level,
+                                    1, 2, "2: more of the rare kind");
+    changed |= IMComponents::Row(
+        "Grid Centre",
+        [&] {
+          return ImGui::InputInt3("##grid_centre", system->grid_centre,
+                                  ImGuiInputTextFlags_EnterReturnsTrue);
+        },
+        "The grid cell the voxel asteroids are about (a viewer's)");
+    IMComponents::EndDisabledIf();
   } else if (auto* fleet = dynamic_cast<ProcWorld::FleetSource*>(
                  spawner.source.get())) {
     changed |= _Path("Content", fleet->content_path,

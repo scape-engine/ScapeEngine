@@ -210,5 +210,77 @@
       8,
       16
     ]
-  }
+  },
+  "asteroid_materials": 3,
+  "asteroid_fields": {
+    "sets": [
+      {
+        "large": {
+          "cluster_spacing": 1000,
+          "noise_min": -1,
+          "noise_max": -1
+        }
+      }
+    ],
+    "rare_odds": [
+      0
+    ]
+  },
+  "asteroid_voxels": {
+    "step_min": 20,
+    "step_count": 5,
+    "offset1": 10,
+    "offset2": 5,
+    "frequency1": 0.002,
+    "frequency2": 0.008,
+    "weight1": 0.5,
+    "weight2": 0.1,
+    "radius": 0.25,
+    "falloff": 1.5,
+    "clamp": 2,
+    "core_above": 0.4,
+    "surface_material": 1,
+    "size_scale": 10,
+    "large_above": 0.9,
+    "large_scale": 4,
+    "size_base": 4,
+    "type_rare": 0.2,
+    "type_uncommon": 0.5,
+    "rare_type": 3,
+    "uncommon_type": 2,
+    "common_type": 1,
+    "columns": 12,
+    "layers": 10,
+    "width": 12,
+    "height": 10
+  },
+  "asteroid_mesh": {
+    "inside_at": 32768,
+    "density_scale": 1.5259021896696422e-05,
+    "density_centre": 0.5,
+    "density_gain": 1,
+    "below": 4294901760,
+    "materials": 4,
+    "material_tile": [
+      0,
+      1,
+      2,
+      3,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "min_uv_size": 16,
+    "origin_inset": 2
+  },
+  "voxel_grid_side": 3
 }
