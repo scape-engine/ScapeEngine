@@ -440,12 +440,13 @@ void SceneViewPipeline::RenderForwardNode(const Node::Context& context) {
   }
 
   // A changed sky is captured again, as UE recaptures on atmosphere edits:
-  // its settings, its sun, or the camera's height in it
+  // its settings, its space sky, its sun, or the camera's height in it
   const auto height = [](const AtmosphereView& view, glm::vec3 point) {
     return glm::length(point - view.centre) - view.settings.ground_radius_;
   };
   const bool sky_changed =
       !captured_sky_ || captured_sky_->settings != sky.settings ||
+      captured_sky_->space != sky.space ||
       captured_sky_->centre != sky.centre ||
       captured_sky_->sun_radiance != sky.sun_radiance ||
       glm::dot(captured_sky_->sun_direction, sky.sun_direction) < 0.99999f ||

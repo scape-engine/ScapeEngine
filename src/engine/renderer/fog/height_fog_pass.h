@@ -20,7 +20,9 @@ namespace HeightFog {
 
 // The enabled, shown fog whose sphere is nearest `viewpoint` (inside it: 0),
 // on the planet of the Sky Atmosphere on its entity, else its own
-// planet_radius_ with the ground at the entity; reads the world matrices
+// planet_radius_ with the ground at the entity; in space ground radius 0 at
+// the entity, nearer than any planet's sphere the viewer is outside of.
+// Reads the world matrices
 HeightFogView Gather(ECS& ecs, const glm::vec3& viewpoint);
 
 }  // namespace HeightFog

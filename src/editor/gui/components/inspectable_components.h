@@ -32,6 +32,7 @@ void DrawSpinComponent(Entity entity, SpinComponent& spin);
 void DrawOrbitComponent(Entity entity, OrbitComponent& orbit);
 void DrawSpreadComponent(Entity entity, SpreadComponent& spread);
 void DrawSkyDiskComponent(Entity entity, SkyDiskComponent& disk);
+void DrawSpaceSkyComponent(Entity entity, SpaceSkyComponent& space);
 void DrawLookAtComponent(Entity entity, LookAtComponent& look);
 void DrawViewerComponent(Entity entity, ViewerComponent& viewer);
 void DrawActivationComponent(Entity entity, ActivationComponent& activation);

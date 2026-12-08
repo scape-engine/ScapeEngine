@@ -16,6 +16,8 @@ void Skybox::Create(ShaderManager* ShaderManager) {
 
   // TODO: move uniform ownership to GraphicsRenderer
   _paramsUniform = bgfx::createUniform("u_parameters", bgfx::UniformType::Vec4);
+  space_uniform_ =
+      bgfx::createUniform("u_spaceSky", bgfx::UniformType::Vec4, 3);
   atmosphere_uniforms_.Create();
   _viewInvUniform = bgfx::createUniform("u_viewInv", bgfx::UniformType::Mat4);
   _projInvUniform = bgfx::createUniform("u_projInv", bgfx::UniformType::Mat4);
@@ -36,6 +38,7 @@ void Skybox::Destroy() {
   destroy(_skyIbh);
 
   destroy(_paramsUniform);
+  destroy(space_uniform_);
   destroy(_viewInvUniform);
   destroy(_projInvUniform);
   atmosphere_uniforms_.Destroy();
@@ -85,6 +88,20 @@ void Skybox::Submit(bgfx::ViewId viewId, const float* viewMatrix,
   const float parameters[4] = {params_.sun_angular_radius, params_.bloom,
                                params_.exposure, time};
   bgfx::setUniform(_paramsUniform, parameters);
+
+  // Behind the air: the space sky's gradient (none: black) and its stars
+  const SpaceSkyComponent space = view_.space.value_or(
+      SpaceSkyComponent{.gradient_ = {.base_ = glm::vec3(0.0f),
+                                      .toward_ = glm::vec3(0.0f),
+                                      .away_ = glm::vec3(0.0f)}});
+  const DirectionalGradient& gradient = space.gradient_;
+  const glm::vec3 base = gradient.base_ * space.intensity_;
+  const glm::vec3 toward = gradient.toward_ * space.intensity_;
+  const glm::vec3 away = gradient.away_ * space.intensity_;
+  const float space_sky[12] = {base.r,   base.g,   base.b,   gradient.power_,
+                               toward.r, toward.g, toward.b, space.stars_,
+                               away.r,   away.g,   away.b,   0.0f};
+  bgfx::setUniform(space_uniform_, space_sky, 3);
 
   // Display: tonemapped with sun disk; capture: linear, no sun disk
   const float output[4] = {capture ? 0.0f : 1.0f,

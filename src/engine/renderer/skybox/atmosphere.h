@@ -1,12 +1,14 @@
 #ifndef ATMOSPHERE_H
 #define ATMOSPHERE_H
 
+#include <optional>
 #include <vector>
 
 #include <bgfx/bgfx.h>
 #include <glm/glm.hpp>
 
 #include "engine/ecs/components/sky_atmosphere_component.h"
+#include "engine/ecs/components/space_sky_component.h"
 #include "engine/ecs/world.h"
 
 // The sky as seen from a viewpoint: the atmosphere nearest it and the sun
@@ -36,6 +38,9 @@ struct AtmosphereView {
   // The entity whose Spin turns this planet's lighting (its own day); none:
   // the suns' own cycles make the day
   Entity day = entt::null;
+
+  // The sky behind the air; none: black and the stars
+  std::optional<SpaceSkyComponent> space;
 };
 
 namespace Atmosphere {

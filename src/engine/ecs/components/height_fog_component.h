@@ -112,13 +112,17 @@ inline FogLayer HazeLayer() {
 // sits on the planet of a Sky Atmosphere on the same entity, else on a
 // planet of planet_radius_ with its ground at the entity. Its layers draw
 // with it in order (the first kMaxLayers enabled); by default the haze from
-// space it turns into. Lengths are in metres, colours linear. The defaults
-// are the reference game's on a lush planet at noon
+// space it turns into. In space (no planet) only its layers draw, on the
+// scene by its distance, with the viewer far above any ground. Lengths are
+// in metres, colours linear. The defaults are the reference game's on a
+// lush planet at noon
 // TODO: the haze of another planet than the fog's
 struct HeightFogComponent {
   static constexpr int kMaxLayers = 5;
 
   bool enabled_ = true;
+  // No planet: only the layers draw, their fade and far bands at their ends
+  bool space_ = false;
 
   // Distance fog
   glm::vec3 colour_ = glm::vec3(0.1103f, 0.17568f, 0.3237f);

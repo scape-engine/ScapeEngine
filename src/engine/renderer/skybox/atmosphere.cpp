@@ -182,6 +182,23 @@ AtmosphereView Gather(ECS& ecs, const glm::vec3& viewpoint) {
       planet = entity;
     }
   }
+  for (auto [entity, space] : ecs.View<SpaceSkyComponent>().each()) {
+    if (space.enabled_ && FadeSystem::Visibility(ecs, entity) > 0.0f) {
+      view.space = space;
+      break;
+    }
+  }
+  // In space with no atmosphere: no air, not the default one (its ground
+  // would hide the sky and the sun), and the viewer its centre, so the suns
+  // are seen, and light, from where the viewer is
+  if (planet == entt::null && view.space) {
+    view.centre = viewpoint;
+    view.settings.ground_radius_ = 0.0f;
+    view.settings.atmosphere_height_ = 0.0f;
+    view.settings.rayleigh_scattering_scale_ = 0.0f;
+    view.settings.mie_scattering_scale_ = 0.0f;
+    view.settings.mie_absorption_scale_ = 0.0f;
+  }
 
   // The planet's own day: a Spin turning its lighting, on its sky or an
   // entity it is under (the planet); its suns turn the other way

@@ -70,6 +70,7 @@ private:
 
   // Uniforms
   bgfx::UniformHandle _paramsUniform = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle space_uniform_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle _viewInvUniform = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle _projInvUniform = BGFX_INVALID_HANDLE;
   Atmosphere::Uniforms atmosphere_uniforms_;

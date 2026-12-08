@@ -5,6 +5,7 @@
 
 #include "engine/ecs/components/height_fog_component.h"
 #include "engine/ecs/components/sky_atmosphere_component.h"
+#include "engine/ecs/components/space_sky_component.h"
 #include "engine/ecs/components/volumetric_cloud_component.h"
 #include "engine/scene/glm_json.h"
 
@@ -33,6 +34,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     view_sample_count_scale_, fade_altitude_, fade_length_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(DirectionalGradient, base_,
                                                 toward_, away_, power_)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SpaceSkyComponent, enabled_,
+                                                gradient_, intensity_, stars_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FogSunlight, enabled_,
                                                 thickness_, extinction_,
                                                 multiplier_, strength_)
@@ -45,7 +48,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     colour_start_, colour_length_, near_colour_, near_distance_,
     nearest_colour_, nearest_distance_, sunlight_, follow_replace_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
-    HeightFogComponent, enabled_, colour_, density_, max_opacity_, far_colour_,
+    HeightFogComponent, enabled_, space_, colour_, density_, max_opacity_, far_colour_,
     far_density_, far_max_, sky_mip_, height_colour_, height_density_, height_offset_,
     height_band_, height_max_, height_fade_out_, sea_level_,
     height_cap_start_, height_cap_length_, height_cap_power_, shell_scale_,

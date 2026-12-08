@@ -20,6 +20,7 @@
 #include "engine/pcg/procworld/generator_settings.h"
 #include "engine/pcg/procworld/instancing/point_instancer.h"
 #include "engine/pcg/procworld/star_system_source.h"
+#include "engine/renderer/skybox/atmosphere.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/sky_json.h"
 
@@ -189,6 +190,38 @@ void TestSpawner() {
         bound.at("sky").at("fog_settings").get<HeightFogComponent>();
     assert(fog.layers_.size() == 1 && fog.layers_[0] == layer &&
            fog.density_ == 0.001f);
+    // Its space sky: one point with the layer's gradient, which a space sky
+    // component takes and a scene keeps
+    system.output = "space_sky";
+    std::vector<PCG::Point> space;
+    assert(system.Build(root, space, error) && space.size() == 1);
+    SpaceSkyComponent sky;
+    sky.gradient_ = space[0].attributes.at("gradient").get<DirectionalGradient>();
+    assert(sky.gradient_ == layer.gradient_);
+    assert(space[0].attributes.at("fog_layers") ==
+           nlohmann::json::array({layer}));
+    {
+      ECS ecs;
+      auto [entity, transform] = ecs.CreateEntity("Space");
+      SceneSerializer::ReadComponents(ecs, entity, {{"space_sky", sky}}, {});
+      assert(ecs.Get<SpaceSkyComponent>(entity) == sky);
+      // With no atmosphere the sky has no air, not the default ground
+      const AtmosphereView view = Atmosphere::Gather(ecs, glm::vec3(0.0f));
+      assert(view.space == sky && view.settings.ground_radius_ == 0.0f &&
+             view.settings.atmosphere_height_ == 0.0f);
+      // In space the suns are seen from the viewer
+      auto [sun, sun_transform] = ecs.CreateEntity("Sun");
+      ecs.Add<DirectionalLightComponent>(sun).sun_index_ = 0;
+      sun_transform.model_ =
+          glm::translate(glm::mat4(1.0f), glm::vec3(0, 0, 1000));
+      const glm::vec3 from(0, 0, 2000);
+      const AtmosphereView seen = Atmosphere::Gather(ecs, from);
+      assert(seen.centre == from && seen.sun_light == sun &&
+             glm::length(seen.sun_direction - glm::vec3(0, 0, -1)) < 1e-6f);
+      ecs.Add<SkyAtmosphereComponent>(entity);
+      assert(Atmosphere::Gather(ecs, glm::vec3(0.0f)).settings.ground_radius_ >
+             0.0f);
+    }
     std::filesystem::remove_all(root);
 
     // The content's other sets: its POIs, named after their items and of

@@ -168,6 +168,20 @@ void TestVolumetricClouds() {
   assert(HeightFog::Gather(ecs, glm::vec3(0.0f)).settings == planet_fog);
   assert(nlohmann::json(planet_fog).get<HeightFogComponent>() == planet_fog);
 
+  // In space: no planet, nearer than a planet's sphere the viewer is
+  // outside of, never than the one it is in
+  ecs.Get<HeightFogComponent>(alone).enabled_ = true;
+  ecs.Get<HeightFogComponent>(alone).space_ = true;
+  fogged = HeightFog::Gather(ecs, glm::vec3(0.0f));
+  assert(fogged.settings.space_ && fogged.ground_radius == 0.0f &&
+         fogged.centre == glm::vec3(0, 5, 0));
+  assert(HeightFog::Gather(ecs, glm::vec3(1.0e7f, 3100, 0)).settings ==
+         planet_fog);
+  ecs.Get<HeightFogComponent>(alone).enabled_ = false;
+  assert(nlohmann::json(ecs.Get<HeightFogComponent>(alone))
+             .get<HeightFogComponent>()
+             .space_);
+
   // A planet's sun tint colours its suns' light where its sky is shown
   auto [light, light_transform] = ecs.CreateEntity("Sun");
   auto& sun = ecs.Add<DirectionalLightComponent>(light);

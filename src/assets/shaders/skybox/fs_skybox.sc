@@ -9,6 +9,9 @@ $input v_viewDir
 // --- Uniforms ---
 uniform vec4 u_parameters;        // x = sun radius, y = bloom, z = exposure, w = time
 uniform vec4 u_skyOutput;         // x = tonemap for display, y = draw sun disk
+// Behind the air (SpaceSkyComponent): (side-on colour, power), (toward the
+// sun, star brightness), (away from it, -); colours black without one
+uniform vec4 u_spaceSky[3];
 
 // --- Constants ---
 #define SAMPLES 32     // along the view ray
@@ -43,6 +46,13 @@ float fbm(vec3 p) {
         amp *= 0.5;
     }
     return f;
+}
+
+// The space sky's colour along a view at `facing` (cos) to the sun
+vec3 spaceColour(float facing) {
+    vec3 base = u_spaceSky[0].rgb;
+    vec3 end = facing > 0.0 ? u_spaceSky[1].rgb : u_spaceSky[2].rgb;
+    return base + (end - base) * pow(abs(facing), u_spaceSky[0].w);
 }
 
 vec3 ACESTonemap(vec3 x) {
@@ -126,8 +136,11 @@ void main() {
              stars += vec3(0.1, 0.1, 0.15) * bandMask * gNoise;
         }
         stars *= (1.0 - smoothstep(0.0, 0.1, skyBrightness));
-        stars *= viewTransmittance;  // dimmed through the air
+        stars *= viewTransmittance * u_spaceSky[1].w;  // dimmed through the air
     }
+
+    // Space behind the air, seen through it
+    vec3 space = hitsGround ? vec3_splat(0.0) : spaceColour(mu) * viewTransmittance;
 
     // --- 4. Sun Disk ---
     // Seen through the air; sky light captures leave it out, the
@@ -141,10 +154,13 @@ void main() {
     vec3 finalComp = skyColor + stars + sunRender;
     finalComp = finalComp * u_parameters.z; // Exposure
 
-    // Sky light captures keep linear HDR radiance
+    // Sky light captures keep linear HDR radiance; the space sky's colours
+    // are display colours, as the fog's (not exposed or tonemapped)
     if (u_skyOutput.x > 0.5) {
-        finalComp = ACESTonemap(finalComp);     // HDR -> LDR
-        finalComp = toGamma(finalComp);         // Linear -> sRGB
+        finalComp = ACESTonemap(finalComp) + space; // HDR -> LDR
+        finalComp = toGamma(finalComp);             // Linear -> sRGB
+    } else {
+        finalComp += space;
     }
 
     gl_FragColor = vec4(finalComp, 1.0);

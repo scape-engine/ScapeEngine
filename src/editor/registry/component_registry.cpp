@@ -179,6 +179,10 @@ void Create() {
       "Sky Disk", InspectableComponents::DrawSkyDiskComponent, std::nullopt,
       false);
 
+  RegisterComponent<SpaceSkyComponent>(
+      "Space Sky", InspectableComponents::DrawSpaceSkyComponent, std::nullopt,
+      false);
+
   RegisterComponent<SpreadComponent>(
       "Spread", InspectableComponents::DrawSpreadComponent, std::nullopt,
       false);

@@ -58,6 +58,7 @@ constexpr const char* kPois = "space_pois";
 constexpr const char* kStation = "station";
 constexpr const char* kAsteroids = "asteroids";
 constexpr const char* kVoxelAsteroids = "voxel_asteroids";
+constexpr const char* kSpaceSky = "space_sky";
 
 bool _Read(const std::filesystem::path& path, std::string& text,
            std::string& error) {
@@ -90,6 +91,8 @@ std::vector<std::string> StarSystemSource::Outputs(
   if (content.contains("asteroid_fields") &&
       content.value("voxel_grid_side", 0) > 0)
     outputs.push_back(kVoxelAsteroids);
+  if (content.contains("space_fog"))
+    outputs.push_back(kSpaceSky);
   return outputs;
 }
 
@@ -191,6 +194,17 @@ bool StarSystemSource::Build(const std::filesystem::path& root,
                           {"size", asteroid.pick.size},
                           {"material", asteroid.pick.type},
                           {"cell", asteroid.cell}};
+    }
+    return true;
+  }
+  if (made == kSpaceSky) {
+    // None when the system's colour set has no colour at its index
+    if (system.fog_layer) {
+      PCG::Point& point = points.emplace_back();
+      point.name = "Space Sky";
+      const FogLayer layer = ToFogLayer(*system.fog_layer);
+      point.attributes = {{"gradient", layer.gradient_},
+                          {"fog_layers", nlohmann::json::array({layer})}};
     }
     return true;
   }

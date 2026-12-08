@@ -13,7 +13,8 @@ namespace ProcWorld {
 // content, JSON, project-relative), the star at the origin. Its outputs are
 // the content's: "planets" and "suns", then "space_pois", "station" and
 // "asteroids" when the content has their rules, and
-// "voxel_asteroids" when it has a voxel asteroid grid.
+// "voxel_asteroids" when it has a voxel asteroid grid, and "space_sky" when
+// it has a space fog layer.
 // "planets": one point per planet slot at its orbit position. Each point's
 // attributes: "seed", "size",
 // "parent" (a moon's planet slot; -1: a planet), "radius" (its orbit
@@ -38,7 +39,11 @@ namespace ProcWorld {
 // "voxel_asteroids": one per filled cell of the voxel asteroid grid about
 // `grid_centre` (a viewer's cell), turned as the grid turns it, with "seed",
 // "size" (its region's scale), "material" and "cell": what a "voxel:" model
-// makes it from
+// makes it from.
+// "space_sky": one point at the origin with "gradient", the system's sky
+// colours about the sun as seen from space (a SpaceSkyComponent's
+// "gradient_"), and "fog_layers", its fog layer (an in-space
+// HeightFogComponent's "layers_")
 class StarSystemSource : public PCG::PointSource {
 public:
   std::string Type() const override { return "StarSystem"; }

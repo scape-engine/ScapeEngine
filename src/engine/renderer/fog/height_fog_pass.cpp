@@ -23,7 +23,11 @@ HeightFogView Gather(ECS& ecs, const glm::vec3& viewpoint) {
 
     glm::vec3 centre;
     float ground;
-    if (const auto* atmosphere =
+    if (fog.space_) {
+      // No planet: ground radius 0 at the entity (fs_height_fog: space)
+      centre = glm::vec3(transform.model_[3]);
+      ground = 0.0f;
+    } else if (const auto* atmosphere =
             ecs.Reg().try_get<SkyAtmosphereComponent>(entity)) {
       centre = Atmosphere::Centre(*atmosphere, transform.model_);
       ground = atmosphere->ground_radius_;
@@ -36,8 +40,12 @@ HeightFogView Gather(ECS& ecs, const glm::vec3& viewpoint) {
       ground = fog.planet_radius_;
     }
 
-    const float away = std::max(
-        glm::length(viewpoint - centre) - ground * fog.shell_scale_, 0.0f);
+    // In space: nearer than any planet's sphere but the one the viewer is in
+    const float away =
+        fog.space_ ? 1.0f
+                   : std::max(glm::length(viewpoint - centre) -
+                                  ground * fog.shell_scale_,
+                              0.0f);
     if (away < nearest) {
       nearest = away;
       view.enabled = true;

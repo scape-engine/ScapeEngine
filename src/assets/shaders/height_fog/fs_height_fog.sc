@@ -13,7 +13,7 @@ SAMPLERCUBE(s_skyPrefilter, 6);  // the sky light's capture, mip 0 the sky (expo
 
 uniform vec4 u_skyLight;  // w = 1 with a sky light
 
-uniform vec4 u_fogCamera;        // xyz = camera from the centre, w = ground radius
+uniform vec4 u_fogCamera;        // xyz = camera from the centre, w = ground radius (0: in space)
 uniform vec4 u_fogBasis[3];      // right / P00, up / P11, forward
 uniform vec4 u_fogScreen;        // xy = depth texels per pixel
 uniform vec4 u_fogColour;        // rgb, w = density
@@ -76,7 +76,7 @@ float farShare(int b, float altitude) {
 // A layer's density by its far share, per metre
 float layerDensity(int b, float far, float radius) {
     float density = mix(u_fogLayers[b].x, u_fogLayers[b + 8].w, far);
-    return flag(u_fogLayers[b + 2].w, 4.0) ? density / radius : density;
+    return flag(u_fogLayers[b + 2].w, 4.0) && radius > 0.0 ? density / radius : density;
 }
 
 // A layer's colour: its low gradient toward its high one by `rise`, about
@@ -171,11 +171,13 @@ void main() {
     if (d <= 0.0 && (depth <= 0.0 || u_fogLayerCount.x < 0.5))
         discard;
 
-    // The ground the ray meets: the scene within the ground reach of it
-    float altitude = length(camera) - radius;
+    // The ground the ray meets: the scene within the ground reach of it. In
+    // space there is none, and the viewer is far above it
+    bool space = radius <= 0.0;
+    float altitude = space ? 1e30 : length(camera) - radius;
     vec3 reached = camera + dir * end;
     float below = length(reached) - radius;  // the scene's (or the ray's end's) height
-    bool ground = depth > 0.0 && below <= radius * u_fogCap.w;
+    bool ground = !space && depth > 0.0 && below <= radius * u_fogCap.w;
     float cap = pow(max(1.0 - handOver(altitude, u_fogCap.xy), 0.0), u_fogCap.z);
     float facing = dot(dir, u_fogSun.xyz);
 
@@ -201,7 +203,7 @@ void main() {
 
     float fog = clamp(thickness(d, mix(u_fogColour.w, hazeDensity, toHaze), 0.0), 0.0,
                       mix(u_fogParams.x, hazeMax.x, toColour));
-    float space = ground ? min(thickness(d, hazeDensity, 0.0), hazeMax.y) : 0.0;
+    float hazed = ground ? min(thickness(d, hazeDensity, 0.0), hazeMax.y) : 0.0;
     float far = clamp(thickness(d, u_fogFar.w, 0.0), 0.0, u_fogParams.y);
 
     // The height fog, by the scene's height over the ground or the sea, in
@@ -213,7 +215,7 @@ void main() {
                              saturate(thickness(d, u_fogHeightColour.w, u_fogHeight.x)),
                          0.0, cap);
     float heightLit = saturate(height - thickness(d, u_fogHeight.w, u_fogHeight.x));
-    float alpha = d > 0.0 ? max(mix(fog, space, toHaze), height) : 0.0;
+    float alpha = d > 0.0 ? max(mix(fog, hazed, toHaze), height) : 0.0;
 
     // The fog's colour turns toward the sky behind it by `far` (the game's
     // scattered sky) and toward the haze colour by toColour, the haze's
@@ -264,7 +266,8 @@ void main() {
             float rise = handOver(altitude, vec2(u_fogLayers[b + 3].w, u_fogLayers[b + 5].w));
             vec3 tint = saturate(layerColour(b, rise, facing, scene) *
                                  layerLight(b, layerFar, ground, reached, dir));
-            colour = mix(colour, toGamma(tint), opacity);
+            // Over no fog (past its sphere) the layer's own colour
+            colour = mix(colour, toGamma(tint), alpha > 0.0 ? opacity : 1.0);
             alpha = max(alpha, opacity);
         }
         gl_FragColor = vec4(alpha * colour, alpha);

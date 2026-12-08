@@ -18,6 +18,7 @@
 #include <engine/ecs/components/sky_atmosphere_component.h>
 #include <engine/ecs/components/volumetric_cloud_component.h>
 #include <engine/ecs/components/height_fog_component.h>
+#include <engine/ecs/components/space_sky_component.h>
 #include <engine/ecs/components/animator_component.h>
 #include <engine/ecs/components/transform_component.h>
 #include <engine/ecs/components/viewer_component.h>

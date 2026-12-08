@@ -656,6 +656,15 @@ void DrawVolumetricCloudSettings(VolumetricCloudComponent& clouds,
                      "%.0f m", "Over which it fades out; 0: never");
 }
 
+// A colour about the sun: side on, facing it and facing from it
+static void _Gradient(const std::string& prefix, DirectionalGradient& g) {
+  IMComponents::ColorPicker(prefix + " Base", g.base_, "Side on to the sun");
+  IMComponents::ColorPicker(prefix + " Toward", g.toward_, "Facing the sun");
+  IMComponents::ColorPicker(prefix + " Away", g.away_, "Facing from it");
+  IMComponents::Drag(prefix + " Power", g.power_, 0.01f, 0.0f, 64.0f, "%.2f",
+                     "How sharply it turns: |cos|^power");
+}
+
 void DrawHeightFogComponent(Entity entity, HeightFogComponent& fog) {
   bool removed = false;
 
@@ -669,6 +678,12 @@ void DrawHeightFogComponent(Entity entity, HeightFogComponent& fog) {
 }
 
 void DrawHeightFogSettings(HeightFogComponent& fog, bool placement) {
+  IMComponents::Input("In Space", fog.space_,
+                      "No planet: only the layers draw, on the scene by its "
+                      "distance, as seen from far above any ground (their "
+                      "fade and far bands at their ends)");
+  IMComponents::BeginDisabledIf(fog.space_,
+                                "In space only the layers draw");
   _Headline("Distance Fog");
   IMComponents::ColorPicker("Colour", fog.colour_);
   IMComponents::Drag("Density", fog.density_, 0.00001f, 0.0f, 1.0f,
@@ -731,6 +746,7 @@ void DrawHeightFogSettings(HeightFogComponent& fog, bool placement) {
                      "Of the ground radius: the scene this far above the "
                      "ground is the ground (layers' Ground Max Opacity; a "
                      "replacing layer draws only there)");
+  IMComponents::EndDisabledIf();
 
   _SpacingS();
   _Headline("Layers");
@@ -747,15 +763,6 @@ void DrawHeightFogSettings(HeightFogComponent& fog, bool placement) {
       if (layer.enabled_ && ++kept > HeightFogComponent::kMaxLayers)
         layer.enabled_ = false;
   }
-  const auto gradient = [](const char* name, DirectionalGradient& g) {
-    const std::string prefix = name;
-    IMComponents::ColorPicker(prefix + " Base", g.base_, "Side on to the sun");
-    IMComponents::ColorPicker(prefix + " Toward", g.toward_,
-                              "Facing the sun");
-    IMComponents::ColorPicker(prefix + " Away", g.away_, "Facing from it");
-    IMComponents::Drag(prefix + " Power", g.power_, 0.01f, 0.0f, 64.0f,
-                       "%.2f", "How sharply it turns: |cos|^power");
-  };
   const auto replacing = std::find_if(
       fog.layers_.begin(), fog.layers_.end(), [](const FogLayer& layer) {
         return layer.enabled_ && layer.blend_ == FogBlend::Replace;
@@ -816,8 +823,8 @@ void DrawHeightFogSettings(HeightFogComponent& fog, bool placement) {
                         "bands, its density from the fog's");
     IMComponents::EndDisabledIf();
     IMComponents::EndDisabledIf();
-    gradient("High", layer.gradient_);
-    gradient("Low", layer.low_gradient_);
+    _Gradient("High", layer.gradient_);
+    _Gradient("Low", layer.low_gradient_);
     IMComponents::Drag("Colour Start", layer.colour_start_, 10.0f, 0.0f,
                        1.0e7f, "%.0f m",
                        "Viewer height: from the low colours to the high ones");
@@ -1475,6 +1482,25 @@ void DrawSkyDiskComponent(Entity entity, SkyDiskComponent& disk) {
 
   if (removed)
     _EcsRemove<SkyDiskComponent>(entity);
+}
+
+void DrawSpaceSkyComponent(Entity entity, SpaceSkyComponent& space) {
+  bool removed = false;
+
+  if (_BeginComponent("Space Sky", 0, &space.enabled_, &removed)) {
+    IMComponents::BeginDisabledIf(!space.enabled_,
+                                  "Turned off (its checkbox)");
+    _Gradient("Colour", space.gradient_);
+    IMComponents::Drag("Intensity", space.intensity_, 0.01f, 0.0f, 100.0f,
+                       "%.2f", "Times the colours");
+    IMComponents::Drag("Stars", space.stars_, 0.01f, 0.0f, 10.0f, "%.2f",
+                       "The stars' brightness; 0: none");
+    IMComponents::EndDisabledIf();
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<SpaceSkyComponent>(entity);
 }
 
 void DrawLookAtComponent(Entity entity, LookAtComponent& look) {
