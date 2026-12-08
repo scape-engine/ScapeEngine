@@ -1146,23 +1146,33 @@ void Subsystem::Build(Entity volume, RegionGenerator& generator) {
   const auto start = Clock::now();
   const Worldgen::Region region =
       Worldgen::BuildRegion(content, cell.x, cell.y, cell.z, level);
-  auto result = RegionInstancer::Instance(ecs, region, content, volume,
-                                          looks_[volume].material, root_);
-  const size_t creatures =
-      RegionInstancer::InstanceHerds(ecs, region, content, volume, root_)
-          .size();
+  auto result = RegionInstancer::Instance(ecs, region, volume,
+                                          looks_[volume].material);
+  // Its objects, creatures and buildings, all at once
+  const auto all = [] { return true; };
+  std::vector<Entity> made;
+  std::vector<std::string> missing;
+  const auto objects = PointInstancer::Start(
+      RegionInstancer::ObjectPlacements(region, content), {}, {}, root_);
+  PointInstancer::Make(ecs, volume, *objects, made, missing, all);
+  const auto herds =
+      RegionInstancer::StartHerds(ecs, region, content, volume, root_);
+  std::vector<Entity> creatures;
+  RegionInstancer::MakeHerds(ecs, volume, *herds, creatures, all);
   size_t built = 0;
   if (buildings) {
     const auto pieces =
         RegionInstancer::GatherBuildings(region, *buildings, root_);
-    RegionInstancer::InstanceBuildings(ecs, pieces, volume, root_, nullptr);
+    PointInstancer::Make(ecs, volume,
+                         *RegionInstancer::StartBuildings(pieces, root_), made,
+                         missing, all);
     built = pieces.buildings;
   }
   generator.build_ms = _Milliseconds(start);
 
   generator.vertex_count = region.mesh.size();
   generator.instance_count =
-      result.objects + creatures + built;
+      objects->placements.size() + creatures.size() + built;
   if (result.terrain_mesh)
     meshes_[volume] = std::move(result.terrain_mesh);
 
@@ -2255,8 +2265,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
           glm::vec3(region.origin[0], region.origin[1], region.origin[2]);
       ecs.Add<ProceduralInstanceComponent>(entity, volume, "terrain");
       auto result = RegionInstancer::Instance(
-          ecs, region, content, entity, looks_[volume].material, root_,
-          _SkirtDepth(cell.level), &state.textures, &build.objects, false,
+          ecs, region, entity, looks_[volume].material, _SkirtDepth(cell.level),
           &generator.terrain.buffers, build.mesh ? &*build.mesh : nullptr);
       // Its buildings fade in and out with it; gathered with edits since
       // changed, they're gathered again

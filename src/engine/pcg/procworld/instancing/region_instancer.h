@@ -69,22 +69,15 @@ public:
 
   struct InstanceResult {
     Entity terrain = entt::null;
-    size_t objects = 0;
     std::unique_ptr<Mesh> terrain_mesh;  // owned by the caller while in use
   };
 
-  // Its terrain and, with `objects`, its objects made at once. `pool`: the
-  // terrain mesh goes in the renderer's shared buffers (many streamed
-  // regions). `mesh`: its terrain already meshed (RegionMesher, on a
-  // worker); null: meshed here
+  // Its terrain. `pool`: the terrain mesh goes in the renderer's shared
+  // buffers (many streamed regions). `mesh`: its terrain already meshed
+  // (RegionMesher, on a worker); null: meshed here
   static InstanceResult Instance(ECS& ecs, const Worldgen::Region& region,
-                                 const Worldgen::RegionContent& content,
                                  Entity source, MaterialHandle terrain_material,
-                                 const std::filesystem::path& root,
                                  float skirt_depth = 0.0f,
-                                 const Worldgen::TextureInput* planet = nullptr,
-                                 const ObjectModels* models = nullptr,
-                                 bool objects = true,
                                  const MeshPool::Settings* pool = nullptr,
                                  const RegionMeshData* mesh = nullptr);
 
@@ -95,17 +88,15 @@ public:
       const Worldgen::Region& region, const Worldgen::RegionContent& content,
       const ObjectTags* tags = nullptr);
 
-  // One entity per creature of the region's herds, as children of the source,
-  // made at once from the content's herd ids (PointInstancer placements that
-  // are always entities), then spread round their spawn's spot and set
-  // roaming. With a `stage`, each
-  // is keyed in the region's `cell` (its object its herd id, its matrix as
-  // placed, before the spawn's creatures spread out) and takes the cell's
-  // `edits` (null: none); `orphans` gets how many found no creature
-  // InstanceHerds in two steps, so the making can be spread over frames:
-  // StartHerds gives the source its ground and navmesh and plans the
-  // creatures; MakeHerds makes and spreads what `more` allows, adding them
-  // to `made`, true once done
+  // One entity per creature of the region's herds, as children of the
+  // source, in two steps so the making can be spread over frames. StartHerds
+  // gives the source its ground and navmesh and plans the creatures from the
+  // content's herd ids (PointInstancer placements that are always entities).
+  // With a `stage`, each is keyed in the region's `cell` (its object its herd
+  // id, its matrix as placed, before the spawn's creatures spread out) and
+  // takes the cell's `edits` (null: none). MakeHerds makes what `more`
+  // allows, spreading them round their spawn's spot and setting them
+  // roaming, adding them to `made`; true once done
   struct HerdBuild {
     std::shared_ptr<PointInstancer::Build> build;
     // Each placement's spawn, place in it and whether it was moved by hand
@@ -135,14 +126,6 @@ public:
   static bool MakeHerds(ECS& ecs, Entity source, HerdBuild& herds,
                         std::vector<Entity>& made,
                         const std::function<bool()>& more = FrameBudget::More);
-  static std::vector<Entity> InstanceHerds(
-      ECS& ecs, const Worldgen::Region& region,
-      const Worldgen::RegionContent& content, Entity source,
-      const std::filesystem::path& root,
-      const Worldgen::TextureInput* planet = nullptr,
-      const ObjectModels* models = nullptr, const std::string& stage = {},
-      uint64_t cell = 0, const PCG::CellEdits* edits = nullptr,
-      size_t* orphans = nullptr);
 
   // A region's building pieces as placements in the region, each a piece of
   // its building, so a building fades, switches LOD and is edited as a whole
@@ -165,18 +148,12 @@ public:
                                         const std::filesystem::path& root,
                                         const PCG::EditLayer* edits = nullptr);
 
-  // The pieces as children of the source, made at once (PointInstancer:
-  // model pieces drawn instanced, a set named "Building pieces"). Their
-  // buildings' sources are in `stage` (empty: no edits apply to them)
-  // InstanceBuildings' build, to make within the frame's budget
-  // (PointInstancer::Make)
+  // The pieces as children of the source, to make within the frame's
+  // budget (PointInstancer::Make: model pieces drawn instanced, a set named
+  // "Building pieces"). Their buildings' sources are in `stage` (empty: no
+  // edits apply to them)
   static std::shared_ptr<PointInstancer::Build> StartBuildings(
       const BuildingPieces& pieces, const std::filesystem::path& root,
-      const Worldgen::TextureInput* planet = nullptr,
-      const std::string& stage = {});
-  static std::vector<Entity> InstanceBuildings(
-      ECS& ecs, const BuildingPieces& pieces, Entity source,
-      const std::filesystem::path& root,
       const Worldgen::TextureInput* planet = nullptr,
       const std::string& stage = {});
 

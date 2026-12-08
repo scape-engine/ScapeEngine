@@ -132,11 +132,8 @@ Entity RegionInstancer::CreateObject(ECS& ecs, const std::string& id,
 }
 
 RegionInstancer::InstanceResult RegionInstancer::Instance(
-    ECS& ecs, const Worldgen::Region& region,
-    const Worldgen::RegionContent& content, Entity source,
-    MaterialHandle terrain_material, const std::filesystem::path& root,
-    float skirt_depth, const Worldgen::TextureInput* planet,
-    const ObjectModels* models, bool objects,
+    ECS& ecs, const Worldgen::Region& region, Entity source,
+    MaterialHandle terrain_material, float skirt_depth,
     const MeshPool::Settings* pool, const RegionMeshData* mesh) {
   Diagnostics::ScopedSection section("Terrain");
   InstanceResult result;
@@ -164,19 +161,6 @@ RegionInstancer::InstanceResult RegionInstancer::Instance(
     result.terrain = terrain;
   }
 
-  if (objects) {
-    Diagnostics::ScopedSection section("Objects");
-    PointInstancer::Options options;
-    options.textures = planet;
-    const auto build = PointInstancer::Start(
-        ObjectPlacements(region, content), std::move(options),
-        models ? *models : ObjectModels(), root);
-    std::vector<Entity> made;
-    std::vector<std::string> missing;
-    PointInstancer::Make(ecs, source, *build, made, missing,
-                         [] { return true; });
-    result.objects = build->placements.size();
-  }
   return result;
 }
 
@@ -399,21 +383,6 @@ bool RegionInstancer::MakeHerds(ECS& ecs, Entity source, HerdBuild& herds,
   return done;
 }
 
-std::vector<Entity> RegionInstancer::InstanceHerds(
-    ECS& ecs, const Worldgen::Region& region,
-    const Worldgen::RegionContent& content, Entity source,
-    const std::filesystem::path& root, const Worldgen::TextureInput* planet,
-    const ObjectModels* models, const std::string& stage, uint64_t cell,
-    const PCG::CellEdits* edits, size_t* orphans) {
-  const auto herds = StartHerds(ecs, region, content, source, root, planet,
-                                models, stage, cell, edits);
-  std::vector<Entity> creatures;
-  MakeHerds(ecs, source, *herds, creatures, [] { return true; });
-  if (orphans)
-    *orphans = herds->orphans;
-  return creatures;
-}
-
 RegionInstancer::BuildingPieces RegionInstancer::GatherBuildings(
     const Worldgen::Region& region, BuildingLibrary& library,
     const std::filesystem::path& root, const PCG::EditLayer* edits) {
@@ -483,19 +452,6 @@ std::shared_ptr<PointInstancer::Build> RegionInstancer::StartBuildings(
   options.name = "Building pieces";
   return PointInstancer::Start(pieces.placements, std::move(options), {},
                                root, pieces.sources);
-}
-
-std::vector<Entity> RegionInstancer::InstanceBuildings(
-    ECS& ecs, const BuildingPieces& pieces, Entity source,
-    const std::filesystem::path& root, const Worldgen::TextureInput* planet,
-    const std::string& stage) {
-  Diagnostics::ScopedSection section("Buildings");
-  const auto build = StartBuildings(pieces, root, planet, stage);
-  std::vector<Entity> entities;
-  std::vector<std::string> missing;
-  PointInstancer::Make(ecs, source, *build, entities, missing,
-                       [] { return true; });
-  return entities;
 }
 
 }  // namespace ProcWorld
