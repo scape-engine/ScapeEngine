@@ -188,6 +188,30 @@ AtmosphereView Gather(ECS& ecs, const glm::vec3& viewpoint) {
       break;
     }
   }
+  // Near a sun the space sky darkens: 1 - clamp((distance to it - its
+  // distance_) / max(its distance to the centre - extent_ x extent_scale_ -
+  // distance_, 1), 0, 1), the darkest of them
+  for (auto [entity, darkening, transform] :
+       ecs.View<SunDarkeningComponent, TransformComponent>().each()) {
+    if (!darkening.enabled_ || darkening.distance_ <= 0.0f)
+      continue;
+    const glm::vec3 at(transform.model_[3]);
+    const glm::vec3 centre =
+        transform.parent_ != entt::null
+            ? glm::vec3(ecs.Get<TransformComponent>(transform.parent_).model_[3])
+            : glm::vec3(0.0f);
+    const float across =
+        std::max(glm::length(at - centre) -
+                     darkening.extent_ * darkening.extent_scale_ -
+                     darkening.distance_,
+                 1.0f);
+    const float clear = glm::clamp(
+        (glm::length(viewpoint - at) - darkening.distance_) / across, 0.0f,
+        1.0f);
+    view.darkness = std::max(view.darkness, 1.0f - clear);
+  }
+  if (view.space)
+    view.space->intensity_ *= 1.0f - view.darkness;
   // In space with no atmosphere: no air, not the default one (its ground
   // would hide the sky and the sun), and the viewer its centre, so the suns
   // are seen, and light, from where the viewer is

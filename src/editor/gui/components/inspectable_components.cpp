@@ -1503,6 +1503,34 @@ void DrawSpaceSkyComponent(Entity entity, SpaceSkyComponent& space) {
     _EcsRemove<SpaceSkyComponent>(entity);
 }
 
+void DrawSunDarkeningComponent(Entity entity, SunDarkeningComponent& darkening) {
+  bool removed = false;
+
+  if (_BeginComponent("Sun Darkening", 0, &darkening.enabled_, &removed)) {
+    IMComponents::BeginDisabledIf(!darkening.enabled_,
+                                  "Turned off (its checkbox)");
+    IMComponents::Drag("Distance", darkening.distance_, 1000.0f, 0.0f, 1e9f,
+                       "%.0f m",
+                       "The space sky is black with the viewer this near the "
+                       "sun; 0: never darkens");
+    IMComponents::BeginDisabledIf(darkening.distance_ <= 0.0f,
+                                  "Distance 0: never darkens");
+    IMComponents::Drag("Extent", darkening.extent_, 1000.0f, 0.0f, 1e9f,
+                       "%.0f m",
+                       "The system's farthest body's distance from its centre");
+    IMComponents::Drag("Extent Scale", darkening.extent_scale_, 0.01f, 0.0f,
+                       100.0f, "%.2f",
+                       "Clear from the sun's distance to the centre less this "
+                       "many extents");
+    IMComponents::EndDisabledIf();
+    IMComponents::EndDisabledIf();
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<SunDarkeningComponent>(entity);
+}
+
 void DrawLookAtComponent(Entity entity, LookAtComponent& look) {
   bool removed = false;
 

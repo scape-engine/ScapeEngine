@@ -16,4 +16,20 @@ struct SpaceSkyComponent {
   bool operator==(const SpaceSkyComponent&) const = default;
 };
 
+// Darkens the space sky near this entity, a sun: black with the viewer
+// within distance_ of it, clearing as the viewer gets farther, clear from its
+// distance to its system's centre (its parent, else the origin) less
+// extent_scale_ times extent_ (the system's farthest body's distance). The
+// darkest sun's darkening dims the space sky (SpaceSkyComponent) and its
+// fog's over layers. The defaults are the reference game's star (its
+// SpawnDistance; extent_ is per system, 0 here)
+struct SunDarkeningComponent {
+  bool enabled_ = true;
+  float distance_ = 1310000.0f;
+  float extent_ = 0.0f;
+  float extent_scale_ = 1.5f;
+
+  bool operator==(const SunDarkeningComponent&) const = default;
+};
+
 #endif  // SPACE_SKY_COMPONENT_H

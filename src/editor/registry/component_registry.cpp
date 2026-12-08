@@ -183,6 +183,10 @@ void Create() {
       "Space Sky", InspectableComponents::DrawSpaceSkyComponent, std::nullopt,
       false);
 
+  RegisterComponent<SunDarkeningComponent>(
+      "Sun Darkening", InspectableComponents::DrawSunDarkeningComponent,
+      std::nullopt, false);
+
   RegisterComponent<SpreadComponent>(
       "Spread", InspectableComponents::DrawSpreadComponent, std::nullopt,
       false);

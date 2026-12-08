@@ -36,6 +36,9 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(DirectionalGradient, base_,
                                                 toward_, away_, power_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SpaceSkyComponent, enabled_,
                                                 gradient_, intensity_, stars_)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SunDarkeningComponent,
+                                                enabled_, distance_, extent_,
+                                                extent_scale_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FogSunlight, enabled_,
                                                 thickness_, extinction_,
                                                 multiplier_, strength_)

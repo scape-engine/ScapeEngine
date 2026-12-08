@@ -135,8 +135,12 @@ void TestSpawner() {
       assert(sun.attributes.at("axis").size() == 3);
       assert(sun.attributes.contains("spread"));
       assert(glm::length(glm::normalize(sun.position) - direction) < 1e-5f);
-      if (!sun.attributes.at("placed").get<bool>())
+      if (!sun.attributes.at("placed").get<bool>()) {
         assert(std::abs(glm::length(sun.position) - 1.0f) < 1e-4f);
+        assert(sun.attributes.at("darken_distance").get<float>() == 0.0f);
+      }
+      assert(sun.attributes.contains("darken_extent_scale") &&
+             sun.attributes.at("extent").get<float>() > 0.0f);
     }
     for (const PCG::Point& planet : planets) {
       assert(planet.attributes.at("axis") ==

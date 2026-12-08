@@ -236,7 +236,10 @@ bool StarSystemSource::Build(const std::filesystem::path& root,
            {system.day_axis.x, system.day_axis.y, system.day_axis.z}},
           {"light_clamp", content.day.light_clamp},
           {"clamp_fade_start", content.day.clamp_fade_start},
-          {"clamp_fade_length", content.day.clamp_fade_length}};
+          {"clamp_fade_length", content.day.clamp_fade_length},
+          {"darken_distance", sun.placed ? content.suns.darken_distance : 0.0f},
+          {"darken_extent_scale", content.suns.darken_extent_scale},
+          {"extent", system.extent}};
       // Content without a day has none to bind
       if (content.day.day_length > 0)
         point.attributes["day_length"] = content.day.day_length;

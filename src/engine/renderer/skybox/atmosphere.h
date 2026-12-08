@@ -39,8 +39,12 @@ struct AtmosphereView {
   // the suns' own cycles make the day
   Entity day = entt::null;
 
-  // The sky behind the air; none: black and the stars
+  // The sky behind the air; none: black and the stars. Its intensity is
+  // already dimmed by `darkness`
   std::optional<SpaceSkyComponent> space;
+  // How dark the space sky is near a sun, 0..1: the darkest
+  // SunDarkeningComponent's at the viewpoint
+  float darkness = 0.0f;
 };
 
 namespace Atmosphere {

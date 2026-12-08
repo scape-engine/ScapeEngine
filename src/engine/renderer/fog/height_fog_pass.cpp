@@ -160,20 +160,22 @@ void HeightFogPass::Render(const HeightFogView& fog, const AtmosphereView& sky,
       *at++ = rgb.b;
       *at++ = w;
     };
+    // Over layers (the space fog) dim with the space sky near a sun
+    const float keep = replaces ? 1.0f : 1.0f - sky.darkness;
     put(glm::vec3(layer.density_, layer.max_opacity_,
                   layer.ground_max_opacity_),
         layer.min_height_);
-    put(layer.gradient_.base_, layer.gradient_.power_);
-    put(layer.gradient_.toward_,
+    put(layer.gradient_.base_ * keep, layer.gradient_.power_);
+    put(layer.gradient_.toward_ * keep,
         (layer.follow_replace_ ? 1.0f : 0.0f) + (replaces ? 2.0f : 0.0f) +
             (layer.per_radius_ ? 4.0f : 0.0f) +
             (layer.sunlight_.enabled_ ? 8.0f : 0.0f));
-    put(layer.gradient_.away_, layer.colour_start_);
-    put(layer.low_gradient_.base_, layer.low_gradient_.power_);
-    put(layer.low_gradient_.toward_, layer.colour_length_);
-    put(layer.low_gradient_.away_, layer.near_distance_);
-    put(layer.near_colour_, layer.nearest_distance_);
-    put(layer.nearest_colour_, layer.far_density_);
+    put(layer.gradient_.away_ * keep, layer.colour_start_);
+    put(layer.low_gradient_.base_ * keep, layer.low_gradient_.power_);
+    put(layer.low_gradient_.toward_ * keep, layer.colour_length_);
+    put(layer.low_gradient_.away_ * keep, layer.near_distance_);
+    put(layer.near_colour_ * keep, layer.nearest_distance_);
+    put(layer.nearest_colour_ * keep, layer.far_density_);
     *at++ = layer.fade_start_;
     *at++ = layer.fade_length_;
     *at++ = layer.far_start_;

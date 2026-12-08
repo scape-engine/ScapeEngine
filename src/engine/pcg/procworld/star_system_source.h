@@ -27,7 +27,9 @@ namespace ProcWorld {
 // "index", "spread" (how far the day's turn spreads it off that direction:
 // SpreadComponent), "scale", "look", "placed", "star_type", the day's "axis"
 // ([x, y, z]) and "day_length" (none when the content has no day), and the
-// content's "light_clamp", "clamp_fade_start" and "clamp_fade_length".
+// content's "light_clamp", "clamp_fade_start" and "clamp_fade_length", and
+// how it darkens the space sky (SunDarkeningComponent): "darken_distance" (0
+// unplaced: never), "darken_extent_scale" and the system's "extent".
 // "space_pois": one per placed POI, named after its item, scaled as it is,
 // with "seed", "index", "type" (the content's name for it, else its number),
 // "item" (its id), "hidden", "discovery" and "radius" (its clearance).

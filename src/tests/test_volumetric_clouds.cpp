@@ -193,6 +193,31 @@ void TestVolumetricClouds() {
   assert(Atmosphere::Gather(ecs, glm::vec3(1.0e7f, 4000, 0)).sun_radiance ==
          glm::vec3(2.0f, 1.0f, 0.5f));
 
+  // Near a sun the space sky darkens: black within its distance, clear from
+  // its distance to the centre less 1.5 extents (2e7 - 1.5e6 - 1e6 = 1.75e7
+  // across the band), half way at 1e6 + 8.75e6 from it
+  auto [space, space_transform] = ecs.CreateEntity("Space Sky");
+  ecs.Add<SpaceSkyComponent>(space).intensity_ = 2.0f;
+  auto [star, star_transform] = ecs.CreateEntity("Star");
+  star_transform.model_ =
+      glm::translate(glm::mat4(1.0f), glm::vec3(2.0e7f, 0.0f, 0.0f));
+  auto& darkening = ecs.Add<SunDarkeningComponent>(star);
+  darkening.distance_ = 1.0e6f;
+  darkening.extent_ = 1.0e6f;
+  const AtmosphereView near_star =
+      Atmosphere::Gather(ecs, glm::vec3(2.0e7f - 5.0e5f, 0.0f, 0.0f));
+  assert(near_star.darkness == 1.0f && near_star.space &&
+         near_star.space->intensity_ == 0.0f);
+  const AtmosphereView half =
+      Atmosphere::Gather(ecs, glm::vec3(2.0e7f - 9.75e6f, 0.0f, 0.0f));
+  assert(std::abs(half.darkness - 0.5f) < 1e-3f &&
+         std::abs(half.space->intensity_ - 1.0f) < 2e-3f);
+  assert(Atmosphere::Gather(ecs, glm::vec3(0.0f)).darkness == 0.0f);
+  darkening.distance_ = 0.0f;  // never
+  assert(Atmosphere::Gather(ecs, glm::vec3(2.0e7f - 5.0e5f, 0.0f, 0.0f)).darkness == 0.0f);
+  ecs.DestroyEntity(space);
+  ecs.DestroyEntity(star);
+
   std::cout << "Volumetric clouds: OK" << std::endl;
 }
 
