@@ -325,6 +325,8 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
   const nlohmann::json sky = read("sky", planet.sky);
   planet.sky.content_cover =
       sky.value("content_cover", planet.sky.content_cover);
+  planet.sky.content_cloud_layer =
+      sky.value("content_cloud_layer", planet.sky.content_cloud_layer);
   planet.sky.atmosphere = sky.value("atmosphere", planet.sky.atmosphere);
   planet.sky.clouds = sky.value("clouds", planet.sky.clouds);
   planet.sky.cloud_reference_radius = sky.value(
@@ -382,6 +384,7 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       sea["water"] = _WriteWater(planet.sea.water);
       nlohmann::json sky = PCG::WriteStage(planet.sky);
       sky["content_cover"] = planet.sky.content_cover;
+      sky["content_cloud_layer"] = planet.sky.content_cloud_layer;
       sky["atmosphere"] = planet.sky.atmosphere;
       sky["clouds"] = planet.sky.clouds;
       sky["cloud_reference_radius"] = planet.sky.cloud_reference_radius;

@@ -162,6 +162,7 @@ HeightFogComponent ScaledFog(const HeightFogComponent& fog, float scale) {
 
 static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
                     float radius, float sea_level, float cover,
+                    const Worldgen::CloudLayerHeights* layer,
                     const nlohmann::json* overrides) {
   auto& atmosphere = ecs.Get<SkyAtmosphereComponent>(sky);
   auto& clouds = ecs.Get<VolumetricCloudComponent>(sky);
@@ -171,6 +172,10 @@ static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
   fog = stage.fog_settings;
   if (stage.content_cover && cover >= 0.0f)
     clouds.coverage_ = cover;
+  if (stage.content_cloud_layer && layer) {
+    clouds.layer_bottom_altitude_ = layer->bottom;
+    clouds.layer_height_ = layer->top - layer->bottom;
+  }
   if (overrides) {
     nlohmann::json settings = {
         {"atmosphere", atmosphere}, {"clouds", clouds}, {"fog", fog}};
@@ -1369,6 +1374,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     state.extreme_colours.reset();
     state.storm_clouds = {};
     state.fog_sets.reset();
+    state.cloud_layer.reset();
     state.extreme_weather = false;
     state.haze.reset();
     state.cloud_cover = {};
@@ -1408,6 +1414,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
               planet.weather_types[built.weather.weather].extreme_colours;
       }
       state.fog_sets = built.fog;
+      state.cloud_layer = built.cloud_layer;
       state.storm_clouds = planet.storm_clouds;
       generator.planet_terrain = !planet.terrain_types.empty();
       generator.planet_radius = built.radius;
@@ -1604,7 +1611,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     _SetSky(ecs, state.sky, generator.sky, state.sky_radius,
             state.far_data.liquid_level,
             state.clouds ? state.cloud_cover.cover : state.sky_cover,
-            overrides);
+            state.cloud_layer ? &*state.cloud_layer : nullptr, overrides);
   }
   if (!state.content || !state.active) {
     generator.loaded_regions = generator.queued_regions =

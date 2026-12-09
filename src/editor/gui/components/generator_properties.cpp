@@ -492,6 +492,10 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
     IMComponents::Input("Content Cover", sky.content_cover,
                         "The planet content's cloud cover, when it has "
                         "cloud ranges, over the layer's Coverage");
+    IMComponents::Input("Content Cloud Layer", sky.content_cloud_layer,
+                        "The planet content's cloud layer heights (by its "
+                        "atmosphere variant), when it has them, over the "
+                        "layer's bottom and height");
     IMComponents::Drag("Reference Radius", sky.cloud_reference_radius, 100.0f,
                        0.0f, 1e7f, "%.0f m",
                        "The planet radius the clouds' lengths are given "
