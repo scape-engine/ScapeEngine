@@ -5,16 +5,13 @@
 #include "engine/core/logger.h"
 #include "engine/renderer/icons/icon_loader.h"
 
-FallbackAsset::FallbackAsset() : meta_() {}
+FallbackAsset::FallbackAsset() = default;
 
 FallbackAsset::~FallbackAsset() {}
 
 void FallbackAsset::OnDefaultLoad(const std::filesystem::path& meta_path) {
   Logger::getInstance().Log(LogLevel::Info,
                             "FallbackAsset: Loaded from " + meta_path.string());
-
-  // Load metadata
-  AssetMeta::LoadMeta<Meta>(&meta_, meta_path);
 }
 
 void FallbackAsset::OnUnload() {

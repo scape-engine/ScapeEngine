@@ -8,6 +8,7 @@
 #include <string>
 #include <unordered_map>
 #include <array>
+#include <vector>
 
 #include "engine/content/image_data.h"
 
@@ -48,6 +49,11 @@ public:
   // Upload a decoded image (color space and format follow the type)
   static std::shared_ptr<Texture> Create(
       const Content::ImageData& image, TextureType type,
+      uint64_t sampler_flags = BGFX_SAMPLER_NONE);
+
+  // Uploads equally sized images as the layers of a 2D texture array.
+  static std::shared_ptr<Texture> CreateArray(
+      const std::vector<Content::ImageData>& images, TextureType type,
       uint64_t sampler_flags = BGFX_SAMPLER_NONE);
 
   // An empty texture compute shaders write and other shaders sample; more

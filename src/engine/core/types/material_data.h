@@ -3,6 +3,7 @@
 
 #include <glm/glm.hpp>
 #include <string>
+#include <vector>
 
 namespace Content {
 
@@ -28,6 +29,14 @@ struct MaterialData {
   std::string metallic_roughness_map;  // glTF: roughness in G, metallic in B
   std::string ao_map;                  // occlusion in R
   std::string emissive_map;
+
+  // UDIM array layers, indexed from tile 1001; empty strings represent
+  // missing tiles and are filled with the channel's neutral value.
+  std::vector<std::string> albedo_udim_tiles;
+  std::vector<std::string> normal_udim_tiles;
+  std::vector<std::string> metallic_roughness_udim_tiles;
+  std::vector<std::string> ao_udim_tiles;
+  std::vector<std::string> emissive_udim_tiles;
 
   // Emission
   glm::vec3 emissive{0.0f};

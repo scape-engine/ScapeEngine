@@ -33,27 +33,40 @@ Material StandardMaterial::Build(const Content::MaterialData& data) {
       // w: 1 when double-sided (normals turn to the viewer)
       param("u_emissive", glm::vec4(data.emissive * data.emissive_strength,
                                     data.double_sided ? 1.0f : 0.0f)),
+      param("u_udimFlags0",
+            glm::vec4(!data.albedo_udim_tiles.empty() ? 1.0f : 0.0f,
+                      !data.normal_udim_tiles.empty() ? 1.0f : 0.0f,
+                      !data.metallic_roughness_udim_tiles.empty() ? 1.0f
+                                                                  : 0.0f,
+                      !data.ao_udim_tiles.empty() ? 1.0f : 0.0f)),
+      param("u_udimFlags1",
+            glm::vec4(!data.emissive_udim_tiles.empty() ? 1.0f : 0.0f, 0.0f,
+                      0.0f, 0.0f)),
   };
 
   // Stages must match the samplers of fs_lit.sc. The texture type picks the
   // color space: color textures are sRGB, data textures linear
   const auto texture = [&](const char* sampler, uint8_t stage,
-                           const std::string& key, TextureType type,
-                           bgfx::TextureHandle fallback) {
+                           const std::string& key,
+                           const std::vector<std::string>& udim_tiles,
+                           TextureType type) {
     return MaterialTexture{
         graphics.CreateUniform(sampler, bgfx::UniformType::Sampler), stage,
-        registry.Acquire(key, type), fallback};
+        udim_tiles.empty() ? registry.Acquire(key, type)
+                           : registry.AcquireArray(udim_tiles, type),
+        registry.FallbackArray(type)};
   };
-  const bgfx::TextureHandle white = graphics.GetWhiteTexture();
   material.textures = {
-      texture("s_albedo", 0, data.albedo_map, TextureType::ALBEDO, white),
-      texture("s_normalMap", 1, data.normal_map, TextureType::NORMAL,
-              graphics.GetFlatNormalTexture()),
+      texture("s_albedo", 0, data.albedo_map, data.albedo_udim_tiles,
+              TextureType::ALBEDO),
+      texture("s_normalMap", 1, data.normal_map, data.normal_udim_tiles,
+              TextureType::NORMAL),
       texture("s_metallicRoughnessMap", 2, data.metallic_roughness_map,
-              TextureType::ROUGHNESS, white),
-      texture("s_occlusionMap", 3, data.ao_map, TextureType::OCCLUSION, white),
-      texture("s_emissiveMap", 4, data.emissive_map, TextureType::EMISSIVE,
-              white),
+              data.metallic_roughness_udim_tiles, TextureType::ROUGHNESS),
+      texture("s_occlusionMap", 3, data.ao_map, data.ao_udim_tiles,
+              TextureType::OCCLUSION),
+      texture("s_emissiveMap", 4, data.emissive_map, data.emissive_udim_tiles,
+              TextureType::EMISSIVE),
   };
 
   material.blend = data.blend;

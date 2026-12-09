@@ -8,8 +8,6 @@
 #endif
 #include <glm/gtx/hash.hpp>
 
-#include "engine/core/logger.h"
-
 bgfx::VertexLayout Mesh::layout_;
 
 // GPU vertex: source vertex + smoothed normal for outline extrusion
@@ -66,8 +64,12 @@ Mesh::Mesh(const Geometry::MeshData& src) {
       bgfx::copy(vertices.data(), sizeof(MeshVertex) * vertices.size());
   vbo_ = bgfx::createVertexBuffer(vmem, layout_);
 
-  const bgfx::Memory* imem =
-      bgfx::copy(src.indices.data(), sizeof(uint32_t) * src.indices.size());
+  uvs_.reserve(src.vertices.size());
+  for (const Geometry::VertexData& vertex : src.vertices)
+    uvs_.push_back(vertex.uv);
+  indices_ = src.indices;
+  const bgfx::Memory* imem = bgfx::copy(
+      indices_.data(), static_cast<uint32_t>(sizeof(uint32_t) * indices_.size()));
   ibo_ = bgfx::createIndexBuffer(imem, BGFX_BUFFER_INDEX32);
 
   if (!src.bone_nodes.empty() && src.bone_nodes.size() <= max_bones &&
@@ -154,6 +156,10 @@ void Mesh::Bind() const {
   if (bgfx::isValid(skin_vbo_))
     bgfx::setVertexBuffer(1, skin_vbo_);
   bgfx::setIndexBuffer(ibo_);
+}
+
+glm::vec2 Mesh::UV(uint32_t vertex) const {
+  return vertex < uvs_.size() ? uvs_[vertex] : glm::vec2(0.0f);
 }
 
 void Mesh::SkinMatrices(const glm::mat4* pose, uint32_t count,

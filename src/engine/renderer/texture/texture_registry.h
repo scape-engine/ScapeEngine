@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "engine/renderer/texture/texture2d.h"
 
@@ -25,6 +26,15 @@ public:
   // first use. INVALID_TEXTURE if the key is empty or the image can't load
   TextureId Acquire(const std::string& key, TextureType type,
                     uint64_t sampler_flags = BGFX_SAMPLER_NONE);
+
+  // Acquires a 2D array, with layer zero representing UDIM 1001. Empty keys
+  // represent missing layers and use the channel's neutral value.
+  TextureId AcquireArray(const std::vector<std::string>& tile_keys,
+                         TextureType type,
+                         uint64_t sampler_flags = BGFX_SAMPLER_NONE);
+
+  // A one-layer array fallback compatible with standard-material samplers.
+  bgfx::TextureHandle FallbackArray(TextureType type);
 
   // A texture made at runtime for compute shaders to write (see
   // Texture::CreateStorage), owned by whoever made it: Release it when done.
@@ -46,6 +56,7 @@ private:
   mutable std::mutex mutex_;
   std::unordered_map<TextureId, std::shared_ptr<Texture>> textures_;
   std::unordered_map<std::string, TextureId> ids_;  // "type:key" -> id
+  std::unordered_map<int, TextureId> fallback_ids_;
   TextureId next_id_{1};
 };
 

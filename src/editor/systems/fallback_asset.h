@@ -6,10 +6,6 @@
 
 class FallbackAsset : public EditorAsset {
 public:
-  struct Meta {
-    bool empty_ = true;
-  };
-
   FallbackAsset();
   ~FallbackAsset() override;
 
@@ -18,9 +14,6 @@ public:
   void OnReload() override;
   void DrawInspectorUI() override;
   uint32_t GetIcon() const override;
-
-private:
-  Meta meta_;
 };
 
 #endif  // FALLBACK_ASSET_H

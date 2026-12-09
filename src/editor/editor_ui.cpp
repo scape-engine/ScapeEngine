@@ -29,6 +29,7 @@
 #include "gui/title_bar.h"
 #include "gui/viewport/action_overlay.h"
 #include "gui/viewport/toolbar.h"
+#include "gui/uv_editor_window.h"
 
 #include "engine/diagnostics/frame_stats.h"
 #include "engine/scene/scene_serializer.h"
@@ -203,6 +204,8 @@ void EditorUI::Initialize() {
       "Bottom Panels", std::move(bottom_tabs), ImGuiDir_Down, false);
 
   _AddWindow<HierarchyPanel>();
+  // UV inspection is read-only and follows the current model selection.
+  _AddWindow<UVEditorWindow>();
   // _AddWindow<InfoPanel>();
   // _AddWindow<ScenePanel>();
   // _AddWindow<InspectorPanel>();
@@ -559,6 +562,7 @@ void EditorUI::RenderUI() {
       ImGui::DockBuilderDockWindow("Hierarchy", left);
       ImGui::DockBuilderDockWindow("Viewport", center);
       ImGui::DockBuilderDockWindow("Model View", center);
+      ImGui::DockBuilderDockWindow("UV Editor", center);
       ImGui::DockBuilderDockWindow("Toolbar", center);
 
       ImGui::DockBuilderFinish(dock_id_);

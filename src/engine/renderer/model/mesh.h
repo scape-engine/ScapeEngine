@@ -40,6 +40,10 @@ public:
   // Return amount of indices
   uint32_t IndiceCount() const;
 
+  uint32_t UVCount() const { return static_cast<uint32_t>(uvs_.size()); }
+  glm::vec2 UV(uint32_t vertex) const;
+  const std::vector<uint32_t>& Indices() const { return indices_; }
+
   // Return mesh material index related to parent model
   uint32_t MaterialIndex() const;
 
@@ -83,6 +87,9 @@ public:
 private:
   bgfx::VertexBufferHandle vbo_ = BGFX_INVALID_HANDLE;
   bgfx::IndexBufferHandle ibo_ = BGFX_INVALID_HANDLE;
+  // Keep only UV coordinates and indices for the editor's read-only display.
+  std::vector<glm::vec2> uvs_;
+  std::vector<uint32_t> indices_;
   // Second stream of a skinned mesh: four bone slots and weights per vertex
   bgfx::VertexBufferHandle skin_vbo_ = BGFX_INVALID_HANDLE;
   std::vector<int> bone_nodes_;

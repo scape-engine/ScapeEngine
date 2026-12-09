@@ -22,12 +22,23 @@ uniform vec4 u_materialParams;  // x = metallic factor, y = roughness factor,
                                 // z = alpha cutoff (0: none), w = 1: unlit
 uniform vec4 u_emissive;        // rgb = emissive factor * strength,
                                 // w = 1: double-sided
+uniform vec4 u_udimFlags0;       // albedo, normal, metal-roughness, occlusion
+uniform vec4 u_udimFlags1;       // emissive, unused, unused, unused
 
-SAMPLER2D(s_albedo, 0);               // base color (sRGB)
-SAMPLER2D(s_normalMap, 1);            // tangent space normal
-SAMPLER2D(s_metallicRoughnessMap, 2); // g = roughness, b = metallic
-SAMPLER2D(s_occlusionMap, 3);         // r = occlusion
-SAMPLER2D(s_emissiveMap, 4);          // emissive (sRGB)
+SAMPLER2DARRAY(s_albedo, 0);               // base color (sRGB)
+SAMPLER2DARRAY(s_normalMap, 1);            // tangent space normal
+SAMPLER2DARRAY(s_metallicRoughnessMap, 2); // g = roughness, b = metallic
+SAMPLER2DARRAY(s_occlusionMap, 3);         // r = occlusion
+SAMPLER2DARRAY(s_emissiveMap, 4);          // emissive (sRGB)
+
+// MeshLoader flips V for the engine's top-left image origin. Recover the
+// source UDIM row from that flipped coordinate while retaining its local UV.
+#define SAMPLE_MATERIAL(sampler, uv, isUdim) \
+    texture2DArray(sampler, vec3( \
+        (isUdim) > 0.5 ? fract(uv) : (uv), \
+        (isUdim) > 0.5 \
+            ? floor((uv).x) + 10.0 * floor(1.0 - (uv).y) \
+            : 0.0))
 
 //
 // NORMAL MAPPING
@@ -42,7 +53,7 @@ vec3 SurfaceNormal(vec3 N, vec3 T, vec3 B, vec2 uv)
     // Meshes without texture coordinates have no tangent frame
     if (dot(T, T) < 1e-8 || dot(B, B) < 1e-8) return N;
 
-    vec3 t = texture2D(s_normalMap, uv).xyz * 2.0 - 1.0;
+    vec3 t = SAMPLE_MATERIAL(s_normalMap, uv, u_udimFlags0.y).xyz * 2.0 - 1.0;
     return normalize(normalize(T) * t.x - normalize(B) * t.y + N * t.z);
 }
 
@@ -60,13 +71,18 @@ void main()
     vec3 N = SurfaceNormal(n, v_tangent, v_bitangent, v_texcoord0);
 
     // Material inputs: factors multiplied by their textures
-    vec4 baseColor = texture2D(s_albedo, v_texcoord0) * u_meshColor;
+    vec4 baseColor =
+        SAMPLE_MATERIAL(s_albedo, v_texcoord0, u_udimFlags0.x) * u_meshColor;
     if (baseColor.a < u_materialParams.z) discard;
-    vec4 metallicRoughness = texture2D(s_metallicRoughnessMap, v_texcoord0);
+    vec4 metallicRoughness = SAMPLE_MATERIAL(
+        s_metallicRoughnessMap, v_texcoord0, u_udimFlags0.z);
     float roughness = clamp(u_materialParams.y * metallicRoughness.g, 0.04, 1.0);
     float metallic = clamp(u_materialParams.x * metallicRoughness.b, 0.0, 1.0);
-    float occlusion = texture2D(s_occlusionMap, v_texcoord0).r;
-    vec3 emissive = texture2D(s_emissiveMap, v_texcoord0).rgb * u_emissive.rgb;
+    float occlusion =
+        SAMPLE_MATERIAL(s_occlusionMap, v_texcoord0, u_udimFlags0.w).r;
+    vec3 emissive = SAMPLE_MATERIAL(
+                        s_emissiveMap, v_texcoord0, u_udimFlags1.x).rgb *
+                    u_emissive.rgb;
 
     vec3 result = u_materialParams.w > 0.5
         ? baseColor.rgb

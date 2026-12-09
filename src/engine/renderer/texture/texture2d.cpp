@@ -3,6 +3,8 @@
 
 #include "engine/content/loaders/image_loader.h"
 
+#include <limits>
+
 // TODO: texture2d should be using EngineContext
 
 // Color textures are authored in sRGB and must be linearized when sampled
@@ -70,6 +72,55 @@ std::shared_ptr<Texture> Texture::Create(const Content::ImageData& image,
 
   return std::shared_ptr<Texture>(
       new Texture(handle, image.width, image.height, type));
+}
+
+std::shared_ptr<Texture> Texture::CreateArray(
+    const std::vector<Content::ImageData>& images, TextureType type,
+    uint64_t sampler_flags) {
+  if (images.empty() || images.size() > std::numeric_limits<uint16_t>::max() ||
+      !images.front().Valid())
+    return {};
+
+  const Content::ImageData& first = images.front();
+  size_t total_size = 0;
+  for (const Content::ImageData& image : images) {
+    if (!image.Valid() || image.width != first.width ||
+        image.height != first.height || image.format != first.format) {
+      Logger::getInstance().Log(
+          LogLevel::Error,
+          "Texture2D: array layers must have matching dimensions and format");
+      return {};
+    }
+    if (image.pixels.size() >
+        std::numeric_limits<uint32_t>::max() - total_size) {
+      Logger::getInstance().Log(LogLevel::Error,
+                                "Texture2D: texture array is too large");
+      return {};
+    }
+    total_size += image.pixels.size();
+  }
+
+  std::vector<uint8_t> pixels;
+  pixels.reserve(total_size);
+  for (const Content::ImageData& image : images)
+    pixels.insert(pixels.end(), image.pixels.begin(), image.pixels.end());
+
+  const bool hdr = first.format == Content::ImageFormat::RGBA16F;
+  const bgfx::TextureFormat::Enum format =
+      hdr ? bgfx::TextureFormat::RGBA16F : bgfx::TextureFormat::RGBA8;
+  const uint64_t flags =
+      sampler_flags | (IsSRGB(type) && !hdr ? BGFX_TEXTURE_SRGB : 0ULL);
+  bgfx::TextureHandle handle = bgfx::createTexture2D(
+      first.width, first.height, false, static_cast<uint16_t>(images.size()),
+      format, flags, bgfx::copy(pixels.data(), static_cast<uint32_t>(total_size)));
+  if (!bgfx::isValid(handle)) {
+    Logger::getInstance().Log(LogLevel::Error,
+                              "Texture2D: bgfx texture array creation failed");
+    return {};
+  }
+
+  return std::shared_ptr<Texture>(
+      new Texture(handle, first.width, first.height, type));
 }
 
 std::shared_ptr<Texture> Texture::CreateStorage(
