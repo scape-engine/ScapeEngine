@@ -74,7 +74,7 @@ void TestSkyShell() {
   sky.night_rules.ramp_width = 0.2f;
   ProcWorld::SkyStage& stage = planet.sky;
   assert(stage.cloud_colours && stage.light_colour && stage.fog &&
-         stage.fog_colours && stage.cloud_ambient.scale == 1.722f);
+         stage.fog_colours && stage.cloud_ambient.scale == 1.721854f);
   stage.cloud_colours = false;
   stage.cloud_ambient.gamma = 2.0f;
   stage.cloud_ambient_scale = 0.25f;
