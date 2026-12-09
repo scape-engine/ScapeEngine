@@ -28,11 +28,14 @@ nlohmann::json StarSystemSource::Write() const {
            {{"seed", grid_seed},
             {"level", asteroid_level},
             {"centre", grid_centre}}},
+          {"prime_atmosphere_variant", prime_atmosphere_variant},
           {"points", output}};
 }
 
 void StarSystemSource::Read(const nlohmann::json& in) {
   content_path = in.value("content", content_path);
+  prime_atmosphere_variant =
+      in.value("prime_atmosphere_variant", prime_atmosphere_variant);
   if (const auto it = in.find("address"); it != in.end()) {
     address.x = it->value("x", address.x);
     address.y = it->value("y", address.y);
@@ -262,6 +265,10 @@ bool StarSystemSource::Build(const std::filesystem::path& root,
     nlohmann::json& attributes = point.attributes;
     attributes["seed"] = planet.seed;
     attributes["size"] = planet.size;
+    // planets, then prime planets
+    const bool prime = (int)slot >= system.star.planets;
+    attributes["prime"] = prime;
+    attributes["atmosphere_variant"] = prime ? prime_atmosphere_variant : -1;
     attributes["parent"] = planet.parent;
     attributes["radius"] = slot < system.orbits.radius.size()
                                ? system.orbits.radius[slot]

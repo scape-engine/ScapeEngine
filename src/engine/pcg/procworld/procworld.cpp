@@ -1390,6 +1390,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       input.biome = generator.biome;
       input.subtype = generator.subtype;
       input.size = generator.size;
+      input.atmosphere_variant = generator.atmosphere_variant;
       built = Worldgen::BuildPlanet(planet, input);
       state.textures.seed = generator.seed;
       state.textures.palettes = built.palettes;
@@ -1401,12 +1402,12 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       {
         state.weather_shading =
             planet.weather_types[built.weather.weather].sky_shading;
-        state.fog_sets = planet.weather_types[built.weather.weather].fog;
         state.extreme_weather = built.weather.extreme == 1;
         if (built.weather.extreme == 1)
           state.extreme_colours =
               planet.weather_types[built.weather.weather].extreme_colours;
       }
+      state.fog_sets = built.fog;
       state.storm_clouds = planet.storm_clouds;
       generator.planet_terrain = !planet.terrain_types.empty();
       generator.planet_radius = built.radius;

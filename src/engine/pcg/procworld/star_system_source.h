@@ -67,6 +67,9 @@ public:
   uint64_t grid_seed = 0;
   int asteroid_level = 1;  // 1, 2: more of the rare kind
   int grid_centre[3] = {0, 0, 0};
+  // The planet content's atmosphere variant prime planets' points carry
+  // (atmosphere_variant; export_planet writes the prime one first); -1: none
+  int prime_atmosphere_variant = 0;
 };
 
 }  // namespace ProcWorld

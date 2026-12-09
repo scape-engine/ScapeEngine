@@ -354,6 +354,9 @@ public:
   int biome = 0;
   int subtype = 0;
   int size = 0;  // the size class
+  // The planet content's atmosphere variant it takes (fogs and haze; the
+  // reference game's prime planets); -1: the content's own
+  int atmosphere_variant = -1;
   // Testing: the water acts as though a weather event is under way
   bool force_weather_event = false;
 

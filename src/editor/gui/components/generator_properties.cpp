@@ -1075,6 +1075,14 @@ static void _DrawPlanet(ResourceID id) {
     ImGui::InputInt("##size", &planet.size);
     return ImGui::IsItemDeactivatedAfterEdit();
   });
+  changed |= IMComponents::Row(
+      "Atmosphere Variant",
+      [&] {
+        ImGui::InputInt("##atmosphere_variant", &planet.atmosphere_variant);
+        return ImGui::IsItemDeactivatedAfterEdit();
+      },
+      "The planet content's atmosphere variant (fogs and haze) it takes; "
+      "-1: the content's own");
 
   IMComponents::Slider("Worker Jobs", planet.worker_jobs, 0, 32,
                        "Regions building at once; 0: one per core but one");
@@ -1325,7 +1333,8 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
     // template's settings of the same names, and its fog layers to its
     // sky's fog, unless set already
     if (type == 1 && spawner.bindings.empty()) {
-      for (const char* input : {"seed", "biome", "subtype", "size"})
+      for (const char* input :
+           {"seed", "biome", "subtype", "size", "atmosphere_variant"})
         spawner.bindings.push_back({input, std::string("/") + input});
       spawner.bindings.push_back({"fog_layers", "/sky/fog_settings/layers_"});
     }
@@ -1378,6 +1387,14 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
         "through its session)");
     changed |= IMComponents::Slider("Asteroid Level", system->asteroid_level,
                                     1, 2, "2: more of the rare kind");
+    changed |= IMComponents::Row(
+        "Prime Atmosphere",
+        [&] {
+          ImGui::InputInt("##prime_atmosphere",
+                          &system->prime_atmosphere_variant);
+          return ImGui::IsItemDeactivatedAfterEdit();
+        },
+        "The atmosphere variant prime planets' points carry; -1: none");
     changed |= IMComponents::Row(
         "Grid Centre",
         [&] {
