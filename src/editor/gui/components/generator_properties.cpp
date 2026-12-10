@@ -1093,6 +1093,14 @@ static void _DrawPlanet(ResourceID id) {
       },
       "The planet content's atmosphere variant (fogs and haze) it takes; "
       "-1: the content's own");
+  changed |= IMComponents::Row(
+      "Terrain Variant",
+      [&] {
+        ImGui::InputInt("##terrain_variant", &planet.terrain_variant);
+        return ImGui::IsItemDeactivatedAfterEdit();
+      },
+      "The planet content's terrain rules variant it takes; -1: the "
+      "content's own");
 
   IMComponents::Slider("Worker Jobs", planet.worker_jobs, 0, 32,
                        "Regions building at once; 0: one per core but one");
@@ -1344,7 +1352,8 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
     // sky's fog, unless set already
     if (type == 1 && spawner.bindings.empty()) {
       for (const char* input :
-           {"seed", "biome", "subtype", "size", "atmosphere_variant"})
+           {"seed", "biome", "subtype", "size", "atmosphere_variant",
+            "terrain_variant"})
         spawner.bindings.push_back({input, std::string("/") + input});
       spawner.bindings.push_back({"fog_layers", "/sky/fog_settings/layers_"});
     }
@@ -1405,6 +1414,22 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
           return ImGui::IsItemDeactivatedAfterEdit();
         },
         "The atmosphere variant prime planets' points carry; -1: none");
+    changed |= IMComponents::Row(
+        "Prime Terrain",
+        [&] {
+          ImGui::InputInt("##prime_terrain", &system->prime_terrain_variant);
+          return ImGui::IsItemDeactivatedAfterEdit();
+        },
+        "The terrain rules variant prime planets' points carry; -1: none");
+    changed |= IMComponents::Row(
+        "Special Terrain",
+        [&] {
+          ImGui::InputInt("##special_terrain",
+                          &system->special_terrain_variant);
+          return ImGui::IsItemDeactivatedAfterEdit();
+        },
+        "The terrain rules variant a special system's planets' points "
+        "carry (they are all prime); -1: the prime one");
     changed |= IMComponents::Row(
         "Grid Centre",
         [&] {

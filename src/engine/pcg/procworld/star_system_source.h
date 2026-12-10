@@ -70,6 +70,11 @@ public:
   // The planet content's atmosphere variant prime planets' points carry
   // (atmosphere_variant; export_planet writes the prime one first); -1: none
   int prime_atmosphere_variant = 0;
+  // The planet content's terrain rules variants prime planets' and a special
+  // system's planets' points carry (terrain_variant; export_planet writes
+  // prime 0, special 1); -1: none
+  int prime_terrain_variant = 0;
+  int special_terrain_variant = 1;
 };
 
 }  // namespace ProcWorld

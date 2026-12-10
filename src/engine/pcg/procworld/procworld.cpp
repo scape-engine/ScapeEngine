@@ -1407,6 +1407,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       input.subtype = generator.subtype;
       input.size = generator.size;
       input.atmosphere_variant = generator.atmosphere_variant;
+      input.terrain_variant = generator.terrain_variant;
       built = Worldgen::BuildPlanet(planet, input);
       state.textures.seed = generator.seed;
       state.textures.palettes = built.palettes;

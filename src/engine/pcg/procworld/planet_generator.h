@@ -361,6 +361,9 @@ public:
   // The planet content's atmosphere variant it takes (fogs and haze; the
   // reference game's prime planets); -1: the content's own
   int atmosphere_variant = -1;
+  // The planet content's terrain rules variant it takes (the reference
+  // game's prime and special-system planets); -1: the content's own
+  int terrain_variant = -1;
   // Testing: the water acts as though a weather event is under way
   bool force_weather_event = false;
 

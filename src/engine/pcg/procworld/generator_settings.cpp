@@ -454,6 +454,7 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
               {"subtype", planet.subtype},
               {"size", planet.size},
               {"atmosphere_variant", planet.atmosphere_variant},
+              {"terrain_variant", planet.terrain_variant},
               {"look", _WriteLook(planet.look)}};
     }
     case PCG::GeneratorType::Spawner: {
@@ -535,6 +536,8 @@ void ReadSettings(PCG::Generator& generator, const nlohmann::json& in) {
       planet->size = in.value("size", planet->size);
       planet->atmosphere_variant =
           in.value("atmosphere_variant", planet->atmosphere_variant);
+      planet->terrain_variant =
+          in.value("terrain_variant", planet->terrain_variant);
       _ReadLook(in, planet->look);
       break;
     }
