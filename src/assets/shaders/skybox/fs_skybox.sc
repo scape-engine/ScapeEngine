@@ -104,13 +104,17 @@ void main() {
 
     // Faded to space over the viewer's heights in the space fade band, by
     // x (1 - (1 - x) x) of its share (the reference game's sky hand-over):
-    // the air's glow and dimming both go
+    // the air's glow and dimming both go, and so does the ground's cover:
+    // from space the planet's own mesh covers its disc, so where the ground
+    // sphere reaches past the mesh's edge space shows, not black
+    float air = 1.0;
     if (u_scatterParams.w > 0.0) {
         float x = saturate((length(camera) - groundRadius - u_scatterParams.z) / u_scatterParams.w);
-        float air = 1.0 - x * (1.0 - (1.0 - x) * x);
+        air = 1.0 - x * (1.0 - (1.0 - x) * x);
         skyColor *= air;
         viewTransmittance = mix(vec3_splat(1.0), viewTransmittance, air);
     }
+    float behindGround = hitsGround ? air : 0.0;
 
     // Below the horizon, as UE's: only the air in front of the ground glows
     // (the scene's terrain draws over it); ground albedo is for the light
@@ -124,7 +128,7 @@ void main() {
     float skyBrightness = dot(skyColor, vec3_splat(0.33));
 
     // Only draw stars if sky is dark
-    if (skyBrightness < 0.1 && !hitsGround) {
+    if (skyBrightness < 0.1 && behindGround < 1.0) {
         vec2 starUV = uv * 200.0;
         vec2 id = floor(starUV);
         float n = hash(id);
@@ -146,18 +150,18 @@ void main() {
              stars += vec3(0.1, 0.1, 0.15) * bandMask * gNoise;
         }
         stars *= (1.0 - smoothstep(0.0, 0.1, skyBrightness));
-        stars *= viewTransmittance * u_spaceSky[1].w;  // dimmed through the air
+        stars *= viewTransmittance * u_spaceSky[1].w * (1.0 - behindGround);  // dimmed through the air
     }
 
     // Space behind the air, seen through it
-    vec3 space = hitsGround ? vec3_splat(0.0) : spaceColour(mu) * viewTransmittance;
+    vec3 space = spaceColour(mu) * viewTransmittance * (1.0 - behindGround);
 
     // --- 4. Sun Disk ---
     // Seen through the air; sky light captures leave it out, the
     // directional light already adds it
     float sunAngularSize = u_parameters.x;
     float sunEdge = smoothstep(sunAngularSize + 0.01, sunAngularSize - 0.005, acos(clamp(mu, -1.0, 1.0)));
-    float sunVisible = hitsGround ? 0.0 : 1.0;
+    float sunVisible = 1.0 - behindGround;
     vec3 sunRender = sunLight * viewTransmittance * sunEdge * sunVisible * u_skyOutput.y;
 
     // --- 5. Compositing ---
