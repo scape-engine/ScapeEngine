@@ -46,9 +46,11 @@ HeightFogView Gather(ECS& ecs, const glm::vec3& viewpoint) {
       ground = fog.planet_radius_;
     }
 
-    // In space: nearer than any planet's sphere but the one the viewer is in
+    // In space: only without a planet's fog. As the reference game's, the
+    // nearest planet's fog is seen from anywhere, its layers following its
+    // haze over its ground
     const float away =
-        fog.space_ ? 1.0f
+        fog.space_ ? std::numeric_limits<float>::max()
                    : std::max(glm::length(viewpoint - centre) -
                                   ground * fog.shell_scale_,
                               0.0f);

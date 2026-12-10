@@ -175,15 +175,18 @@ void TestVolumetricClouds() {
   assert(HeightFog::Gather(ecs, glm::vec3(0.0f)).settings == planet_fog);
   assert(nlohmann::json(planet_fog).get<HeightFogComponent>() == planet_fog);
 
-  // In space: no planet, nearer than a planet's sphere the viewer is
-  // outside of, never than the one it is in
+  // In space: no planet, only when no planet's fog is shown, however far
   ecs.Get<HeightFogComponent>(alone).enabled_ = true;
   ecs.Get<HeightFogComponent>(alone).space_ = true;
   fogged = HeightFog::Gather(ecs, glm::vec3(0.0f));
-  assert(fogged.settings.space_ && fogged.ground_radius == 0.0f &&
-         fogged.centre == glm::vec3(0, 5, 0));
+  assert(fogged.settings == planet_fog && fogged.others.empty());
   fogged = HeightFog::Gather(ecs, glm::vec3(1.0e7f, 3100, 0));
   assert(fogged.settings == planet_fog && fogged.others.empty());
+  ecs.Get<HeightFogComponent>(planet).enabled_ = false;
+  fogged = HeightFog::Gather(ecs, glm::vec3(0.0f));
+  assert(fogged.settings.space_ && fogged.ground_radius == 0.0f &&
+         fogged.centre == glm::vec3(0, 5, 0));
+  ecs.Get<HeightFogComponent>(planet).enabled_ = true;
   ecs.Get<HeightFogComponent>(alone).enabled_ = false;
   assert(nlohmann::json(ecs.Get<HeightFogComponent>(alone))
              .get<HeightFogComponent>()
