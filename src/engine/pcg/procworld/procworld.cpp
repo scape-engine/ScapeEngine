@@ -163,6 +163,7 @@ HeightFogComponent ScaledFog(const HeightFogComponent& fog, float scale) {
 static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
                     float radius, float sea_level, float cover,
                     const Worldgen::CloudLayerHeights* layer,
+                    const Worldgen::FogLayerHeights* space_fog,
                     const nlohmann::json* overrides) {
   auto& atmosphere = ecs.Get<SkyAtmosphereComponent>(sky);
   auto& clouds = ecs.Get<VolumetricCloudComponent>(sky);
@@ -176,6 +177,14 @@ static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
     clouds.layer_bottom_altitude_ = layer->bottom;
     clouds.layer_height_ = layer->top - layer->bottom;
   }
+  // The space fog: the layers following the replacing one
+  if (stage.content_space_fog_heights && space_fog)
+    for (FogLayer& fog_layer : fog.layers_)
+      if (fog_layer.follow_replace_) {
+        fog_layer.min_height_ = space_fog->min_height;
+        fog_layer.colour_start_ = space_fog->colour_start;
+        fog_layer.colour_length_ = space_fog->colour_length;
+      }
   if (overrides) {
     nlohmann::json settings = {
         {"atmosphere", atmosphere}, {"clouds", clouds}, {"fog", fog}};
@@ -1375,6 +1384,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     state.storm_clouds = {};
     state.fog_sets.reset();
     state.cloud_layer.reset();
+    state.space_fog_heights.reset();
     state.extreme_weather = false;
     state.haze.reset();
     state.cloud_cover = {};
@@ -1415,6 +1425,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       }
       state.fog_sets = built.fog;
       state.cloud_layer = built.cloud_layer;
+      state.space_fog_heights = built.space_fog_heights;
       state.storm_clouds = planet.storm_clouds;
       generator.planet_terrain = !planet.terrain_types.empty();
       generator.planet_radius = built.radius;
@@ -1611,7 +1622,9 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     _SetSky(ecs, state.sky, generator.sky, state.sky_radius,
             state.far_data.liquid_level,
             state.clouds ? state.cloud_cover.cover : state.sky_cover,
-            state.cloud_layer ? &*state.cloud_layer : nullptr, overrides);
+            state.cloud_layer ? &*state.cloud_layer : nullptr,
+            state.space_fog_heights ? &*state.space_fog_heights : nullptr,
+            overrides);
   }
   if (!state.content || !state.active) {
     generator.loaded_regions = generator.queued_regions =

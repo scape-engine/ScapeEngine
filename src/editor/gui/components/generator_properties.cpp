@@ -496,6 +496,12 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                         "The planet content's cloud layer heights (by its "
                         "atmosphere variant), when it has them, over the "
                         "layer's bottom and height");
+    IMComponents::Input("Content Space Fog Heights",
+                        sky.content_space_fog_heights,
+                        "The planet content's space fog heights (by its "
+                        "atmosphere variant), when it has them, over the "
+                        "minimum height and colour band of the fog layers "
+                        "that follow the replacing one");
     IMComponents::Drag("Reference Radius", sky.cloud_reference_radius, 100.0f,
                        0.0f, 1e7f, "%.0f m",
                        "The planet radius the clouds' lengths are given "

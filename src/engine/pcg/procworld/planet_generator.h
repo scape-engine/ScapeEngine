@@ -183,11 +183,13 @@ struct FarSkyStage : PCG::Stage {
 // The planet's sky: a Sky Atmosphere and a Volumetric Cloud layer round its
 // centre, on an entity of their own. The planet sets their ground radius and,
 // when its content has any and content_cover is on, the cloud cover (and
-// with content_cloud_layer, the cloud layer's heights); the
-// rest is these settings, applied as they are edited
+// with content_cloud_layer, the cloud layer's heights; with
+// content_space_fog_heights, its fog layers' that follow the replacing one);
+// the rest is these settings, applied as they are edited
 struct SkyStage : PCG::Stage {
   bool content_cover = true;
   bool content_cloud_layer = true;
+  bool content_space_fog_heights = true;
   // Earth's air (UE's defaults) 20 times thinner, scattering 20 times
   // stronger: Earth's sky from the ground, over a small planet
   SkyAtmosphereComponent atmosphere = [] {
