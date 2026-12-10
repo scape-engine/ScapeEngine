@@ -916,15 +916,24 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
   if (state.clouds) {
     CloudShellMaterialData cloud = stage.cloud;
     cloud.radius = radius;
-    // Faded in as the volumetric layer fades out, scaled as it is; its
-    // height too, a share of the reference radius scaled (so it clears the
+    // Faded in over the band the volumetric layer fades out over: the
+    // layer's own, as its sky entity has it (scaled), so the band is set in
+    // one place; a layer that never fades (0 length) never hands over. Its
+    // height scaled too, a share of the reference radius (so it clears the
     // ground the layer clears)
     const SkyStage& sky = generator.sky;
     const float scale = CloudScale(sky.clouds, planet_radius,
                                    sky.cloud_reference_radius,
                                    sky.cloud_min_gap);
-    cloud.fade_altitude *= scale;
-    cloud.fade_length *= scale;
+    const VolumetricCloudComponent faded =
+        ecs.Reg().valid(state.sky)
+            ? ecs.Get<VolumetricCloudComponent>(state.sky)
+            : ScaledClouds(sky.clouds, planet_radius,
+                           sky.cloud_reference_radius, sky.cloud_min_gap);
+    cloud.fade_altitude = faded.fade_length_ > 0.0f
+                              ? faded.fade_altitude_
+                              : std::numeric_limits<float>::max();
+    cloud.fade_length = std::max(faded.fade_length_, 1.0f);
     // (the layer stands over the planet's radius, whatever the shells' is)
     if (cloud.height_with_layer && sky.cloud_reference_radius > 0.0f)
       cloud.height = (planet_radius + cloud.height *

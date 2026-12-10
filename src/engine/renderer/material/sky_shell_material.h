@@ -46,7 +46,9 @@ struct CloudShellMaterialData {
   // x: the colour and ambient each from white, y: from colour to ambient,
   // z: the result from white
   glm::vec3 tint_mix{0.65f, 0.35f, 0.45f};
-  // Altitudes over the radius: shown from fade_altitude + fade_length up
+  // Altitudes over the radius: shown from fade_altitude + fade_length up.
+  // On a planet, its volumetric cloud layer's fade band (not saved with
+  // the stage)
   float fade_altitude = 2000.0f;
   float fade_length = 1500.0f;
   // How it covers what is behind, and when it draws among blended draws

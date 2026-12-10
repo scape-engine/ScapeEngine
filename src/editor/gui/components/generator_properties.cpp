@@ -780,12 +780,20 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
           },
           "x: colour and ambient each from white, y: from colour to "
           "ambient, z: the tint from white");
-      edited |= IMComponents::Drag("Fade Altitude", cloud.fade_altitude,
-                                   10.0f, 0.0f, 1e6f, "%.0f m",
-                                   "Hidden below this altitude");
-      edited |= IMComponents::Drag("Fade Length", cloud.fade_length, 10.0f,
-                                   1.0f, 1e6f, "%.0f m",
-                                   "Shown whole this far above it");
+      // The band the cloud layer fades out over, which the shell fades in
+      // over: shown here, set on the Sky stage's clouds
+      IMComponents::BeginDisabledIf(true, "Set by the Sky stage's clouds");
+      float fade_altitude = planet.sky.clouds.fade_altitude_;
+      float fade_length = planet.sky.clouds.fade_length_;
+      IMComponents::Drag("Fade Altitude", fade_altitude, 10.0f, 0.0f, 1e6f,
+                         "%.0f m",
+                         "Hidden below this altitude, as the cloud layer "
+                         "starts to fade");
+      IMComponents::Drag("Fade Length", fade_length, 10.0f, 0.0f, 1e6f,
+                         "%.0f m",
+                         "Shown whole this far above it, as the cloud layer "
+                         "is gone. 0: the layer never fades, no shell");
+      IMComponents::EndDisabledIf();
       edited |= _Blend(cloud.blend, cloud.order);
       edited |= IMComponents::Slider("Shade", cloud.shade, 0.0f, 1.0f, "%.2f",
                                      "Black drawn under the clouds first, "
