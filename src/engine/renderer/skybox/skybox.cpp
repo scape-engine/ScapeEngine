@@ -104,8 +104,11 @@ void Skybox::Submit(bgfx::ViewId viewId, const float* viewMatrix,
   bgfx::setUniform(space_uniform_, space_sky, 3);
 
   // Display: tonemapped with sun disk; capture: linear, no sun disk
+  // and the space sky's colour through the air, or only as it fades
   const float output[4] = {capture ? 0.0f : 1.0f,
-                           capture || !sun_disk_ ? 0.0f : 1.0f, 0.0f, 0.0f};
+                           capture || !sun_disk_ ? 0.0f : 1.0f,
+                           view_.settings.space_through_air_ ? 1.0f : 0.0f,
+                           0.0f};
   auto& graphics = static_cast<GraphicsRenderer&>(EngineContext::Renderer());
   bgfx::setUniform(graphics.GetSkyOutputUniform(), output);
 

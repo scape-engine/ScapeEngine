@@ -39,6 +39,12 @@ struct SkyAtmosphereComponent {
   // shell shows the air); length 0: never, it shows from anywhere
   float space_fade_start_ = 0.0f;
   float space_fade_length_ = 0.0f;
+  // The space sky's colour (SpaceSkyComponent) seen through the air from
+  // anywhere, dimmed by it; off, only as the air fades to space over the
+  // band above, none under it (the reference game's: a planet's sky shows no
+  // space colour near the ground, only its stars). Without a band (length
+  // 0), through the air either way. The stars show either way
+  bool space_through_air_ = false;
   // The light the ground bounces back into the air
   // TODO: used once the sky has multiple scattering
   glm::vec3 ground_albedo_ = glm::vec3(0.4f);

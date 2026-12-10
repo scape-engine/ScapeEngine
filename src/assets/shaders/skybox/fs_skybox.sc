@@ -8,7 +8,7 @@ $input v_viewDir
 
 // --- Uniforms ---
 uniform vec4 u_parameters;        // x = sun radius, y = bloom, z = exposure, w = time
-uniform vec4 u_skyOutput;         // x = tonemap for display, y = draw sun disk
+uniform vec4 u_skyOutput;         // x = tonemap for display, y = draw sun disk, z = space colour through the air
 // Behind the air (SpaceSkyComponent): (side-on colour, power), (toward the
 // sun, star brightness), (away from it, -); colours black without one
 uniform vec4 u_spaceSky[3];
@@ -153,8 +153,11 @@ void main() {
         stars *= viewTransmittance * u_spaceSky[1].w * (1.0 - behindGround);  // dimmed through the air
     }
 
-    // Space behind the air, seen through it
+    // Space behind the air, seen through it, or only as the air fades (with
+    // no fade band, through it)
     vec3 space = spaceColour(mu) * viewTransmittance * (1.0 - behindGround);
+    if (u_skyOutput.z < 0.5 && u_scatterParams.w > 0.0)
+        space *= 1.0 - air;
 
     // --- 4. Sun Disk ---
     // Seen through the air; sky light captures leave it out, the

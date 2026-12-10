@@ -529,6 +529,9 @@ void DrawSkyAtmosphereSettings(SkyAtmosphereComponent& atmosphere,
                      100.0f, 0.0f, 1.0e8f, "%.0f m",
                      "Over how many metres it fades; 0: never, the sky "
                      "shows from anywhere");
+  IMComponents::Input("Space Through Air", atmosphere.space_through_air_,
+                      "The space sky's colour shows through the air from "
+                      "anywhere; off: only as the sky fades to space");
   IMComponents::ColorPicker("Ground Albedo", atmosphere.ground_albedo_);
   IMComponents::ColorPicker("Sun Tint", atmosphere.sun_tint_,
                             "Times its suns' light while this sky is shown: "
