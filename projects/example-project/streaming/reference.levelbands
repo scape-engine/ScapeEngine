@@ -1,6 +1,7 @@
 {
   "measure": "Altitude Above Sea",
   "cover_share": 1.0,
+  "hide_unreplacing": true,
   "bands": [
     {
       "name": "ground",

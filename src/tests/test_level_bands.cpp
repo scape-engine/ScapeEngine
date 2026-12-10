@@ -46,6 +46,11 @@ void TestLevelBands() {
   assert(mask.Finest() == 2 && mask.Coarsest() == 4);
   assert(mask.Streamed(3) && !mask.Streamed(7) && !mask.ReplacesParent(2));
   assert(Mask{}.Finest() == -1);
+  // Hiding the levels that don't replace their parent, when set
+  BandSet hiding;
+  assert(hiding.Shows(mask, 2));
+  hiding.hide_unreplacing = true;
+  assert(!hiding.Shows(mask, 2) && hiding.Shows(mask, 3));
 
   // The assets' JSON keeps everything, infinite ends included
   BandSet read_set;
@@ -55,6 +60,9 @@ void TestLevelBands() {
   assert(read_set.bands[2].gates.size() == 2 &&
          read_set.bands[2].gates[1].kind == Gate::Kind::Idle);
   assert(Write(read_set) == Write(set));
+  BandSet read_hiding;
+  Read(Write(hiding), read_hiding);
+  assert(read_hiding.hide_unreplacing);
   Mask read_mask;
   Read(Write(mask), read_mask);
   assert(read_mask.streamed == mask.streamed &&

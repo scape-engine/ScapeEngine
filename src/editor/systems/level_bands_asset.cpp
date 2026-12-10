@@ -195,6 +195,11 @@ void LevelBandsAsset::DrawBands() {
                          "%.2f",
                          "The share of a cell's finer children that must "
                          "show before they hide it");
+    IMComponents::Input("Hide Unreplacing", bands_.hide_unreplacing,
+                        "Loaded levels show only while their mask lets them "
+                        "replace their parent (the coarsest's: what draws "
+                        "beyond, e.g. a far planet); the others load hidden "
+                        "for a later band. Off: every loaded level shows");
     EndSection();
   }
   static const IMComponents::AssetKind mask_kind = {

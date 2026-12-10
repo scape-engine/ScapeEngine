@@ -2551,6 +2551,9 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       covered = it->second >= state.bands.cover_share *
                                   static_cast<float>(across_i * across_j);
     }
+    // Or loaded ahead, by a level that doesn't replace its parent yet
+    if (mask && !state.bands.Shows(*mask, _CellOf(key).level))
+      covered = true;
     if (covered == region.covered || !ecs.Reg().valid(region.entity))
       continue;
     region.covered = covered;

@@ -108,6 +108,14 @@ struct BandSet {
   // The share of a cell's children (of the next finer streamed level) that
   // must be loaded and shown before they hide it, in (0, 1]
   float cover_share = 1.0f;
+  // Loaded levels show only while they may replace their parent (the
+  // coarsest's: what draws beyond the volume, such as a far planet); the
+  // others load hidden, ready for a band where they do. Off: every loaded
+  // level shows
+  bool hide_unreplacing = false;
+
+  // Whether `mask`'s loaded cells of `level` show
+  bool Shows(const Mask& mask, int level) const;
 };
 
 // The band that holds now, from the one that held (`current`, -1: none):

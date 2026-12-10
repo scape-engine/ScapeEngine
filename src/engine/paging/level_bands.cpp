@@ -24,6 +24,10 @@ static bool _At(const std::vector<bool>& flags, int level) {
 
 bool Mask::Streamed(int level) const { return _At(streamed, level); }
 
+bool BandSet::Shows(const Mask& mask, int level) const {
+  return !hide_unreplacing || mask.ReplacesParent(level);
+}
+
 bool Mask::ReplacesParent(int level) const {
   return _At(replaces_parent, level);
 }
@@ -174,6 +178,7 @@ nlohmann::json Write(const BandSet& set) {
   }
   return {{"measure", kMeasureNames[static_cast<int>(set.measure)]},
           {"cover_share", set.cover_share},
+          {"hide_unreplacing", set.hide_unreplacing},
           {"bands", bands}};
 }
 
@@ -205,6 +210,7 @@ void Read(const nlohmann::json& in, BandSet& set) {
     if (measure == kMeasureNames[i])
       set.measure = static_cast<Measure>(i);
   set.cover_share = in.value("cover_share", set.cover_share);
+  set.hide_unreplacing = in.value("hide_unreplacing", set.hide_unreplacing);
   const auto bands = in.find("bands");
   if (bands == in.end() || !bands->is_array())
     return;
