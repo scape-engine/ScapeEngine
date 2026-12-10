@@ -242,6 +242,8 @@ private:
     bool extreme_weather = false;
     // Its size class's fog-to-haze hand-over (none: the fog settings' own)
     std::optional<Worldgen::HazeHandOver> haze;
+    // Its picked sky colour sets (none: the far sky's own)
+    std::optional<Worldgen::SkyColours> sky_day, sky_dusk, sky_night;
     // Its atmosphere's cloud layer heights (none: the sky's own)
     std::optional<Worldgen::CloudLayerHeights> cloud_layer;
     std::optional<Worldgen::FogLayerHeights> space_fog_heights;

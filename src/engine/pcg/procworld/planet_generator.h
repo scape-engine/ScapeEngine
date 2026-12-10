@@ -129,6 +129,9 @@ struct FarSkyStage : PCG::Stage {
   // off, `air`'s are used as they are. The defaults are the game's generic
   // sets (sRGB)
   bool sky_colours = true;
+  // The planet content's sky colour sets as its sky pick chose them, where
+  // the content lists them, in place of day, dusk and night
+  bool content_sky_sets = true;
   Worldgen::SkyColours day{
       {0.274f, 0.426f, 0.582f, 1}, {0.248f, 0.501f, 0.7f, 1},
       {0.365f, 0.455f, 0.604f, 1}, {0.925f, 0.965f, 0.973f, 1},

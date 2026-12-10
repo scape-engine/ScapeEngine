@@ -306,6 +306,7 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
   f.air = far_sky.value("air", f.air);
   f.content_fog_fade = far_sky.value("content_fog_fade", f.content_fog_fade);
   f.sky_colours = far_sky.value("sky_colours", f.sky_colours);
+  f.content_sky_sets = far_sky.value("content_sky_sets", f.content_sky_sets);
   f.day = far_sky.value("day", f.day);
   f.dusk = far_sky.value("dusk", f.dusk);
   f.night = far_sky.value("night", f.night);
@@ -423,6 +424,7 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       far_sky["air"] = planet.far_sky.air;
       far_sky["content_fog_fade"] = planet.far_sky.content_fog_fade;
       far_sky["sky_colours"] = planet.far_sky.sky_colours;
+      far_sky["content_sky_sets"] = planet.far_sky.content_sky_sets;
       far_sky["day"] = planet.far_sky.day;
       far_sky["dusk"] = planet.far_sky.dusk;
       far_sky["night"] = planet.far_sky.night;

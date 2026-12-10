@@ -820,6 +820,10 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
           "The atmosphere shell's sky, horizon and sun colours and its "
           "scattering from these, blended over the day; off: the shell's own");
       IMComponents::BeginDisabledIf(!sky.sky_colours, "Sky Colours is off");
+      edited |= IMComponents::Input(
+          "Content Sky Sets", sky.content_sky_sets,
+          "The planet content's sky colour sets, as its sky pick chose them, "
+          "in place of Day, Dusk and Night where the content lists them");
       // A colour's rgb (sRGB)
       const auto rgb = [&](const char* label, Worldgen::Colour& c,
                            const char* tooltip = "") {

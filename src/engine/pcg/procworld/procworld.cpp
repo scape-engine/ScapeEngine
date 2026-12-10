@@ -1032,11 +1032,19 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
     }
     const Worldgen::SkyBlend blend =
         Worldgen::SkyBlendAt(sun_low, height, stage.blend);
-    Worldgen::SkyColours night = stage.night;
+    // The planet's picked sets, else the far sky's own
+    const bool picked = stage.content_sky_sets;
+    const Worldgen::SkyColours& day =
+        picked && state.sky_day ? *state.sky_day : stage.day;
+    const Worldgen::SkyColours& dusk =
+        picked && state.sky_dusk ? *state.sky_dusk : stage.dusk;
+    const Worldgen::SkyColours& own_night =
+        picked && state.sky_night ? *state.sky_night : stage.night;
+    Worldgen::SkyColours night = own_night;
     if (stage.night_variation) {
       const float u = Worldgen::Random::FromSeed(generator.seed, true).NextFloat();
       night = Worldgen::VaryNight(
-          stage.night, stage.dark,
+          own_night, stage.dark,
           Worldgen::DarkWeight(u, local_time, stage.darkness_variation,
                                stage.night_rules),
           u, state.night_hue.value_or(stage.night_hue), blend.night,
@@ -1055,7 +1063,7 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
         event = &*kinds[kind].colours;
     }
     Worldgen::SkyColours colours = Worldgen::BlendSkyColours(
-        stage.day, stage.dusk, night, blend, state.atmosphere, extreme, event,
+        day, dusk, night, blend, state.atmosphere, extreme, event,
         generator.weather_event_strength);
     // The event's storm clouds, by its strength, each through a share drawn
     // from the planet's stream
@@ -1067,7 +1075,7 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
     // Seen from high up, the sky toward the day sky's hue and the light
     // toward the system's, as the height fade falls
     if (stage.height_fade)
-      colours = Worldgen::HeightFade(colours, stage.day, blend.fade,
+      colours = Worldgen::HeightFade(colours, day, blend.fade,
                                      stage.height_fade_rules,
                                      stage.system_light);
     const Worldgen::AtmosphereShell sky = Worldgen::AtmosphereShellFor(
@@ -1397,6 +1405,9 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     state.space_fog_heights.reset();
     state.extreme_weather = false;
     state.haze.reset();
+    state.sky_day.reset();
+    state.sky_dusk.reset();
+    state.sky_night.reset();
     state.cloud_cover = {};
     generator.water_state = generator.water_state_from = -1;
     state.weather_events = {.never = true};
@@ -1441,6 +1452,9 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       generator.planet_terrain = !planet.terrain_types.empty();
       generator.planet_radius = built.radius;
       state.haze = built.haze;
+      state.sky_day = built.sky_day;
+      state.sky_dusk = built.sky_dusk;
+      state.sky_night = built.sky_night;
       state.weather_events = built.weather_events;
       state.weather_event_kinds = built.weather_event_kinds;
       if (!planet.water_states.weights[0].empty() ||
