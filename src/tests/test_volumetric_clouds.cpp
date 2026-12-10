@@ -187,6 +187,13 @@ void TestVolumetricClouds() {
   assert(fogged.settings.space_ && fogged.ground_radius == 0.0f &&
          fogged.centre == glm::vec3(0, 5, 0));
   ecs.Get<HeightFogComponent>(planet).enabled_ = true;
+  // Set over planets: nearer than a planet's sphere the viewer is outside
+  // of, never than the one it is in
+  ecs.Get<HeightFogComponent>(alone).over_planets_ = true;
+  assert(HeightFog::Gather(ecs, glm::vec3(0.0f)).settings.space_);
+  assert(HeightFog::Gather(ecs, glm::vec3(1.0e7f, 3100, 0)).settings ==
+         planet_fog);
+  ecs.Get<HeightFogComponent>(alone).over_planets_ = false;
   ecs.Get<HeightFogComponent>(alone).enabled_ = false;
   assert(nlohmann::json(ecs.Get<HeightFogComponent>(alone))
              .get<HeightFogComponent>()

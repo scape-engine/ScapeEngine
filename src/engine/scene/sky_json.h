@@ -51,7 +51,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     colour_start_, colour_length_, near_colour_, near_distance_,
     nearest_colour_, nearest_distance_, sunlight_, follow_replace_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
-    HeightFogComponent, enabled_, space_, colour_, density_, max_opacity_, far_colour_,
+    HeightFogComponent, enabled_, space_, over_planets_, fog_sky_, colour_, density_, max_opacity_, far_colour_,
     far_density_, far_max_, sky_mip_, height_colour_, height_density_, height_offset_,
     height_band_, height_max_, height_fade_out_, sea_level_,
     height_cap_start_, height_cap_length_, height_cap_power_, shell_scale_,

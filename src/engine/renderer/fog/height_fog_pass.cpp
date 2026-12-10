@@ -46,11 +46,12 @@ HeightFogView Gather(ECS& ecs, const glm::vec3& viewpoint) {
       ground = fog.planet_radius_;
     }
 
-    // In space: only without a planet's fog. As the reference game's, the
-    // nearest planet's fog is seen from anywhere, its layers following its
-    // haze over its ground
+    // In space: nearer than any planet's sphere the viewer is outside of
+    // when over_planets_, else only without a planet's fog (the reference
+    // game's: the nearest planet's fog is seen from anywhere, its layers
+    // following its haze over its ground)
     const float away =
-        fog.space_ ? std::numeric_limits<float>::max()
+        fog.space_ ? (fog.over_planets_ ? 1.0f : std::numeric_limits<float>::max())
                    : std::max(glm::length(viewpoint - centre) -
                                   ground * fog.shell_scale_,
                               0.0f);
@@ -156,7 +157,8 @@ void HeightFogPass::Render(const HeightFogView& fog, const AtmosphereView& sky,
                            up.x,      up.y,      up.z,      0.0f,
                            forward.x, forward.y, forward.z, 0.0f};
   const float screen[4] = {1.0f / float(target_width),
-                           1.0f / float(target_height), 0.0f, 0.0f};
+                           1.0f / float(target_height),
+                           f.fog_sky_ ? 1.0f : 0.0f, 0.0f};
   const float colour[4] = {f.colour_.r, f.colour_.g, f.colour_.b, f.density_};
   const float far[4] = {f.far_colour_.r, f.far_colour_.g, f.far_colour_.b,
                         f.far_density_};

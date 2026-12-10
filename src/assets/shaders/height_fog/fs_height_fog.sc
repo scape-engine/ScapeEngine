@@ -17,7 +17,7 @@ uniform vec4 u_skyLight;  // w = 1 with a sky light
 
 uniform vec4 u_fogCamera;        // xyz = camera from the centre, w = ground radius (0: in space)
 uniform vec4 u_fogBasis[3];      // right / P00, up / P11, forward
-uniform vec4 u_fogScreen;        // xy = depth texels per pixel
+uniform vec4 u_fogScreen;        // xy = depth texels per pixel, z = 1: the sky takes fog too
 uniform vec4 u_fogColour;        // rgb, w = density
 uniform vec4 u_fogFar;           // rgb = far colour, w = far density
 uniform vec4 u_fogParams;        // x = max opacity, y = far max, z = sphere radius, w = sea level
@@ -176,31 +176,35 @@ void main() {
     vec2 hits = sphereHits(camera, dir, u_fogParams.z);
     float start = max(hits.x, 0.0);
     float end = hits.y;
-    // Only on the scene: the sky (the far plane) takes no fog, as the
-    // reference game's
     float depth = texture2DLod(s_fogDepth, gl_FragCoord.xy * u_fogScreen.xy, 0.0).r;
-    if (depth <= 0.0)
+    // The sky (the far plane) only when set to take fog (the reference game's
+    // takes none)
+    if (depth <= 0.0 && u_fogScreen.z < 0.5)
         discard;
     float scene = depth / max(dot(dir, u_fogBasis[2].xyz), 1e-4);
-    end = min(end, scene);
+    if (depth > 0.0)
+        end = min(end, scene);
     float d = max(end - start, 0.0);
     bool space = radius <= 0.0;
 
     // The planet the scene is on: the one whose ground is nearest it, the
     // fog's (-1) or another
     int other = -1;
-    vec3 sceneAt = camera + dir * scene;
-    float nearest = space ? 3.4e38 : length(sceneAt) - radius;
-    for (int i = 0; i < PLANETS; i++) {
-        vec4 planet = u_fogPlanets[i * 2];
-        float g = length(sceneAt - planet.xyz) - planet.w;
-        if (float(i) < u_fogLayerCount.z && g <= nearest) {
-            nearest = g;
-            other = i;
+    if (depth > 0.0) {
+        vec3 sceneAt = camera + dir * scene;
+        float nearest = space ? 3.4e38 : length(sceneAt) - radius;
+        for (int i = 0; i < PLANETS; i++) {
+            vec4 planet = u_fogPlanets[i * 2];
+            float g = length(sceneAt - planet.xyz) - planet.w;
+            if (float(i) < u_fogLayerCount.z && g <= nearest) {
+                nearest = g;
+                other = i;
+            }
         }
     }
-    // Past the fog's sphere only layers and other planets' haze draw
-    if (d <= 0.0 && u_fogLayerCount.x < 0.5 && other < 0)
+    // Past the fog's sphere only layers and other planets' haze draw, and
+    // only on the scene
+    if (d <= 0.0 && (depth <= 0.0 || (u_fogLayerCount.x < 0.5 && other < 0)))
         discard;
 
     // The ground the ray meets: the scene within the ground reach of it. In
@@ -219,7 +223,7 @@ void main() {
     }
     vec3 reached = (other >= 0 ? camera + dir * scene : camera + dir * end) - centre;
     float below = length(reached) - groundRadius;  // the scene's (or the ray's end's) height
-    bool ground = (other >= 0 || !space) && below <= groundRadius * u_fogCap.w;
+    bool ground = (other >= 0 || !space) && depth > 0.0 && below <= groundRadius * u_fogCap.w;
     float cap = pow(max(1.0 - handOver2(altitude, otherAltitude, u_fogCap.xy), 0.0), u_fogCap.z);
     float facing = dot(dir, u_fogSun.xyz);
 
@@ -289,9 +293,10 @@ void main() {
     // The fog's colour turns toward the sky behind it by `far` (the game's
     // scattered sky) and toward the haze colour by toColour, the haze's
     // straight to that blend, the two mixed by toHaze, then toward the height
-    // fog's by heightLit; mixed as displayed. The sky behind is the sky
-    // light's capture of it, mapped as the skybox maps it; without a sky
-    // light, the far colour. The capture is read blurred (one-texel stars and the
+    // fog's by heightLit; mixed as displayed. Over the sky the sky is the
+    // colour already drawn, kept by the blend; over the scene the sky light's
+    // capture of the sky, mapped as the skybox maps it; without a sky light,
+    // the far colour. The capture is read blurred (one-texel stars and the
     // horizon's edge would show as specks on far ground), turned toward the
     // far colour (the horizon's) for rays below the horizon, as the game's
     float turned = (1.0 - toHaze) * far + toHaze;
@@ -299,41 +304,48 @@ void main() {
                                      turned * toColour * toGamma(haze)) +
                 heightLit * toGamma(u_fogHeightColour.rgb);
     float behind = (1.0 - heightLit) * turned * (1.0 - toColour);
-    vec3 sky = u_skyLight.w > 0.5
-                   ? mix(toGamma(ACESTonemap(textureCubeLod(s_skyPrefilter, dir, u_fogSun.w).rgb)),
-                         toGamma(u_fogFar.rgb),
-                         smoothstep(0.0, 0.2, -dot(dir, normalize(camera))))
-                   : toGamma(u_fogFar.rgb);
-    vec3 colour = rest + behind * sky;
+    if (depth > 0.0)
+    {
+        vec3 sky = u_skyLight.w > 0.5
+                       ? mix(toGamma(ACESTonemap(textureCubeLod(s_skyPrefilter, dir, u_fogSun.w).rgb)),
+                             toGamma(u_fogFar.rgb),
+                             smoothstep(0.0, 0.2, -dot(dir, normalize(camera))))
+                       : toGamma(u_fogFar.rgb);
+        vec3 colour = rest + behind * sky;
 
-    // The other layers, in order, by the distance to the scene (the
-    // game's space fog over its fog)
-    for (int i = 0; i < LAYERS; i++) {
-        int b = i * LAYER_VECTORS;
-        if (float(i) >= u_fogLayerCount.x || i == replacing || altitude <= u_fogLayers[b].w)
-            continue;
-        float layerFar = farShare(b, altitude);
-        float density = layerDensity(b, layerFar, radius);
-        float opacity;
-        if (replacing >= 0 && flag(u_fogLayers[b + 2].w, 1.0)) {
-            // Following the replacing layer: from the fog's density, on
-            // the ground by how dark the fog there is, elsewhere as the
-            // height fog is capped
-            float k = ground ? saturate(1.0 - length(toLinear(colour))) : 1.0 - cap;
-            opacity = thickness(scene, mix(u_fogColour.w, density, k), 0.0) * toHaze * lit;
-        } else {
-            opacity = thickness(scene, density, 0.0) * handOver(altitude, u_fogLayers[b + 9].xy);
+        // The other layers, in order, by the distance to the scene (the
+        // game's space fog over its fog)
+        for (int i = 0; i < LAYERS; i++) {
+            int b = i * LAYER_VECTORS;
+            if (float(i) >= u_fogLayerCount.x || i == replacing || altitude <= u_fogLayers[b].w)
+                continue;
+            float layerFar = farShare(b, altitude);
+            float density = layerDensity(b, layerFar, radius);
+            float opacity;
+            if (replacing >= 0 && flag(u_fogLayers[b + 2].w, 1.0)) {
+                // Following the replacing layer: from the fog's density, on
+                // the ground by how dark the fog there is, elsewhere as the
+                // height fog is capped
+                float k = ground ? saturate(1.0 - length(toLinear(colour))) : 1.0 - cap;
+                opacity = thickness(scene, mix(u_fogColour.w, density, k), 0.0) * toHaze * lit;
+            } else {
+                opacity = thickness(scene, density, 0.0) * handOver(altitude, u_fogLayers[b + 9].xy);
+            }
+            opacity = clamp(opacity, 0.0, ground ? u_fogLayers[b].z : u_fogLayers[b].y);
+            if (opacity <= 0.0)
+                continue;
+
+            float rise = handOver(altitude, vec2(u_fogLayers[b + 3].w, u_fogLayers[b + 5].w));
+            vec3 tint = saturate(layerColour(b, rise, facing, scene) *
+                                 layerLight(b, layerFar, ground, reached, dir));
+            // Over no fog (past its sphere) the layer's own colour
+            colour = mix(colour, toGamma(tint), alpha > 0.0 ? opacity : 1.0);
+            alpha = max(alpha, opacity);
         }
-        opacity = clamp(opacity, 0.0, ground ? u_fogLayers[b].z : u_fogLayers[b].y);
-        if (opacity <= 0.0)
-            continue;
-
-        float rise = handOver(altitude, vec2(u_fogLayers[b + 3].w, u_fogLayers[b + 5].w));
-        vec3 tint = saturate(layerColour(b, rise, facing, scene) *
-                             layerLight(b, layerFar, ground, reached, dir));
-        // Over no fog (past its sphere) the layer's own colour
-        colour = mix(colour, toGamma(tint), alpha > 0.0 ? opacity : 1.0);
-        alpha = max(alpha, opacity);
+        gl_FragColor = vec4(alpha * colour, alpha);
     }
-    gl_FragColor = vec4(alpha * colour, alpha);
+    else
+    {
+        gl_FragColor = vec4(alpha * rest, alpha * (1.0 - behind));
+    }
 }

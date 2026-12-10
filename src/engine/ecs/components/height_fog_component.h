@@ -123,6 +123,13 @@ struct HeightFogComponent {
   bool enabled_ = true;
   // No planet: only the layers draw, their fade and far bands at their ends
   bool space_ = false;
+  // In space: seen over a planet's fog whose sphere the viewer is outside of
+  // (else only when no planet's fog is shown, the reference game's: the
+  // nearest planet's fog is seen from anywhere)
+  bool over_planets_ = false;
+  // Draws over the sky (the far plane) too; the reference game's leaves it
+  // clear
+  bool fog_sky_ = false;
 
   // Distance fog
   glm::vec3 colour_ = glm::vec3(0.1103f, 0.17568f, 0.3237f);

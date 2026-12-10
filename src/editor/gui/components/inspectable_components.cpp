@@ -682,6 +682,16 @@ void DrawHeightFogSettings(HeightFogComponent& fog, bool placement) {
                       "No planet: only the layers draw, on the scene by its "
                       "distance, as seen from far above any ground (their "
                       "fade and far bands at their ends)");
+  IMComponents::BeginDisabledIf(!fog.space_, "Only a fog in space");
+  IMComponents::Input("Over Planets", fog.over_planets_,
+                      "Seen over a planet's fog whose sphere the viewer is "
+                      "outside of; off: only when no planet's fog is shown "
+                      "(the reference game: the nearest planet's fog is seen "
+                      "from anywhere)");
+  IMComponents::EndDisabledIf();
+  IMComponents::Input("Fog The Sky", fog.fog_sky_,
+                      "Draws over the sky (the far plane) too; off: only on "
+                      "the scene (the reference game)");
   IMComponents::BeginDisabledIf(fog.space_,
                                 "In space only the layers draw");
   _Headline("Distance Fog");
