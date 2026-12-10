@@ -986,6 +986,10 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
 
   AtmosphereShellMaterialData air = stage.air;
   air.radius = radius;
+  if (stage.content_fog_fade && state.haze) {
+    air.fog_fade_height = state.haze->haze.fade_start;
+    air.fog_fade_length = state.haze->haze.fade_length;
+  }
   // Its heights scaled as the cloud shell's
   const float air_scale =
       CloudScale(generator.sky.clouds, planet_radius,

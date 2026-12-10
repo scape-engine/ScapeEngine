@@ -986,12 +986,19 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
           "Shown from the fade altitude + length up, as the cloud shell. "
           "Off: at every height (the game's shader); on a small planet the "
           "viewer rises out of it near the ground and sees its edge as a band");
+      edited |= IMComponents::Input(
+          "Content Fog Fade", sky.content_fog_fade,
+          "The planet content's haze fade band, when it has one, as the fog "
+          "fade height and length");
+      IMComponents::BeginDisabledIf(sky.content_fog_fade,
+                                    "Set by Content Fog Fade");
       edited |= IMComponents::Drag("Fog Fade Height", air.fog_fade_height,
                                    10.0f, 0.0f, 1e6f, "%.0f m",
                                    "Where the ground colours fade into "
                                    "space's");
       edited |= IMComponents::Drag("Fog Fade Length", air.fog_fade_length,
                                    10.0f, 1.0f, 1e6f, "%.0f m");
+      IMComponents::EndDisabledIf();
       edited |= _Blend(air.blend, air.order);
       edited |= IMComponents::Input(
           "Far Side", air.far_side,

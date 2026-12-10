@@ -118,6 +118,10 @@ struct FarSkyStage : PCG::Stage {
   Worldgen::CloudCoverRules cover_rules{0.8f, 0.8f, 10.0f, 4.0f, 0.8f};
   CloudShellMaterialData cloud;
   AtmosphereShellMaterialData air;
+  // The planet content's haze fade band, when it has one, as the air's fog
+  // fade height and length (the reference game's: its size class's sky
+  // height and blend length)
+  bool content_fog_fade = true;
   // The sky's colours over the day, as the reference game blends them: day
   // toward dusk and night by how low the sun stands for the viewer, back to
   // day with height (from 10 km up, day). When on, they and `shading` set
