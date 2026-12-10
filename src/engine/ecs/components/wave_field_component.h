@@ -16,6 +16,9 @@ struct WaveFieldComponent {
   std::shared_ptr<const Worldgen::WaterWaveSettings> waves;
   Worldgen::WaveCascadeSettings cascades;
   float radius = 0.0f;
+  // Drawn while the viewer is at most this high over the surface (m); 0: at
+  // any height
+  float draw_altitude = 0.0f;
   // TODO: the terrain's depth under the surface, from a depth map
   float depth = 180.0f;
   Worldgen::WaveField field;  // state

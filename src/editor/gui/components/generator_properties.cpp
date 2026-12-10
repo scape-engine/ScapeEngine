@@ -453,6 +453,10 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                                   "Across the grid drawn under the viewer");
     changed |= IMComponents::Slider("Grid Resolution", water.grid_resolution,
                                     2, 1024);
+    changed |= IMComponents::Drag(
+        "Draw Altitude", water.draw_altitude, 100.0f, 0.0f, 1.0e6f, "%.0f m",
+        "Drawn while the viewer is at most this high over the sea; 0: at "
+        "any height. Higher, the far terrain draws the sea");
     changed |= IMComponents::Slider("Cascades", water.cascades.count, 1, 16);
     changed |= IMComponents::Slider("Cascade Resolution",
                                     water.cascades.resolution, 8, 1024);

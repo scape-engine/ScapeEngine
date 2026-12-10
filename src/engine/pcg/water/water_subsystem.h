@@ -21,6 +21,11 @@ struct SurfaceSettings {
   Worldgen::WaveCascadeSettings cascades;
   float patch_size = 4096.0f;  // metres across the grid
   int grid_resolution = 256;   // vertices across, closer in the middle
+  // Drawn while the viewer is at most this high over it (m); 0: at any
+  // height. Higher, what is under it shows its own water (a planet's far
+  // terrain draws its sea), and the grid would show over land the near
+  // terrain no longer covers
+  float draw_altitude = 10000.0f;
   WaterMaterialData look;
 };
 

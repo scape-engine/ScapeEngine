@@ -193,6 +193,7 @@ static nlohmann::json _WriteWater(const Water::SurfaceSettings& water) {
           {"gravity", c.gravity},
           {"patch_size", water.patch_size},
           {"grid_resolution", water.grid_resolution},
+          {"draw_altitude", water.draw_altitude},
           {"colour", water.look.colour},
           {"roughness", water.look.roughness}};
 }
@@ -210,6 +211,7 @@ static void _ReadWater(const nlohmann::json& in,
   c.gravity = it->value("gravity", c.gravity);
   water.patch_size = it->value("patch_size", water.patch_size);
   water.grid_resolution = it->value("grid_resolution", water.grid_resolution);
+  water.draw_altitude = it->value("draw_altitude", water.draw_altitude);
   water.look.colour = it->value("colour", water.look.colour);
   water.look.roughness = it->value("roughness", water.look.roughness);
 }

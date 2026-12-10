@@ -75,6 +75,7 @@ void Subsystem::Make(ECS& ecs, Entity entity,
   field.waves = std::move(waves);
   field.cascades = cascades;
   field.radius = radius;
+  field.draw_altitude = settings.draw_altitude;
 
   auto& renderer = ecs.Add<MeshRendererComponent>(entity);
   renderer.mesh_ = surface.mesh.get();
@@ -114,17 +115,6 @@ void Subsystem::Update(ECS& ecs) {
        ecs.View<TransformComponent, WaveFieldComponent, ComputeBufferComponent,
                 ShaderParamsComponent>()
            .each()) {
-    // Hidden: nothing to move, on the CPU or the GPU
-    const bool shown = FadeSystem::Visibility(ecs, entity) > 0.0f;
-    if (auto* job = ecs.Reg().try_get<ComputeJobComponent>(entity))
-      job->enabled_ = shown;
-    if (!wave.waves || buffers.buffers_.size() < 2 ||
-        params.uniforms_.empty() || !shown)
-      continue;
-    Worldgen::UpdateWaves(*wave.waves, dt, wave.field);
-    std::vector<Worldgen::Wave> sorted = wave.field.waves;
-    Worldgen::SortWaves(sorted);
-
     // The point under the viewer, in the parent's space, and the surface's
     // axes there
     const glm::mat4 parent =
@@ -136,6 +126,25 @@ void Subsystem::Update(ECS& ecs) {
     const glm::vec3 viewer =
         glm::inverse(parent) *
         glm::vec4(Viewers::Nearest(glm::vec3(parent[3])), 1.0f);
+    const float altitude = wave.radius > 0.0f
+                               ? glm::length(viewer) - wave.radius
+                               : viewer.y;
+
+    // Hidden, or too high: nothing to draw or move, on the CPU or the GPU
+    const bool shown =
+        FadeSystem::Visibility(ecs, entity) > 0.0f &&
+        (wave.draw_altitude <= 0.0f || altitude <= wave.draw_altitude);
+    if (auto* job = ecs.Reg().try_get<ComputeJobComponent>(entity))
+      job->enabled_ = shown;
+    if (auto* renderer = ecs.Reg().try_get<MeshRendererComponent>(entity))
+      renderer->enabled_ = shown;
+    if (!wave.waves || buffers.buffers_.size() < 2 ||
+        params.uniforms_.empty() || !shown)
+      continue;
+    Worldgen::UpdateWaves(*wave.waves, dt, wave.field);
+    std::vector<Worldgen::Wave> sorted = wave.field.waves;
+    Worldgen::SortWaves(sorted);
+
     glm::vec3 up(0.0f, 1.0f, 0.0f), origin(viewer.x, 0.0f, viewer.z);
     if (wave.radius > 0.0f) {
       const float length = glm::length(viewer);
