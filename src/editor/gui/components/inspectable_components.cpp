@@ -628,6 +628,10 @@ void DrawVolumetricCloudSettings(VolumetricCloudComponent& clouds,
                                 "Fixed Ambient is off: the air's sky light");
   IMComponents::ColorPicker("Ambient Colour", clouds.ambient_colour_,
                             "Per unit of the sun's light");
+  IMComponents::Input("Ambient Tinted", clouds.ambient_tinted_,
+                      "Per unit of the sun's light as the sky tints it "
+                      "(Sun Tint, a planet's night light); off: the light's "
+                      "own, the tint leaves it alone");
   IMComponents::EndDisabledIf();
   IMComponents::Slider("Phase G", clouds.phase_g_, -0.999f, 0.999f, "%.3f",
                        "Forward lobe: the silver lining towards the sun");

@@ -37,6 +37,10 @@ struct VolumetricCloudComponent {
   // clouds); off: the air's sky light
   bool fixed_ambient_ = false;
   glm::vec3 ambient_colour_ = glm::vec3(0.1f);
+  // The sun's light the ambient is per unit of: as the sky tints it (its
+  // sun_tint_, e.g. a planet's night light colour); off, the light's own, so
+  // the tint leaves the ambient alone (the reference game's)
+  bool ambient_tinted_ = false;
   float phase_g_ = 0.6f;    // forward lobe
   float phase_g2_ = -0.2f;  // back lobe
   float phase_blend_ = 0.5f;

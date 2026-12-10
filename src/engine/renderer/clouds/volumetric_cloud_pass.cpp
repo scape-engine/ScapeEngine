@@ -259,9 +259,11 @@ void VolumetricCloudPass::Render(const CloudLayerView& layer,
                          clouds.detail_strength_};
   const float albedo[4] = {clouds.albedo_.r, clouds.albedo_.g,
                            clouds.albedo_.b, clouds.phase_blend_};
-  const float ambient[4] = {clouds.ambient_colour_.r,
-                            clouds.ambient_colour_.g,
-                            clouds.ambient_colour_.b,
+  // The fixed ambient as light: per unit of the sun's, tinted or its own
+  const glm::vec3 ambient_light =
+      clouds.ambient_colour_ * Atmosphere::kSunRadianceScale *
+      (clouds.ambient_tinted_ ? sky.sun_radiance : sky.sun_own_radiance);
+  const float ambient[4] = {ambient_light.r, ambient_light.g, ambient_light.b,
                             clouds.fixed_ambient_ ? 1.0f : 0.0f};
   const float phase[4] = {clouds.phase_g_, clouds.phase_g2_,
                           clouds.multi_scattering_contribution_,

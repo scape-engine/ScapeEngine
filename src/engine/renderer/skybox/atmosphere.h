@@ -24,6 +24,8 @@ struct AtmosphereView {
   Entity sun_light = entt::null;
   glm::vec3 sun_direction = glm::vec3(0.0f, 1.0f, 0.0f);  // towards the sun
   glm::vec3 sun_radiance = glm::vec3(0.0f);               // colour * intensity
+  // The same before the sky's sun_tint_: the light's own
+  glm::vec3 sun_own_radiance = glm::vec3(0.0f);
 
   // The star system's suns, each as this planet's sky shows it; those
   // lighting it (by its SunLighting) include the main one
@@ -31,6 +33,7 @@ struct AtmosphereView {
     Entity light = entt::null;
     glm::vec3 direction = glm::vec3(0.0f, 1.0f, 0.0f);  // towards it
     glm::vec3 radiance = glm::vec3(0.0f);
+    glm::vec3 own_radiance = glm::vec3(0.0f);  // before the sky's tint
     bool lights = true;
   };
   std::vector<Sun> suns;

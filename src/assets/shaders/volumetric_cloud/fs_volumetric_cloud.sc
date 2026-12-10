@@ -22,7 +22,7 @@ uniform vec4 u_cloudLayer;    // x = bottom, y = top, z = ground radius, w = max
 uniform vec4 u_cloudShape;    // x = coverage, y = density, z = 1 / shape scale, w = 1 / detail scale
 uniform vec4 u_cloudWind;     // xyz = shape offset, w = detail strength
 uniform vec4 u_cloudAlbedo;   // rgb = albedo, w = phase blend
-uniform vec4 u_cloudAmbient;  // rgb = the sky's light per unit of the sun's, w = 1 if used
+uniform vec4 u_cloudAmbient;  // rgb = the sky's light, w = 1 if used
 uniform vec4 u_cloudPhase;    // x = g, y = g2, z = MS contribution, w = MS occlusion
 uniform vec4 u_cloudCamera;   // xyz = camera from the centre, w = exposure
 uniform vec4 u_cloudBasis[4]; // right / P00, up / P11, forward (w = MS
@@ -246,7 +246,7 @@ void main() {
             vec3 inAir = u_atmosphere.xyz + dir * (start + t);
             sunLight = sunTransmittanceAt(inAir, sunDir) * u_sunLuminance.rgb;
             if (u_cloudAmbient.w > 0.5)
-                skyLight = u_cloudAmbient.rgb * u_sunLuminance.rgb;
+                skyLight = u_cloudAmbient.rgb;
             else if (u_skyLight.w > 0.5)
                 skyLight = skyLightAt(inAir, sunDir) * u_sunLuminance.rgb *
                            u_skyLight.rgb;

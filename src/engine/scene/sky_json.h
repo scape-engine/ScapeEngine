@@ -28,6 +28,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     VolumetricCloudComponent, enabled_, layer_bottom_altitude_, layer_height_,
     height_profile_, planet_radius_, coverage_, density_, shape_scale_, detail_scale_,
     detail_strength_, wind_, albedo_, fixed_ambient_, ambient_colour_,
+    ambient_tinted_,
     phase_g_, phase_g2_, phase_blend_,
     multi_scattering_contribution_, multi_scattering_occlusion_,
     multi_scattering_eccentricity_, tracing_max_distance_,

@@ -155,6 +155,8 @@ void TestVolumetricClouds() {
   assert(!lit.fixed_ambient_);
   lit.fixed_ambient_ = true;
   lit.ambient_colour_ = glm::vec3(0.25f, 0.5f, 1.0f);
+  assert(!lit.ambient_tinted_);
+  lit.ambient_tinted_ = true;
   assert(nlohmann::json(lit).get<VolumetricCloudComponent>() == lit);
 
   // The fog nearest the viewer: inside a sphere counts as nearest
