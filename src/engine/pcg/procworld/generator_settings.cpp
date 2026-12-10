@@ -26,7 +26,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudShellMaterialData, height,
                                                 map_scale, map_with_layer,
                                                 anisotropic,
                                                 colour, ambient, tint,
-                                                tint_mix, blend, order,
+                                                tint_mix, fade_altitude,
+                                                fade_length, blend, order,
                                                 shade, shade_cover,
                                                 shade_order, shade_gap,
                                                 follow_layer, layer_samples,
@@ -303,6 +304,10 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
   f.cover_rules = far_sky.value("cover_rules", f.cover_rules);
   f.cloud = far_sky.value("cloud", f.cloud);
   f.air = far_sky.value("air", f.air);
+  f.cloud_follows_transition =
+      far_sky.value("cloud_follows_transition", f.cloud_follows_transition);
+  f.air_follows_transition =
+      far_sky.value("air_follows_transition", f.air_follows_transition);
   f.content_fog_fade = far_sky.value("content_fog_fade", f.content_fog_fade);
   f.sky_colours = far_sky.value("sky_colours", f.sky_colours);
   f.content_sky_sets = far_sky.value("content_sky_sets", f.content_sky_sets);
@@ -338,6 +343,12 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
       "cloud_reference_radius", planet.sky.cloud_reference_radius);
   planet.sky.cloud_min_gap =
       sky.value("cloud_min_gap", planet.sky.cloud_min_gap);
+  planet.sky.transition_altitude =
+      sky.value("transition_altitude", planet.sky.transition_altitude);
+  planet.sky.transition_length =
+      sky.value("transition_length", planet.sky.transition_length);
+  planet.sky.layer_follows_transition = sky.value(
+      "layer_follows_transition", planet.sky.layer_follows_transition);
   planet.sky.cloud_colours =
       sky.value("cloud_colours", planet.sky.cloud_colours);
   planet.sky.cloud_ambient =
@@ -396,6 +407,9 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       sky["clouds"] = planet.sky.clouds;
       sky["cloud_reference_radius"] = planet.sky.cloud_reference_radius;
       sky["cloud_min_gap"] = planet.sky.cloud_min_gap;
+      sky["transition_altitude"] = planet.sky.transition_altitude;
+      sky["transition_length"] = planet.sky.transition_length;
+      sky["layer_follows_transition"] = planet.sky.layer_follows_transition;
       sky["cloud_colours"] = planet.sky.cloud_colours;
       sky["cloud_ambient"] = planet.sky.cloud_ambient;
       sky["cloud_ambient_scale"] = planet.sky.cloud_ambient_scale;
@@ -421,6 +435,9 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       far_sky["cover_rules"] = planet.far_sky.cover_rules;
       far_sky["cloud"] = planet.far_sky.cloud;
       far_sky["air"] = planet.far_sky.air;
+      far_sky["cloud_follows_transition"] =
+          planet.far_sky.cloud_follows_transition;
+      far_sky["air_follows_transition"] = planet.far_sky.air_follows_transition;
       far_sky["content_fog_fade"] = planet.far_sky.content_fog_fade;
       far_sky["sky_colours"] = planet.far_sky.sky_colours;
       far_sky["content_sky_sets"] = planet.far_sky.content_sky_sets;

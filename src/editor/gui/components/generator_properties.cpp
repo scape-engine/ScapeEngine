@@ -522,6 +522,20 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                        "layer's bottom; the layer is scaled up to keep it, "
                        "so it never sits on the terrain");
     IMComponents::EndDisabledIf();
+    IMComponents::Drag("Transition Altitude", sky.transition_altitude, 10.0f,
+                       0.0f, 1e6f, "%.0f m",
+                       "Where the sky starts handing over from near to far "
+                       "as the viewer rises: the cloud layer fades out, the "
+                       "far cloud shell fades in and the far atmosphere "
+                       "shell narrows (each that follows it)");
+    IMComponents::Drag("Transition Length", sky.transition_length, 10.0f,
+                       0.0f, 1e6f, "%.0f m",
+                       "Over which it hands over. 0: the cloud layer never "
+                       "fades, the far shells never show");
+    IMComponents::Input("Layer Follows Transition",
+                        sky.layer_follows_transition,
+                        "The cloud layer fades out over the transition. "
+                        "Off: over its own Fade Altitude and Length");
 
     const bool blended = planet.far_sky.sky_colours;
     const char* unblended = "The Far Sky stage's Sky Colours is off: no "
@@ -780,19 +794,19 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
           },
           "x: colour and ambient each from white, y: from colour to "
           "ambient, z: the tint from white");
-      // The band the cloud layer fades out over, which the shell fades in
-      // over: shown here, set on the Sky stage's clouds
-      IMComponents::BeginDisabledIf(true, "Set by the Sky stage's clouds");
-      float fade_altitude = planet.sky.clouds.fade_altitude_;
-      float fade_length = planet.sky.clouds.fade_length_;
-      IMComponents::Drag("Fade Altitude", fade_altitude, 10.0f, 0.0f, 1e6f,
-                         "%.0f m",
-                         "Hidden below this altitude, as the cloud layer "
-                         "starts to fade");
-      IMComponents::Drag("Fade Length", fade_length, 10.0f, 0.0f, 1e6f,
-                         "%.0f m",
-                         "Shown whole this far above it, as the cloud layer "
-                         "is gone. 0: the layer never fades, no shell");
+      edited |= IMComponents::Input(
+          "Follow Transition", sky.cloud_follows_transition,
+          "Fades in over the Sky stage's transition band, as the volumetric "
+          "layer fades out (the game's). Off: over its own");
+      IMComponents::BeginDisabledIf(sky.cloud_follows_transition,
+                                    "Set by the Sky stage's transition");
+      edited |= IMComponents::Drag("Fade Altitude", cloud.fade_altitude,
+                                   10.0f, 0.0f, 1e6f, "%.0f m",
+                                   "Hidden below this altitude");
+      edited |= IMComponents::Drag("Fade Length", cloud.fade_length, 10.0f,
+                                   0.0f, 1e6f, "%.0f m",
+                                   "Shown whole this far above it. 0: never "
+                                   "shown");
       IMComponents::EndDisabledIf();
       edited |= _Blend(cloud.blend, cloud.order);
       edited |= IMComponents::Slider("Shade", cloud.shade, 0.0f, 1.0f, "%.2f",
@@ -987,12 +1001,19 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
 
     if (IMComponents::Foldout("Atmosphere Shell")) {
       AtmosphereShellMaterialData& air = sky.air;
+      edited |= IMComponents::Input(
+          "Follow Transition", sky.air_follows_transition,
+          "Narrows over the Sky stage's transition band (the game's: the "
+          "same band as the clouds). Off: over its own");
+      IMComponents::BeginDisabledIf(sky.air_follows_transition,
+                                    "Set by the Sky stage's transition");
       edited |= IMComponents::Drag("Fade Altitude", air.fade_altitude, 10.0f,
                                    0.0f, 1e6f, "%.0f m",
                                    "The shell narrows from 1.08 to 1.03 radii "
                                    "over this and the fade length");
       edited |= IMComponents::Drag("Fade Length", air.fade_length, 10.0f, 1.0f,
                                    1e6f, "%.0f m");
+      IMComponents::EndDisabledIf();
       edited |= IMComponents::Input(
           "Fade In", air.fade_in,
           "Shown from the fade altitude + length up, as the cloud shell. "

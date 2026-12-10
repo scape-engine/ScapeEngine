@@ -160,6 +160,12 @@ HeightFogComponent ScaledFog(const HeightFogComponent& fog, float scale) {
   return scaled;
 }
 
+glm::vec2 ShellBand(float altitude, float length, float scale) {
+  if (length <= 0.0f)
+    return {std::numeric_limits<float>::max(), 1.0f};
+  return {altitude * scale, length * scale};
+}
+
 static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
                     float radius, float sea_level, float cover,
                     const Worldgen::CloudLayerHeights* layer,
@@ -170,6 +176,10 @@ static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
   auto& fog = ecs.Get<HeightFogComponent>(sky);
   atmosphere = stage.atmosphere;
   clouds = stage.clouds;
+  if (stage.layer_follows_transition) {
+    clouds.fade_altitude_ = stage.transition_altitude;
+    clouds.fade_length_ = stage.transition_length;
+  }
   fog = stage.fog_settings;
   if (stage.content_cover && cover >= 0.0f)
     clouds.coverage_ = cover;
@@ -916,24 +926,19 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
   if (state.clouds) {
     CloudShellMaterialData cloud = stage.cloud;
     cloud.radius = radius;
-    // Faded in over the band the volumetric layer fades out over: the
-    // layer's own, as its sky entity has it (scaled), so the band is set in
-    // one place; a layer that never fades (0 length) never hands over. Its
-    // height scaled too, a share of the reference radius (so it clears the
-    // ground the layer clears)
+    // Faded in over the sky's transition band (or its own), scaled as the
+    // volumetric layer is; its height too, a share of the reference radius
+    // scaled (so it clears the ground the layer clears)
     const SkyStage& sky = generator.sky;
     const float scale = CloudScale(sky.clouds, planet_radius,
                                    sky.cloud_reference_radius,
                                    sky.cloud_min_gap);
-    const VolumetricCloudComponent faded =
-        ecs.Reg().valid(state.sky)
-            ? ecs.Get<VolumetricCloudComponent>(state.sky)
-            : ScaledClouds(sky.clouds, planet_radius,
-                           sky.cloud_reference_radius, sky.cloud_min_gap);
-    cloud.fade_altitude = faded.fade_length_ > 0.0f
-                              ? faded.fade_altitude_
-                              : std::numeric_limits<float>::max();
-    cloud.fade_length = std::max(faded.fade_length_, 1.0f);
+    const glm::vec2 band =
+        stage.cloud_follows_transition
+            ? ShellBand(sky.transition_altitude, sky.transition_length, scale)
+            : ShellBand(cloud.fade_altitude, cloud.fade_length, scale);
+    cloud.fade_altitude = band.x;
+    cloud.fade_length = band.y;
     // (the layer stands over the planet's radius, whatever the shells' is)
     if (cloud.height_with_layer && sky.cloud_reference_radius > 0.0f)
       cloud.height = (planet_radius + cloud.height *
@@ -1004,8 +1009,13 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
       CloudScale(generator.sky.clouds, planet_radius,
                  generator.sky.cloud_reference_radius,
                  generator.sky.cloud_min_gap);
-  air.fade_altitude *= air_scale;
-  air.fade_length *= air_scale;
+  const glm::vec2 air_band =
+      stage.air_follows_transition
+          ? ShellBand(generator.sky.transition_altitude,
+                      generator.sky.transition_length, air_scale)
+          : ShellBand(air.fade_altitude, air.fade_length, air_scale);
+  air.fade_altitude = air_band.x;
+  air.fade_length = air_band.y;
   air.fog_fade_height *= air_scale;
   air.fog_fade_length *= air_scale;
   if (stage.sky_colours) {

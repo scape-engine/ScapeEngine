@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cmath>
 #include <iostream>
+#include <limits>
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -112,6 +113,17 @@ void TestVolumetricClouds() {
                   676.0f / 600.0f) < 1e-4f);
   assert(std::abs(tiny.fade_altitude_ - 500.0f) < 1e-2f &&
          std::abs(tiny.fade_length_ - 375.0f) < 1e-2f);
+  // One transition band for the layer and both far shells (the game's),
+  // scaled as the layer; 0 length never shows the shells
+  assert(stage.transition_altitude == 2000.0f &&
+         stage.transition_length == 1500.0f &&
+         stage.layer_follows_transition);
+  const ProcWorld::FarSkyStage far_sky;
+  assert(far_sky.cloud_follows_transition && far_sky.air_follows_transition);
+  const glm::vec2 band = ProcWorld::ShellBand(2000.0f, 1500.0f, 2.0f);
+  assert(band.x == 4000.0f && band.y == 3000.0f);
+  assert(ProcWorld::ShellBand(2000.0f, 0.0f, 1.0f).x ==
+         std::numeric_limits<float>::max());
   // The same optical depth through the layer
   assert(std::abs(tiny.density_ * tiny.layer_height_ -
                   game.density_ * game.layer_height_) < 1e-3f);

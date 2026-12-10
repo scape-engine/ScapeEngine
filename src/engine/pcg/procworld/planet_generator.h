@@ -118,6 +118,9 @@ struct FarSkyStage : PCG::Stage {
   Worldgen::CloudCoverRules cover_rules{0.8f, 0.8f, 10.0f, 4.0f, 0.8f};
   CloudShellMaterialData cloud;
   AtmosphereShellMaterialData air;
+  // Each shell's fade band the Sky stage's transition band; off, its own
+  bool cloud_follows_transition = true;
+  bool air_follows_transition = true;
   // The planet content's haze fade band, when it has one, as the air's fog
   // fade height and length (the reference game's: its size class's sky
   // height and blend length)
@@ -233,8 +236,8 @@ struct SkyStage : PCG::Stage {
     layer.density_ = 0.3f;
     layer.tracing_max_distance_ = 11165.0f;
     layer.wind_ = glm::vec3(1.0f, 0.0f, 0.3f);
-    // Gone from 3500 m up, where the cloud shell has faded in (both scaled
-    // with the layer)
+    // Gone from 3500 m up (its own band, used when it doesn't follow the
+    // transition)
     layer.fade_altitude_ = 2000.0f;
     layer.fade_length_ = 1500.0f;
     return layer;
@@ -247,6 +250,16 @@ struct SkyStage : PCG::Stage {
   // The least gap between the ground and a scaled layer's bottom (m); the
   // layer is scaled up to keep it, so it never sits on the terrain
   float cloud_min_gap = 150.0f;
+  // The band the sky hands over from near to far over as the viewer rises
+  // (m over the ground, scaled with the clouds): the volumetric layer fades
+  // out over it, and the Far Sky stage's cloud shell fades in and its
+  // atmosphere shell narrows over it (the reference game's one transition
+  // distance for all three, 2000 m + 1500 m). Each follows it unless
+  // unhooked, then takes its own band. 0 length: the layer never fades,
+  // the shells never show
+  float transition_altitude = 2000.0f;
+  float transition_length = 1500.0f;
+  bool layer_follows_transition = true;
 
   // From the far sky's blended colours (its sky_colours on), as the
   // reference game lights its planets: the layer's ambient from the cloud
@@ -288,6 +301,11 @@ float CloudScale(const VolumetricCloudComponent& clouds, float radius,
 VolumetricCloudComponent ScaledClouds(const VolumetricCloudComponent& clouds,
                                       float radius, float reference,
                                       float min_gap);
+
+// A far shell's fade band (x: altitude, y: length) from a band scaled by
+// `scale` (CloudScale); a 0 length, a layer that never fades, never shows
+// the shell
+glm::vec2 ShellBand(float altitude, float length, float scale);
 
 // `fog` scaled as the clouds are (`scale`: CloudScale): its height band
 // and fade heights times it, its densities over it, so it thickens over the
