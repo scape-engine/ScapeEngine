@@ -102,6 +102,16 @@ void main() {
     vec3 viewTransmittance = extinction(viewDepth);
     vec3 skyColor = (sumR * u_betaR.rgb * phaseR + sumM * u_betaM.rgb * phaseM) * sunLight;
 
+    // Faded to space over the viewer's heights in the space fade band, by
+    // x (1 - (1 - x) x) of its share (the reference game's sky hand-over):
+    // the air's glow and dimming both go
+    if (u_scatterParams.w > 0.0) {
+        float x = saturate((length(camera) - groundRadius - u_scatterParams.z) / u_scatterParams.w);
+        float air = 1.0 - x * (1.0 - (1.0 - x) * x);
+        skyColor *= air;
+        viewTransmittance = mix(vec3_splat(1.0), viewTransmittance, air);
+    }
+
     // Below the horizon, as UE's: only the air in front of the ground glows
     // (the scene's terrain draws over it); ground albedo is for the light
     // the ground bounces back up

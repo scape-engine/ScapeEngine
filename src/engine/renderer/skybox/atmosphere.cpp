@@ -333,8 +333,9 @@ void Uniforms::Set(const AtmosphereView& view,
                                   view.sun_direction.z, 0.0f};
   const float sun_luminance[4] = {radiance.r, radiance.g, radiance.b, 1.0f};
   const float scatter[4] = {atmosphere.mie_anisotropy_,
-                            atmosphere.mie_absorption_scale_ / 1000.0f, 0.0f,
-                            0.0f};
+                            atmosphere.mie_absorption_scale_ / 1000.0f,
+                            atmosphere.space_fade_start_,
+                            atmosphere.space_fade_length_};
   const float beta_r[4] = {rayleigh.r, rayleigh.g, rayleigh.b, 0.0f};
   const float beta_m[4] = {mie.r, mie.g, mie.b, 0.0f};
   const float position[4] = {camera.x, camera.y, camera.z,

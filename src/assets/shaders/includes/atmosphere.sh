@@ -3,7 +3,7 @@
 
 uniform vec4 u_sunDirection;      // xyz = towards the sun
 uniform vec4 u_sunLuminance;      // rgb = the sun's radiance
-uniform vec4 u_scatterParams;     // x = Mie anisotropy (g), y = Mie absorption per m
+uniform vec4 u_scatterParams;     // x = Mie anisotropy (g), y = Mie absorption per m, zw = space fade start, length
 uniform vec4 u_betaR;             // rgb = Rayleigh scattering per m
 uniform vec4 u_betaM;             // rgb = Mie scattering per m
 uniform vec4 u_atmosphere;        // xyz = camera from the centre, w = ground radius

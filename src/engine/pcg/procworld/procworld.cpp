@@ -235,6 +235,12 @@ static void _SkyFromColours(ECS& ecs, Entity entity, const SkyStage& stage,
     Worldgen::Linear(colours.light, 1.0f, light);
     ecs.Get<SkyAtmosphereComponent>(entity).sun_tint_ = glm::make_vec3(light);
   }
+  // The sky fades to space where the haze hands over, scaled as the fogs
+  if (stage.content_space_fade && haze) {
+    auto& air = ecs.Get<SkyAtmosphereComponent>(entity);
+    air.space_fade_start_ = haze->haze.fade_start * fog_scale;
+    air.space_fade_length_ = haze->haze.fade_length * fog_scale;
+  }
   if (stage.fog && stage.fog_colours) {
     auto& fog = ecs.Get<HeightFogComponent>(entity);
     // TODO: toward the flight fog while flying

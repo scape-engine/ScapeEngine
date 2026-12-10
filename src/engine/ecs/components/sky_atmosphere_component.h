@@ -33,6 +33,12 @@ struct SkyAtmosphereComponent {
 
   float ground_radius_ = 6360000.0f;
   float atmosphere_height_ = 60000.0f;
+  // The scattered sky fades to space as the viewer climbs over this band of
+  // heights above the ground (the reference game's planets: their haze's
+  // fade band, 700 m over 2000 m on a small one; from space a far sky's
+  // shell shows the air); length 0: never, it shows from anywhere
+  float space_fade_start_ = 0.0f;
+  float space_fade_length_ = 0.0f;
   // The light the ground bounces back into the air
   // TODO: used once the sky has multiple scattering
   glm::vec3 ground_albedo_ = glm::vec3(0.4f);

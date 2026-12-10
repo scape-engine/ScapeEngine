@@ -521,6 +521,14 @@ void DrawSkyAtmosphereSettings(SkyAtmosphereComponent& atmosphere,
   IMComponents::Drag("Atmosphere Height", atmosphere.atmosphere_height_,
                      100.0f, 1.0f, 1.0e8f, "%.0f m",
                      "From the ground to the top of the air");
+  IMComponents::Drag("Space Fade Start", atmosphere.space_fade_start_,
+                     100.0f, 0.0f, 1.0e8f, "%.0f m",
+                     "Above the ground, where the scattered sky starts "
+                     "fading to space as the viewer climbs");
+  IMComponents::Drag("Space Fade Length", atmosphere.space_fade_length_,
+                     100.0f, 0.0f, 1.0e8f, "%.0f m",
+                     "Over how many metres it fades; 0: never, the sky "
+                     "shows from anywhere");
   IMComponents::ColorPicker("Ground Albedo", atmosphere.ground_albedo_);
   IMComponents::ColorPicker("Sun Tint", atmosphere.sun_tint_,
                             "Times its suns' light while this sky is shown: "

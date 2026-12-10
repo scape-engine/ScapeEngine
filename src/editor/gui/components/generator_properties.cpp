@@ -502,6 +502,10 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                         "atmosphere variant), when it has them, over the "
                         "minimum height and colour band of the fog layers "
                         "that follow the replacing one");
+    IMComponents::Input("Content Space Fade", sky.content_space_fade,
+                        "The planet content's haze fade band, when it has "
+                        "one, as the atmosphere's space fade: its sky fades "
+                        "to space where its haze hands over");
     IMComponents::Drag("Reference Radius", sky.cloud_reference_radius, 100.0f,
                        0.0f, 1e7f, "%.0f m",
                        "The planet radius the clouds' lengths are given "
