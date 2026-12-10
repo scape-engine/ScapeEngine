@@ -11,6 +11,7 @@ $input v_worldPos, v_normal, v_localPos, v_shell
 //
 
 uniform vec4 u_atmosphereShell;   // x = radius, y = fade altitude, z = fade length, w = edge scale
+uniform vec4 u_atmosphereShow;    // y = 1: into the HDR layer (linear light)
 uniform vec4 u_atmosphereFade;    // x = fog fade height, y = fog fade length, z = density from 300 km, w = upper start
 uniform vec4 u_atmosphereScattering;       // x = horizon, y = density, z = brightness, w = rayleigh
 uniform vec4 u_atmosphereSpaceScattering;  // the same from space
@@ -182,6 +183,8 @@ void main()
     float alpha = mix(mix(u_atmosphereSky.w, u_atmosphereHorizon.w, smoothstep(0.1, 0.55, bright)),
                       smoothstep(0.0, 0.18, r), space);
     // The game draws its far side, its colour times alpha added; the depth
-    // test hides it behind the planet
-    gl_FragColor = vec4(toGamma(colour * v_shell.y), alpha * v_shell.z);
+    // test hides it behind the planet. Into the HDR layer, linear light (the
+    // layer tone maps it); else display colour over the scene
+    vec3 shell = colour * v_shell.y;
+    gl_FragColor = vec4(u_atmosphereShow.y > 0.5 ? shell : toGamma(shell), alpha * v_shell.z);
 }

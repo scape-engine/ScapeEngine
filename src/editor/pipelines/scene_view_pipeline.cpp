@@ -613,11 +613,26 @@ void SceneViewPipeline::SubmitDraws(bool blended, bgfx::ViewId view) {
     std::sort(orders.begin(), orders.end());
     orders.erase(std::unique(orders.begin(), orders.end()), orders.end());
   }
-  for (const int order : orders)
-    SubmitDraws(blended, view, order);
+  // The HDR layer's draws go offscreen; the layer goes over the scene once,
+  // after the draws of the lowest order drawing into it
+  bool layered = false;
+  if (blended) {
+    auto* renderer = static_cast<GraphicsRenderer*>(Runtime::Renderer());
+    hdr_layer_pass_.Begin(canvasViewportW, canvasViewportH,
+                          renderer->GetFramebufferWidth(),
+                          renderer->GetFramebufferHeight(),
+                          renderer->GetSceneDepthTexture(),
+                          glm::value_ptr(view_), glm::value_ptr(projection_));
+  }
+  for (const int order : orders) {
+    if (SubmitDraws(blended, view, order) && !layered) {
+      hdr_layer_pass_.Composite(view);
+      layered = true;
+    }
+  }
 }
 
-void SceneViewPipeline::SubmitDraws(bool blended, bgfx::ViewId view,
+bool SceneViewPipeline::SubmitDraws(bool blended, bgfx::ViewId view,
                                     int order) {
   const auto wanted = [&](MaterialHandle material) {
     const Content::MaterialBlend blend = DrawList::BlendOf(material);
@@ -629,12 +644,21 @@ void SceneViewPipeline::SubmitDraws(bool blended, bgfx::ViewId view,
     const Material* found = MaterialRegistry::Instance().Get(material);
     return (found ? found->order : 0) == order;
   };
+  // Blended draws of HDR layer materials into the layer's view
+  bool layered = false;
+  const auto view_of = [&](MaterialHandle material) -> bgfx::ViewId {
+    const Material* found = MaterialRegistry::Instance().Get(material);
+    if (!blended || !found || !found->hdr_layer)
+      return view;
+    layered = true;
+    return ViewID::HDR_LAYER;
+  };
   for (const DrawList::Batch& batch : draws_.batches) {
     if (!wanted(batch.material))
       continue;
     DrawList::Bind(batch);
     SubmitLit(*batch.mesh, batch.material, nullptr, nullptr, 0,
-              batch.mirrored, view, &batch);
+              batch.mirrored, view_of(batch.material), &batch);
   }
   for (const DrawList::Single& single : draws_.singles) {
     if (!wanted(single.material) ||
@@ -643,15 +667,16 @@ void SceneViewPipeline::SubmitDraws(bool blended, bgfx::ViewId view,
       continue;
     DrawList::SetFade(single.fade);
     SubmitLit(*single.mesh, single.material, single.model, single.pose,
-              single.pose_count, false, view);
+              single.pose_count, false, view_of(single.material));
   }
   for (const SkyDisk& disk : sky_disks_) {
     if (!wanted(disk.material))
       continue;
     DrawList::SetFade({});
     SubmitLit(*disk.mesh, disk.material, &disk.model, nullptr, 0, false,
-              view);
+              view_of(disk.material));
   }
+  return layered;
 }
 
 void SceneViewPipeline::GatherSkyDisks(ECS& world, const glm::vec3& viewpoint,
@@ -1276,6 +1301,7 @@ void SceneViewPipeline::CreatePasses() {
   atmosphere_.Create();
   pick_pass_.Create();
   outline_pass_.Create();
+  hdr_layer_pass_.Create();
 }
 
 void SceneViewPipeline::DestroyPasses() {
@@ -1286,6 +1312,7 @@ void SceneViewPipeline::DestroyPasses() {
   atmosphere_.Destroy();
   pick_pass_.Destroy();
   outline_pass_.Destroy();
+  hdr_layer_pass_.Destroy();
 }
 
 void SceneViewPipeline::SetSelectedEntities(

@@ -1008,6 +1008,11 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
           "Far Side", air.far_side,
           "Its far side drawn, behind the planet: light past the planet's "
           "edge only (the game's). Off: its near side, over the planet too");
+      edited |= IMComponents::Input(
+          "HDR Layer", air.hdr_layer,
+          "Its light added up in a float layer, tone mapped over the scene "
+          "by its alpha (the game's): the band keeps its gradient and covers "
+          "space behind it. Off: added over the scene, where it clips");
       IMComponents::BeginDisabledIf(sky.sky_colours, "Set by Sky Colours");
       vec4("Scattering", air.scattering,
            "x: horizon, y: density, z: brightness, w: rayleigh weight");

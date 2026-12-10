@@ -262,6 +262,7 @@ before_buildcmd_file(function(target, batchcmds, shaderfile, opt)
 		volumetric_cloud = "varying_fullscreen.def.sc",
 		height_fog = "varying_fullscreen.def.sc",
 		selection_outline = "varying_fullscreen.def.sc",
+		hdr_layer = "varying_fullscreen.def.sc",
 		pre_pass = "varying_pre_pass.def.sc",
 		pick = "varying_pre_pass.def.sc",
 		imposter = "varying_imposter.def.sc",

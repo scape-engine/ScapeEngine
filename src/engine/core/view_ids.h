@@ -40,10 +40,15 @@ constexpr uint8_t COMPUTE = 50;
 
 // For preview thumbnails
 constexpr uint8_t PREVIEW_PASS_BASE = 51;
-constexpr uint8_t PREVIEW_PASS_MAX = 146;
+constexpr uint8_t PREVIEW_PASS_MAX = 145;
 
 // The selection's silhouettes (offscreen), for its outline over the scene
-constexpr uint8_t SELECTION_MASK = 147;
+constexpr uint8_t SELECTION_MASK = 146;
+
+// Blended draws whose materials draw into the HDR layer (HdrLayerPass):
+// offscreen, against the opaque scene's depth, before the blended draws
+// that the layer is composited among
+constexpr uint8_t HDR_LAYER = 147;
 
 // After the opaque scene: water reads its depth and colour
 constexpr uint8_t WATER_PASS = 148;

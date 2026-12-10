@@ -40,7 +40,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     sky_colour, sky_upper_colour, sky_upper_start, sky_solar_colour,
     sky_gradient_speed, horizon_colour, sun_colour, space_sun_colour,
     sun_strength, space_sun_strength, space_sun2_g, space_sun3_g, edge_scale,
-    blend, order, far_side)
+    blend, order, far_side, hdr_layer)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     FarTerrainMaterialData, liquid_roughness, tile, near_size, far_size, bump,
     noise_scale, noise_strength, noise_roughness, liquid_flatten)

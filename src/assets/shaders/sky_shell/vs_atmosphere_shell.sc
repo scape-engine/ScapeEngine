@@ -5,7 +5,7 @@ $output v_worldPos, v_normal, v_localPos, v_shell
 #include "../includes/fade.sh"
 
 uniform vec4 u_atmosphereShell;  // x = radius, y = fade altitude, z = fade length, w = edge scale
-uniform vec4 u_atmosphereShow;   // x = 1: faded in over the fade altitude
+uniform vec4 u_atmosphereShow;   // x = 1: faded in over the fade altitude, y = 1: into the HDR layer
 
 // A sphere around the centre (the model's origin), whatever the model's
 // scale: 1.08 times the radius out near the ground, 1.03 once faded in and

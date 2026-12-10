@@ -135,6 +135,11 @@ struct AtmosphereShellMaterialData {
   // Its far side drawn, behind the planet: its light shows past the
   // planet's edge only (the game's); off, its near side, over the planet too
   bool far_side = true;
+  // Its light added up in the HDR layer and tone mapped over the scene by
+  // its alpha (the game's: its own float target, then over the scene), so
+  // the band keeps its gradient and covers space behind it; off, its
+  // display colour added over the scene, where it clips
+  bool hdr_layer = true;
 
   bool operator==(const AtmosphereShellMaterialData&) const = default;
 };

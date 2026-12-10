@@ -55,6 +55,10 @@ struct Material {
   Content::MaterialBlend blend = Content::MaterialBlend::Opaque;
   // Blended draws go lowest order first (equal: as gathered)
   int order = 0;
+  // Blended: drawn into the HDR layer (HdrLayerPass), its program writing
+  // linear colour there, not display colour over the scene; the layer is
+  // tone mapped over the scene at the lowest order drawing into it
+  bool hdr_layer = false;
   bool double_sided = false;  // drawn unculled (DrawList::Cull)
   // Drawn from inside: its front faces culled, its back ones drawn (e.g. a
   // shell's far side)

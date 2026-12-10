@@ -68,6 +68,11 @@ public:
     return scene_color_texture_;
   }
 
+  // Write only: for other framebuffers to test against, not to sample
+  bgfx::TextureHandle GetSceneDepthTexture() const {
+    return scene_depth_texture_;
+  }
+
   uint16_t GetFramebufferWidth() const { return last_framebuffer_width_; }
   uint16_t GetFramebufferHeight() const { return last_framebuffer_height_; }
 

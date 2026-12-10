@@ -97,13 +97,15 @@ Material AtmosphereShellMaterial::Build(
   material.blend = data.blend;
   material.order = data.order;
   material.inside = data.far_side;
+  material.hdr_layer = data.hdr_layer;
 
   // Must match fs_atmosphere_shell.sc
   material.params = {
       vec4("u_atmosphereShell", glm::vec4(data.radius, data.fade_altitude,
                                           data.fade_length, data.edge_scale)),
-      vec4("u_atmosphereShow", glm::vec4(data.fade_in ? 1.0f : 0.0f, 0.0f,
-                                         0.0f, 0.0f)),
+      vec4("u_atmosphereShow", glm::vec4(data.fade_in ? 1.0f : 0.0f,
+                                         data.hdr_layer ? 1.0f : 0.0f, 0.0f,
+                                         0.0f)),
       vec4("u_atmosphereFade",
            glm::vec4(data.fog_fade_height, data.fog_fade_length,
                      data.space_far_density, data.sky_upper_start)),

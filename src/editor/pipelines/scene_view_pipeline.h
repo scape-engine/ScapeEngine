@@ -12,6 +12,7 @@
 #include "engine/renderer/clouds/volumetric_cloud_pass.h"
 #include "engine/renderer/fog/height_fog_pass.h"
 #include "engine/renderer/frame_graph.h"
+#include "engine/renderer/passes/hdr_layer_pass.h"
 #include "engine/renderer/passes/pick_pass.h"
 #include "engine/renderer/passes/pre_pass.h"
 #include "engine/renderer/passes/selection_outline_pass.h"
@@ -136,9 +137,11 @@ private:
   // already bound by DrawList::Bind, when they are a batch's)
   // `pose`: a skinned mesh's, of `pose_count` nodes (DrawList::SetBones)
   // The gathered draws, opaque or blended, into `view`; blended ones by
-  // their materials' order, lowest first
+  // their materials' order, lowest first, HDR layer materials' into the
+  // layer (composited into `view` after the first order drawing into it)
   void SubmitDraws(bool blended, bgfx::ViewId view);
-  void SubmitDraws(bool blended, bgfx::ViewId view, int order);
+  // Whether any went into the HDR layer
+  bool SubmitDraws(bool blended, bgfx::ViewId view, int order);
   void SubmitLit(const Mesh& mesh, MaterialHandle material,
                  const glm::mat4* model, const glm::mat4* pose = nullptr,
                  uint32_t pose_count = 0, bool mirrored = false,
@@ -211,6 +214,8 @@ private:
   // Screen space ambient occlusion of the sky light
   PrePass pre_pass_;
   PickPass pick_pass_;
+  // Blended draws whose light adds up in float before it is tone mapped
+  HdrLayerPass hdr_layer_pass_;
   SelectionOutlinePass outline_pass_;
   std::optional<glm::vec2> pick_pixel_;
   SSAOPass ssao_pass_;
