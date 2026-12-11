@@ -3,6 +3,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "engine/ecs/components/cloud_weather_component.h"
+#include "engine/ecs/components/fog_weather_component.h"
 #include "engine/ecs/components/height_fog_component.h"
 #include "engine/ecs/components/sky_atmosphere_component.h"
 #include "engine/ecs/components/sky_weather_component.h"
@@ -69,5 +71,22 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     height_band_, height_max_, height_fade_out_, sea_level_,
     height_cap_start_, height_cap_length_, height_cap_power_, shell_scale_,
     ground_reach_, planet_radius_, layers_)
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FogGrade, colour_, density_,
+                                                max_opacity_, height_colour_,
+                                                height_density_, height_max_)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FogWeatherComponent::KindGrade,
+                                                kind_, grade_)
+// Its link is written by what saves it (SceneSerializer: by index or maker)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(FogWeatherComponent, enabled_,
+                                                grades_)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudGrade, coverage_,
+                                                density_, detail_strength_,
+                                                albedo_)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
+    CloudWeatherComponent::KindGrade, kind_, grade_)
+// Its link is written by what saves it (SceneSerializer: by index or maker)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudWeatherComponent,
+                                                enabled_, grades_)
 
 #endif  // SKY_JSON_H

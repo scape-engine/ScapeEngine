@@ -9,8 +9,12 @@
 
 #include "engine/ecs/components/light_component.h"
 #include "engine/ecs/components/motion_component.h"
+#include "engine/ecs/components/cloud_weather_component.h"
+#include "engine/ecs/components/fog_weather_component.h"
 #include "engine/ecs/components/sky_weather_component.h"
 #include "engine/ecs/components/weather_component.h"
+#include "engine/renderer/clouds/volumetric_cloud_pass.h"
+#include "engine/renderer/fog/height_fog_pass.h"
 #include "engine/renderer/lighting/light.h"
 #include "engine/renderer/skybox/atmosphere.h"
 #include "engine/renderer/skybox/time_of_day.h"
@@ -102,8 +106,40 @@ void TestAtmosphere() {
   weather.kinds_.erase(weather.kinds_.begin());
   weather.active_ = 7;
   assert(Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings.grade_ == storm);
+  // Fog and clouds follow it the same way, each through its own link
+  const HeightFogComponent& fog = ecs.Add<HeightFogComponent>(near_entity);
+  FogGrade thick = GradeOf(fog);
+  thick.density_ = 0.01f;
+  ecs.Add<FogWeatherComponent>(near_entity).grades_ = {
+      {.kind_ = 7, .grade_ = thick}};
+  const VolumetricCloudComponent& clouds =
+      ecs.Add<VolumetricCloudComponent>(near_entity);
+  CloudGrade overcast = GradeOf(clouds);
+  overcast.coverage_ = 1.0f;
+  ecs.Add<CloudWeatherComponent>(near_entity).grades_ = {
+      {.kind_ = 7, .grade_ = overcast}};
+  const glm::vec3 inside(10, 0, 0);
+  assert(HeightFog::Gather(ecs, inside).settings == fog);
+  assert(VolumetricClouds::Gather(ecs, inside).settings == clouds);
+  ecs.Get<FogWeatherComponent>(near_entity).weather_ =
+      LinkTo(ecs, weather_entity);
+  ecs.Get<CloudWeatherComponent>(near_entity).weather_ =
+      LinkTo(ecs, weather_entity);
+  weather.intensity_ = 0.5f;
+  assert(HeightFog::Gather(ecs, inside).settings.density_ ==
+         glm::mix(fog.density_, 0.01f, 0.5f));
+  assert(HeightFog::Gather(ecs, inside).settings.colour_ == fog.colour_);
+  assert(VolumetricClouds::Gather(ecs, inside).settings.coverage_ ==
+         glm::mix(clouds.coverage_, 1.0f, 0.5f));
+  weather.intensity_ = 1.0f;
   weather.enabled_ = false;
   assert(Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings == planet);
+  assert(HeightFog::Gather(ecs, inside).settings == fog);
+  assert(VolumetricClouds::Gather(ecs, inside).settings == clouds);
+  ecs.Remove<HeightFogComponent>(near_entity);
+  ecs.Remove<FogWeatherComponent>(near_entity);
+  ecs.Remove<VolumetricCloudComponent>(near_entity);
+  ecs.Remove<CloudWeatherComponent>(near_entity);
   ecs.Remove<SkyWeatherComponent>(near_entity);
   ecs.DestroyEntity(weather_entity);
 

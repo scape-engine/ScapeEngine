@@ -57,6 +57,37 @@ void TestWeather() {
   }
   assert(under_way > 0);
 
+  // Stages, second by second: each event warns, rises, holds, falls and
+  // ends in turn, each entered on one update only; its end names its option
+  {
+    EventScheduleStateComponent now;
+    EventStage last = EventStage::None;
+    int ended = 0, warned = 0;
+    for (uint64_t time = 1700000000; time < 1700000000 + 4 * 3600; ++time) {
+      EventSchedule::Advance(schedule, now, static_cast<double>(time));
+      const int entered = Entered(now, EventStage::None) +
+                          Entered(now, EventStage::Warning) +
+                          Entered(now, EventStage::Rising) +
+                          Entered(now, EventStage::Full) +
+                          Entered(now, EventStage::Falling);
+      assert(entered == (now.stage != last ? 1 : 0));
+      if (now.stage != last)
+        assert(static_cast<int>(now.stage) ==
+               (static_cast<int>(last) + 1) % 5);
+      assert(now.under_way == (now.stage != EventStage::None));
+      assert(now.warning == (now.stage == EventStage::Warning));
+      if (Entered(now, EventStage::Warning))
+        ++warned;
+      if (Entered(now, EventStage::None)) {
+        ++ended;
+        assert(now.previous_option_id == 11 || now.previous_option_id == 22);
+        assert(now.option_id == 0);
+      }
+      last = now.stage;
+    }
+    assert(warned > 0 && ended > 0 && warned - ended <= 1);
+  }
+
   // Off: no event
   schedule.enabled_ = false;
   EventSchedule::Advance(schedule, state, 1700000000.0);

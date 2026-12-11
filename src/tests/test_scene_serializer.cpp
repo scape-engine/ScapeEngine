@@ -4,7 +4,9 @@
 
 #include <iostream>
 
+#include "engine/ecs/components/cloud_weather_component.h"
 #include "engine/ecs/components/event_schedule_component.h"
+#include "engine/ecs/components/fog_weather_component.h"
 #include "engine/ecs/components/fade_component.h"
 #include "engine/ecs/components/procedural_instance_component.h"
 #include "engine/ecs/components/sky_weather_component.h"
@@ -35,6 +37,8 @@ void TestSceneSerializer() {
     ecs.Add<EventScheduleComponent>(second).seed_ = 7;
     ecs.Get<WeatherComponent>(second).schedule_ = LinkTo(ecs, second);
     ecs.Add<SkyWeatherComponent>(child).weather_ = LinkTo(ecs, second);
+    ecs.Add<FogWeatherComponent>(child).weather_ = LinkTo(ecs, second);
+    ecs.Add<CloudWeatherComponent>(child).weather_ = LinkTo(ecs, second);
   }
 
   const nlohmann::json scene = SceneSerializer::Serialize(ecs, "/project");
@@ -65,6 +69,12 @@ void TestSceneSerializer() {
       assert(renderer.mesh_index_ == 2 && renderer.mesh_ == nullptr);
       const Entity linked =
           Resolve(loaded, loaded.Get<SkyWeatherComponent>(entity).weather_);
+      assert(Resolve(loaded,
+                     loaded.Get<FogWeatherComponent>(entity).weather_) ==
+                 linked &&
+             Resolve(loaded,
+                     loaded.Get<CloudWeatherComponent>(entity).weather_) ==
+                 linked);
       assert(loaded.Get<TransformComponent>(linked).name_ == "Second" &&
              loaded.Get<WeatherComponent>(linked).kinds_ ==
                  (std::vector<WeatherKind>{{.id_ = 5, .name_ = "Storm"}}));

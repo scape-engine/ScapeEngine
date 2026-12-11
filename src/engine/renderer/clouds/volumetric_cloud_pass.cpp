@@ -10,11 +10,13 @@
 #include "engine/core/logger.h"
 #include "engine/core/view_ids.h"
 #include "engine/context/engine_context.h"
+#include "engine/ecs/components/cloud_weather_component.h"
 #include "engine/fade/fade_system.h"
 #include "engine/renderer/clouds/cloud_noise.h"
 #include "engine/renderer/primitives/global_quad.h"
 #include "engine/renderer/texture/texture_registry.h"
 #include "engine/time/time.h"
+#include "engine/weather/weather.h"
 
 namespace VolumetricClouds {
 
@@ -48,6 +50,15 @@ CloudLayerView Gather(ECS& ecs, const glm::vec3& viewpoint) {
       nearest = away;
       view.enabled = true;
       view.settings = clouds;
+      // A weather event under way on the Weather it follows moves it
+      // toward its grade for that kind
+      if (auto* weather = ecs.Reg().try_get<CloudWeatherComponent>(entity);
+          weather && weather->enabled_) {
+        float t = 0.0f;
+        if (const auto* kind =
+                Weather::Active(ecs, weather->weather_, weather->grades_, t))
+          Mix(view.settings, kind->grade_, t);
+      }
       view.centre = centre;
       view.ground_radius = ground;
       view.atmosphere.reset();

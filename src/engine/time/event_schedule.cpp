@@ -13,6 +13,9 @@ void Advance(const EventScheduleComponent& schedule,
     state.events.clear();
     state.picked_warning = UINT64_MAX;
   }
+  state.previous = state.stage;
+  state.previous_option_id = state.option_id;
+  state.stage = EventStage::None;
   state.under_way = state.warning = false;
   state.option = -1;
   state.option_id = 0;
@@ -77,6 +80,10 @@ void Advance(const EventScheduleComponent& schedule,
     else if (clock >= fades)
       strength = (ends - clock) / (ends - fades);
     state.strength = static_cast<float>(std::clamp(strength, 0.0, 1.0));
+    state.stage = clock < starts  ? EventStage::Warning
+                  : clock < full  ? EventStage::Rising
+                  : clock < fades ? EventStage::Full
+                                  : EventStage::Falling;
     for (const uint64_t stage : {e.starts, e.full, e.fades, e.ends})
       if (time < stage) {
         state.change = static_cast<double>(stage) - clock;

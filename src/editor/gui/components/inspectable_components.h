@@ -38,6 +38,8 @@ void DrawEventScheduleComponent(Entity entity,
                                 EventScheduleComponent& schedule);
 void DrawWeatherComponent(Entity entity, WeatherComponent& weather);
 void DrawSkyWeatherComponent(Entity entity, SkyWeatherComponent& sky);
+void DrawFogWeatherComponent(Entity entity, FogWeatherComponent& fog);
+void DrawCloudWeatherComponent(Entity entity, CloudWeatherComponent& clouds);
 void DrawLookAtComponent(Entity entity, LookAtComponent& look);
 void DrawViewerComponent(Entity entity, ViewerComponent& viewer);
 void DrawActivationComponent(Entity entity, ActivationComponent& activation);

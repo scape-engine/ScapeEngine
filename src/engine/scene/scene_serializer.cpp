@@ -252,6 +252,8 @@ nlohmann::json SceneSerializer::Serialize(ECS& world, const fs::path& root) {
     _Write<WeatherComponent>(world, entity, out, "weather");
     _Write<EventScheduleComponent>(world, entity, out, "event_schedule");
     _Write<SkyWeatherComponent>(world, entity, out, "sky_weather");
+    _Write<FogWeatherComponent>(world, entity, out, "fog_weather");
+    _Write<CloudWeatherComponent>(world, entity, out, "cloud_weather");
     _Write<PointLightComponent>(world, entity, out, "point_light");
     _Write<SpotlightComponent>(world, entity, out, "spotlight");
     _Write<SkyDiskComponent>(world, entity, out, "sky_disk");
@@ -323,6 +325,12 @@ nlohmann::json SceneSerializer::Serialize(ECS& world, const fs::path& root) {
     if (const auto* weather = world.Reg().try_get<WeatherComponent>(entity))
       if (nlohmann::json to = link(weather->schedule_); !to.is_null())
         entities[index]["weather"]["schedule"] = std::move(to);
+    if (const auto* fog = world.Reg().try_get<FogWeatherComponent>(entity))
+      if (nlohmann::json to = link(fog->weather_); !to.is_null())
+        entities[index]["fog_weather"]["weather"] = std::move(to);
+    if (const auto* clouds = world.Reg().try_get<CloudWeatherComponent>(entity))
+      if (nlohmann::json to = link(clouds->weather_); !to.is_null())
+        entities[index]["cloud_weather"]["weather"] = std::move(to);
   }
 
   return {{"version", scene_version}, {"entities", std::move(entities)}};
@@ -352,6 +360,8 @@ nlohmann::json SceneSerializer::ComponentDefaults(const std::string& key) {
       {"weather", WeatherComponent{}},
       {"event_schedule", EventScheduleComponent{}},
       {"sky_weather", SkyWeatherComponent{}},
+      {"fog_weather", FogWeatherComponent{}},
+      {"cloud_weather", CloudWeatherComponent{}},
       {"point_light", PointLightComponent{}},
       {"spotlight", SpotlightComponent{}},
       {"sky_disk", SkyDiskComponent{}},
@@ -387,6 +397,8 @@ void SceneSerializer::ReadComponents(ECS& world, Entity entity,
   _Read<WeatherComponent>(world, entity, in, "weather");
   _Read<EventScheduleComponent>(world, entity, in, "event_schedule");
   _Read<SkyWeatherComponent>(world, entity, in, "sky_weather");
+  _Read<FogWeatherComponent>(world, entity, in, "fog_weather");
+  _Read<CloudWeatherComponent>(world, entity, in, "cloud_weather");
   _Read<PointLightComponent>(world, entity, in, "point_light");
   _Read<SpotlightComponent>(world, entity, in, "spotlight");
   _Read<SkyDiskComponent>(world, entity, in, "sky_disk");
@@ -457,6 +469,14 @@ bool SceneSerializer::Deserialize(ECS& world, const nlohmann::json& scene,
           it != in.end() && it->contains("schedule"))
         links.emplace_back(&world.Get<WeatherComponent>(entity).schedule_,
                            it->at("schedule"));
+      if (const auto it = in.find("fog_weather");
+          it != in.end() && it->contains("weather"))
+        links.emplace_back(&world.Get<FogWeatherComponent>(entity).weather_,
+                           it->at("weather"));
+      if (const auto it = in.find("cloud_weather");
+          it != in.end() && it->contains("weather"))
+        links.emplace_back(&world.Get<CloudWeatherComponent>(entity).weather_,
+                           it->at("weather"));
 
       created.push_back(entity);
     }

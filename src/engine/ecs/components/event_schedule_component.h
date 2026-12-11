@@ -40,10 +40,20 @@ struct EventScheduleComponent {
   bool operator==(const EventScheduleComponent&) const = default;
 };
 
+// Where an event is: none under way, warning (before it starts), rising to
+// full strength, at full strength, falling to its end
+enum class EventStage : uint8_t { None, Warning, Rising, Full, Falling };
+
 // An event schedule's state at the world clock, kept by the event schedule
 // system (EventSchedule::Update) beside each EventScheduleComponent; never
-// saved
+// saved. Its stage and the one before it are triggers for any system that
+// polls it each update (Entered)
 struct EventScheduleStateComponent {
+  EventStage stage = EventStage::None;
+  // The stage and option id at the update before; the stage changes on one
+  // update only. A jump of the clock can skip stages
+  EventStage previous = EventStage::None;
+  uint32_t previous_option_id = 0;
   bool under_way = false;  // from its warning to its end
   bool warning = false;    // between its warning and its start
   int option = -1;         // its index; -1: none under way, or no options
@@ -63,5 +73,12 @@ struct EventScheduleStateComponent {
   int picked_option = -1;
   float picked_intensity = 0.0f;
 };
+
+// True on the update `state` entered `stage` (None: an event ended, its
+// option previous_option_id). A state just made enters the stage it is in
+inline bool Entered(const EventScheduleStateComponent& state,
+                    EventStage stage) {
+  return state.stage == stage && state.previous != stage;
+}
 
 #endif  // EVENT_SCHEDULE_COMPONENT_H

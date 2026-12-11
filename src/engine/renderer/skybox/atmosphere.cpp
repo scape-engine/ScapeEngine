@@ -7,8 +7,8 @@
 #include "engine/ecs/components/light_component.h"
 #include "engine/ecs/components/motion_component.h"
 #include "engine/ecs/components/sky_weather_component.h"
-#include "engine/ecs/components/weather_component.h"
 #include "engine/fade/fade_system.h"
+#include "engine/weather/weather.h"
 
 namespace Atmosphere {
 namespace {
@@ -188,15 +188,12 @@ AtmosphereView Gather(ECS& ecs, const glm::vec3& viewpoint) {
   // graded colours toward the sky's own for that kind
   if (planet != entt::null)
     if (auto* sky = ecs.Reg().try_get<SkyWeatherComponent>(planet);
-        sky && sky->enabled_ && Resolve(ecs, sky->weather_) != entt::null)
-      if (const auto* weather =
-              ecs.Reg().try_get<WeatherComponent>(sky->weather_.entity_);
-          weather && weather->enabled_ && weather->active_ != 0)
-        for (const SkyWeatherComponent::KindGrade& kind : sky->grades_)
-          if (kind.kind_ == weather->active_)
-            view.settings.grade_ =
-                Mix(view.settings.grade_, kind.grade_,
-                    glm::clamp(weather->intensity_, 0.0f, 1.0f));
+        sky && sky->enabled_) {
+      float t = 0.0f;
+      if (const auto* kind =
+              Weather::Active(ecs, sky->weather_, sky->grades_, t))
+        view.settings.grade_ = Mix(view.settings.grade_, kind->grade_, t);
+    }
   for (auto [entity, space] : ecs.View<SpaceSkyComponent>().each()) {
     if (space.enabled_ && FadeSystem::Visibility(ecs, entity) > 0.0f) {
       view.space = space;

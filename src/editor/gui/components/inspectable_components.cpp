@@ -1719,10 +1719,10 @@ void DrawEventScheduleComponent(Entity entity,
             ECS::Main().Reg().try_get<EventScheduleStateComponent>(entity)) {
       _SpacingS();
       _Headline("Now");
-      IMComponents::KeyValue(
-          "Event", !state->under_way ? "None"
-                   : state->warning  ? "Warning"
-                                     : "Under way");
+      static const char* stages[] = {"None", "Warning", "Rising", "Full",
+                                     "Falling"};
+      IMComponents::KeyValue("Stage",
+                             stages[static_cast<int>(state->stage)]);
       IMComponents::KeyValue("Option", std::to_string(state->option + 1));
       IMComponents::KeyValue("Strength", std::to_string(state->strength));
       IMComponents::KeyValue(
@@ -1831,6 +1831,37 @@ void DrawWeatherComponent(Entity entity, WeatherComponent& weather) {
     _EcsRemove<WeatherComponent>(entity);
 }
 
+// One grade per kind of the Weather `link` finds, by kind id; a kind
+// without one gets `start` (the reacting component's own settings)
+template <typename KindGrade, typename Grade, typename Draw>
+static void _DrawKindGrades(EntityLink& link, std::vector<KindGrade>& grades,
+                            const Grade& start, Draw draw) {
+  auto& ecs = ECS::Main();
+  const Entity linked = Resolve(ecs, link);
+  const auto* weather =
+      linked != entt::null ? ecs.Reg().try_get<WeatherComponent>(linked)
+                           : nullptr;
+  if (!weather) {
+    ImGui::TextDisabled("Pick a Weather to set its kinds");
+    return;
+  }
+  for (const WeatherKind& kind : weather->kinds_) {
+    KindGrade* grade = nullptr;
+    for (KindGrade& each : grades)
+      if (each.kind_ == kind.id_)
+        grade = &each;
+    if (!grade) {
+      grades.push_back({.kind_ = kind.id_, .grade_ = start});
+      grade = &grades.back();
+    }
+    ImGui::PushID(static_cast<int>(kind.id_));
+    ImGui::SeparatorText(kind.name_.empty() ? "(unnamed)"
+                                            : kind.name_.c_str());
+    draw(grade->grade_);
+    ImGui::PopID();
+  }
+}
+
 void DrawSkyWeatherComponent(Entity entity, SkyWeatherComponent& sky) {
   bool removed = false;
   auto& ecs = ECS::Main();
@@ -1844,39 +1875,83 @@ void DrawSkyWeatherComponent(Entity entity, SkyWeatherComponent& sky) {
                                   "The entity whose Weather this sky follows");
     const Entity linked = Resolve(ecs, sky.weather_);
 
-    // One set of colours per kind of the linked Weather, by index; new ones
-    // start from the sky's own
-    const auto* weather =
-        linked != entt::null ? ecs.Reg().try_get<WeatherComponent>(linked)
-                             : nullptr;
-    if (!weather) {
-      ImGui::TextDisabled("Pick a Weather to colour its kinds");
-    } else {
-      // By kind id: a kind without colours gets the sky's own to start
-      const auto* own = ecs.Reg().try_get<SkyAtmosphereComponent>(entity);
-      for (const WeatherKind& kind : weather->kinds_) {
-        SkyWeatherComponent::KindGrade* grade = nullptr;
-        for (SkyWeatherComponent::KindGrade& each : sky.grades_)
-          if (each.kind_ == kind.id_)
-            grade = &each;
-        if (!grade) {
-          sky.grades_.push_back(
-              {.kind_ = kind.id_, .grade_ = own ? own->grade_ : SkyGrade{}});
-          grade = &sky.grades_.back();
-        }
-        ImGui::PushID(static_cast<int>(kind.id_));
-        ImGui::SeparatorText(kind.name_.empty() ? "(unnamed)"
-                                                : kind.name_.c_str());
-        _DrawSkyGrade(grade->grade_, false);
-        ImGui::PopID();
-      }
-    }
+    const auto* own = ecs.Reg().try_get<SkyAtmosphereComponent>(entity);
+    _DrawKindGrades(sky.weather_, sky.grades_,
+                    own ? own->grade_ : SkyGrade{},
+                    [](SkyGrade& grade) { _DrawSkyGrade(grade, false); });
     IMComponents::EndDisabledIf();
     _EndComponent();
   }
 
   if (removed)
     _EcsRemove<SkyWeatherComponent>(entity);
+}
+
+void DrawFogWeatherComponent(Entity entity, FogWeatherComponent& fog) {
+  bool removed = false;
+  auto& ecs = ECS::Main();
+
+  if (_BeginComponent("Fog Weather", 0, &fog.enabled_, &removed)) {
+    IMComponents::BeginDisabledIf(!fog.enabled_, "Turned off (its checkbox)");
+    const auto* own = ecs.Reg().try_get<HeightFogComponent>(entity);
+    if (!own)
+      ImGui::TextWrapped("No Height Fog on this entity: nothing to change");
+    _LinkPicker<WeatherComponent>("Weather", fog.weather_,
+                                  "The entity whose Weather this fog follows");
+    _DrawKindGrades(fog.weather_, fog.grades_,
+                    own ? GradeOf(*own) : FogGrade{}, [](FogGrade& grade) {
+                      IMComponents::ColorPicker("Colour", grade.colour_);
+                      IMComponents::Drag("Density", grade.density_, 0.00001f,
+                                         0.0f, 1.0f, "%.5f /m");
+                      IMComponents::Slider("Max Opacity", grade.max_opacity_,
+                                           0.0f, 1.0f, "%.2f");
+                      IMComponents::ColorPicker("Height Colour",
+                                                grade.height_colour_);
+                      IMComponents::Drag("Height Density",
+                                         grade.height_density_, 0.00001f,
+                                         0.0f, 1.0f, "%.5f /m");
+                      IMComponents::Slider("Height Max", grade.height_max_,
+                                           0.0f, 1.0f, "%.2f");
+                    });
+    IMComponents::EndDisabledIf();
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<FogWeatherComponent>(entity);
+}
+
+void DrawCloudWeatherComponent(Entity entity, CloudWeatherComponent& clouds) {
+  bool removed = false;
+  auto& ecs = ECS::Main();
+
+  if (_BeginComponent("Cloud Weather", 0, &clouds.enabled_, &removed)) {
+    IMComponents::BeginDisabledIf(!clouds.enabled_,
+                                  "Turned off (its checkbox)");
+    const auto* own = ecs.Reg().try_get<VolumetricCloudComponent>(entity);
+    if (!own)
+      ImGui::TextWrapped(
+          "No Volumetric Cloud on this entity: nothing to change");
+    _LinkPicker<WeatherComponent>(
+        "Weather", clouds.weather_,
+        "The entity whose Weather these clouds follow");
+    _DrawKindGrades(clouds.weather_, clouds.grades_,
+                    own ? GradeOf(*own) : CloudGrade{}, [](CloudGrade& grade) {
+                      IMComponents::Slider("Coverage", grade.coverage_, 0.0f,
+                                           1.0f, "%.2f");
+                      IMComponents::Drag("Density", grade.density_, 0.001f,
+                                         0.0f, 10.0f, "%.4f /m");
+                      IMComponents::Slider("Detail Strength",
+                                           grade.detail_strength_, 0.0f, 1.0f,
+                                           "%.2f");
+                      IMComponents::ColorPicker("Albedo", grade.albedo_);
+                    });
+    IMComponents::EndDisabledIf();
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<CloudWeatherComponent>(entity);
 }
 
 void DrawLookAtComponent(Entity entity, LookAtComponent& look) {
