@@ -204,9 +204,11 @@ struct SkyStage : PCG::Stage {
   bool content_space_fog_heights = true;
   bool content_space_fade = true;
   // Earth's air (UE's defaults) 20 times thinner, scattering 20 times
-  // stronger: Earth's sky from the ground, over a small planet
+  // stronger: Earth's sky from the ground, over a small planet; coloured by
+  // the planet's graded colours (the reference game's)
   SkyAtmosphereComponent atmosphere = [] {
     SkyAtmosphereComponent air;
+    air.graded_ = 1.0f;
     air.atmosphere_height_ = 3000.0f;
     air.rayleigh_scale_height_ = 400.0f;
     air.mie_scale_height_ = 60.0f;

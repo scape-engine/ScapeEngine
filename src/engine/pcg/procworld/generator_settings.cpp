@@ -339,7 +339,12 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
       "content_space_fog_heights", planet.sky.content_space_fog_heights);
   planet.sky.content_space_fade =
       sky.value("content_space_fade", planet.sky.content_space_fade);
-  planet.sky.atmosphere = sky.value("atmosphere", planet.sky.atmosphere);
+  // Over the stage's own defaults: a key a save lacks keeps the stage's
+  if (sky.contains("atmosphere")) {
+    nlohmann::json atmosphere = planet.sky.atmosphere;
+    atmosphere.merge_patch(sky["atmosphere"]);
+    planet.sky.atmosphere = atmosphere.get<SkyAtmosphereComponent>();
+  }
   planet.sky.clouds = sky.value("clouds", planet.sky.clouds);
   planet.sky.cloud_reference_radius = sky.value(
       "cloud_reference_radius", planet.sky.cloud_reference_radius);
