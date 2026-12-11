@@ -301,11 +301,23 @@ nlohmann::json SceneSerializer::Serialize(ECS& world, const fs::path& root) {
   for (auto it = roots.rbegin(); it != roots.rend(); ++it)
     write(*it, -1);
 
-  // Links, as the linked entity's index (none when it isn't written)
+  // Links: a scene entity by its index, a made one by its maker's index,
+  // stage and name (none when what they need isn't written)
+  const auto link = [&](const EntityLink& to) -> nlohmann::json {
+    if (to.source_ != entt::null) {
+      const auto it = indices.find(to.source_);
+      if (it == indices.end())
+        return nullptr;
+      return {{"source", it->second}, {"stage", to.stage_}, {"name", to.name_}};
+    }
+    const auto it = indices.find(to.entity_);
+    return it == indices.end() ? nlohmann::json(nullptr)
+                               : nlohmann::json{{"index", it->second}};
+  };
   for (const auto& [entity, index] : indices)
     if (const auto* sky = world.Reg().try_get<SkyWeatherComponent>(entity))
-      if (const auto it = indices.find(sky->weather_); it != indices.end())
-        entities[index]["sky_weather"]["weather"] = it->second;
+      if (nlohmann::json to = link(sky->weather_); !to.is_null())
+        entities[index]["sky_weather"]["weather"] = std::move(to);
 
   return {{"version", scene_version}, {"entities", std::move(entities)}};
 }
@@ -413,7 +425,7 @@ bool SceneSerializer::Deserialize(ECS& world, const nlohmann::json& scene,
   world.Clear();
   try {
     std::vector<Entity> created;
-    std::vector<std::pair<Entity, int>> weather_links;
+    std::vector<std::pair<Entity, nlohmann::json>> weather_links;
     for (const nlohmann::json& in : scene.at("entities")) {
       auto [entity, transform] =
           world.CreateEntity(in.value("name", std::string("Entity")));
@@ -430,14 +442,28 @@ bool SceneSerializer::Deserialize(ECS& world, const nlohmann::json& scene,
       ReadComponents(world, entity, in, root);
       if (const auto it = in.find("sky_weather");
           it != in.end() && it->contains("weather"))
-        weather_links.emplace_back(entity, it->at("weather").get<int>());
+        weather_links.emplace_back(entity, it->at("weather"));
 
       created.push_back(entity);
     }
     // Links, once every entity they may name is made
-    for (const auto& [entity, index] : weather_links)
-      if (index >= 0 && index < static_cast<int>(created.size()))
-        world.Get<SkyWeatherComponent>(entity).weather_ = created[index];
+    const auto entity_at = [&](const nlohmann::json& to, const char* key) {
+      const int index = to.value(key, -1);
+      return index >= 0 && index < static_cast<int>(created.size())
+                 ? created[index]
+                 : Entity(entt::null);
+    };
+    for (const auto& [entity, to] : weather_links) {
+      EntityLink& link = world.Get<SkyWeatherComponent>(entity).weather_;
+      if (to.contains("source")) {
+        // Found once its maker makes it
+        link.source_ = entity_at(to, "source");
+        link.stage_ = to.value("stage", std::string());
+        link.name_ = to.value("name", std::string());
+      } else {
+        link = LinkTo(world, entity_at(to, "index"));
+      }
+    }
   } catch (const nlohmann::json::exception& e) {
     Logger::getInstance().Log(
         LogLevel::Error,

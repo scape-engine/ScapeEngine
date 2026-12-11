@@ -47,7 +47,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SpaceSkyComponent, enabled_,
                                                 gradient_, intensity_, stars_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(WeatherComponent, enabled_,
                                                 kinds_, active_, intensity_)
-// Its link is written by what saves it (an entity's index in a scene)
+// Its link is written by what saves it (SceneSerializer: by index or maker)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SkyWeatherComponent, enabled_,
                                                 grades_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SunDarkeningComponent,

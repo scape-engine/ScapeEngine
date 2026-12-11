@@ -5,6 +5,7 @@
 #include <iostream>
 
 #include "engine/ecs/components/fade_component.h"
+#include "engine/ecs/components/procedural_instance_component.h"
 #include "engine/ecs/components/sky_weather_component.h"
 #include "engine/ecs/components/weather_component.h"
 #include "engine/ecs/world.h"
@@ -29,7 +30,7 @@ void TestSceneSerializer() {
     // A link to an entity written after it
     auto [second, second_transform] = ecs.CreateEntity("Second");
     ecs.Add<WeatherComponent>(second).kinds_ = {"Storm"};
-    ecs.Add<SkyWeatherComponent>(child).weather_ = second;
+    ecs.Add<SkyWeatherComponent>(child).weather_ = LinkTo(ecs, second);
   }
 
   const nlohmann::json scene = SceneSerializer::Serialize(ecs, "/project");
@@ -58,12 +59,51 @@ void TestSceneSerializer() {
       const auto& renderer = loaded.Get<MeshRendererComponent>(entity);
       assert(renderer.source_ == "models/tower.glb");
       assert(renderer.mesh_index_ == 2 && renderer.mesh_ == nullptr);
-      const Entity linked = loaded.Get<SkyWeatherComponent>(entity).weather_;
+      const Entity linked =
+          Resolve(loaded, loaded.Get<SkyWeatherComponent>(entity).weather_);
       assert(loaded.Get<TransformComponent>(linked).name_ == "Second" &&
              loaded.Get<WeatherComponent>(linked).kinds_.size() == 1);
     }
   }
   assert(count == 3);
+
+  // A link to an entity a generator made (never saved): found again by its
+  // maker, stage and name once it is remade, and again after a remake
+  {
+    ECS world;
+    auto [maker, maker_transform] = world.CreateEntity("Planet");
+    const auto make = [&] {
+      auto [made, made_transform] = world.CreateEntity("Weather", maker);
+      world.Add<ProceduralInstanceComponent>(made, maker, "weather");
+      world.Add<WeatherComponent>(made);
+      return made;
+    };
+    const Entity made = make();
+    auto [sky, sky_transform] = world.CreateEntity("Sky");
+    world.Add<SkyWeatherComponent>(sky).weather_ = LinkTo(world, made);
+    const nlohmann::json saved = SceneSerializer::Serialize(world, "/project");
+    world.DestroyEntity(made);
+    assert(Resolve(world, world.Get<SkyWeatherComponent>(sky).weather_) ==
+           entt::null);
+    const Entity remade = make();
+    assert(Resolve(world, world.Get<SkyWeatherComponent>(sky).weather_) ==
+           remade);
+
+    ECS reopened;
+    assert(SceneSerializer::Deserialize(reopened, saved, "/project"));
+    Entity planet = entt::null, linker = entt::null;
+    for (auto [entity, transform] : reopened.View<TransformComponent>().each()) {
+      if (transform.name_ == "Planet")
+        planet = entity;
+      if (transform.name_ == "Sky")
+        linker = entity;
+    }
+    EntityLink& link = reopened.Get<SkyWeatherComponent>(linker).weather_;
+    assert(Resolve(reopened, link) == entt::null);  // not made yet
+    auto [again, again_transform] = reopened.CreateEntity("Weather", planet);
+    reopened.Add<ProceduralInstanceComponent>(again, planet, "weather");
+    assert(Resolve(reopened, link) == again);
+  }
 
   // The default scene made into a world of its own (a new scene asset)
   // leaves the main one alone and saves its sky light and sun

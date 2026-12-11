@@ -1699,20 +1699,21 @@ void DrawSkyWeatherComponent(Entity entity, SkyWeatherComponent& sky) {
     std::vector<const char*> names;
     for (const std::string& label : labels)
       names.push_back(label.c_str());
+    const Entity linked = Resolve(ecs, sky.weather_);
     int pick = 0;
     for (size_t i = 1; i < weathers.size(); ++i)
-      if (weathers[i] == sky.weather_)
+      if (weathers[i] == linked)
         pick = static_cast<int>(i);
     if (IMComponents::Choice("Weather", pick, names.data(),
                              static_cast<int>(names.size()),
                              "The entity whose Weather this sky follows"))
-      sky.weather_ = weathers[pick];
+      sky.weather_ = LinkTo(ecs, weathers[pick]);
 
     // One set of colours per kind of the linked Weather, by index; new ones
     // start from the sky's own
-    const auto* weather = ecs.Reg().valid(sky.weather_)
-                              ? ecs.Reg().try_get<WeatherComponent>(sky.weather_)
-                              : nullptr;
+    const auto* weather =
+        linked != entt::null ? ecs.Reg().try_get<WeatherComponent>(linked)
+                             : nullptr;
     if (!weather) {
       ImGui::TextDisabled("Pick a Weather to colour its kinds");
     } else {

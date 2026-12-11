@@ -187,10 +187,10 @@ AtmosphereView Gather(ECS& ecs, const glm::vec3& viewpoint) {
   // A weather event under way on the Weather the sky follows moves its
   // graded colours toward the sky's own for that kind
   if (planet != entt::null)
-    if (const auto* sky = ecs.Reg().try_get<SkyWeatherComponent>(planet);
-        sky && sky->enabled_ && ecs.Reg().valid(sky->weather_))
+    if (auto* sky = ecs.Reg().try_get<SkyWeatherComponent>(planet);
+        sky && sky->enabled_ && Resolve(ecs, sky->weather_) != entt::null)
       if (const auto* weather =
-              ecs.Reg().try_get<WeatherComponent>(sky->weather_);
+              ecs.Reg().try_get<WeatherComponent>(sky->weather_.entity_);
           weather && weather->enabled_ && weather->active_ >= 0 &&
           weather->active_ < static_cast<int>(sky->grades_.size()))
         view.settings.grade_ =

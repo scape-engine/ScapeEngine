@@ -208,7 +208,7 @@ static void _SetSky(ECS& ecs, Entity sky, Entity weather,
     sky_weather = settings["sky_weather"].get<SkyWeatherComponent>();
   }
   if (stage.sky_weather) {
-    sky_weather.weather_ = weather;
+    sky_weather.weather_ = LinkTo(ecs, weather);
     ecs.Reg().emplace_or_replace<SkyWeatherComponent>(sky,
                                                       std::move(sky_weather));
   } else {

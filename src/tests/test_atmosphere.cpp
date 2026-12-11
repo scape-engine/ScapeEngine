@@ -84,7 +84,7 @@ void TestAtmosphere() {
   weather.active_ = 0;
   weather.intensity_ = 0.5f;
   assert(Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings == planet);
-  follows.weather_ = weather_entity;
+  follows.weather_ = LinkTo(ecs, weather_entity);
   const SkyGrade half = Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings.grade_;
   assert(half.sky_colour ==
          glm::mix(planet.grade_.sky_colour, glm::vec4(1.0f), 0.5f));
