@@ -3,6 +3,8 @@
 
 #include <glm/glm.hpp>
 
+#include "engine/ecs/components/sky_grade.h"
+
 // How a star system's suns (lights with a sun_index_) light a planet
 enum class SunLighting {
   // From where each sun is, seen from the planet's centre: planets on
@@ -45,6 +47,12 @@ struct SkyAtmosphereComponent {
   // space colour near the ground, only its stars). Without a band (length
   // 0), through the air either way. The stars show either way
   bool space_through_air_ = false;
+  // How much of the sky is coloured by `grade_` (authored colours graded
+  // over its light, as the reference game's planet skies) in place of the
+  // scattering below: 0 the scattered sky, 1 the graded one. It fades to
+  // space with the scattered one
+  float graded_ = 0.0f;
+  SkyGrade grade_;
   // The light the ground bounces back into the air
   // TODO: used once the sky has multiple scattering
   glm::vec3 ground_albedo_ = glm::vec3(0.4f);

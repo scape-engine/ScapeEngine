@@ -1119,6 +1119,9 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
     air.sun_strength = sky.sun_strength;
     air.sky_upper_start = sky.upper_fade_offset;
   }
+  // The near sky graded by the same colours, where its Graded share says
+  if (ecs.Reg().valid(state.sky))
+    ecs.Get<SkyAtmosphereComponent>(state.sky).grade_ = air;
   if (state.atmosphere_material == INVALID_MATERIAL ||
       !(air == state.atmosphere_data)) {
     Material material = AtmosphereShellMaterial::Build(air);

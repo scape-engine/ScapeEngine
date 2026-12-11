@@ -4,6 +4,7 @@
 
 #include "engine/context/engine_context.h"
 #include "engine/renderer/graphics_renderer.h"
+#include "engine/renderer/material/sky_shell_material.h"
 #include "engine/resources/shader_utils.h"
 #include "engine/time/time.h"
 
@@ -18,6 +19,8 @@ void Skybox::Create(ShaderManager* ShaderManager) {
   _paramsUniform = bgfx::createUniform("u_parameters", bgfx::UniformType::Vec4);
   space_uniform_ =
       bgfx::createUniform("u_spaceSky", bgfx::UniformType::Vec4, 3);
+  grade_suns_uniform_ =
+      bgfx::createUniform("u_gradeSuns", bgfx::UniformType::Vec4, 3);
   atmosphere_uniforms_.Create();
   _viewInvUniform = bgfx::createUniform("u_viewInv", bgfx::UniformType::Mat4);
   _projInvUniform = bgfx::createUniform("u_projInv", bgfx::UniformType::Mat4);
@@ -39,6 +42,7 @@ void Skybox::Destroy() {
 
   destroy(_paramsUniform);
   destroy(space_uniform_);
+  destroy(grade_suns_uniform_);
   destroy(_viewInvUniform);
   destroy(_projInvUniform);
   atmosphere_uniforms_.Destroy();
@@ -103,12 +107,28 @@ void Skybox::Submit(bgfx::ViewId viewId, const float* viewMatrix,
                                away.r,   away.g,   away.b,   0.0f};
   bgfx::setUniform(space_uniform_, space_sky, 3);
 
+  // The graded sky's colours and suns: the main one first, then the others
+  // lighting it
+  const SkyAtmosphereComponent& settings = view_.settings;
+  if (settings.graded_ > 0.0f) {
+    for (const MaterialParam& param : SkyGradeParams(settings.grade_))
+      bgfx::setUniform(param.uniform, &param.value);
+    glm::vec4 suns[3] = {glm::vec4(view_.sun_direction, 1.0f)};
+    int count = 1;
+    for (const AtmosphereView::Sun& sun : view_.suns)
+      if (count < 3 && sun.lights && sun.light != view_.sun_light)
+        suns[count++] = glm::vec4(sun.direction, 0.0f);
+    suns[0].w = static_cast<float>(count);
+    bgfx::setUniform(grade_suns_uniform_, suns, 3);
+  }
+
   // Display: tonemapped with sun disk; capture: linear, no sun disk
-  // and the space sky's colour through the air, or only as it fades
+  // and the space sky's colour through the air, or only as it fades; and
+  // the graded sky's share
   const float output[4] = {capture ? 0.0f : 1.0f,
                            capture || !sun_disk_ ? 0.0f : 1.0f,
-                           view_.settings.space_through_air_ ? 1.0f : 0.0f,
-                           0.0f};
+                           settings.space_through_air_ ? 1.0f : 0.0f,
+                           glm::clamp(settings.graded_, 0.0f, 1.0f)};
   auto& graphics = static_cast<GraphicsRenderer&>(EngineContext::Renderer());
   bgfx::setUniform(graphics.GetSkyOutputUniform(), output);
 

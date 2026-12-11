@@ -19,8 +19,14 @@ NLOHMANN_JSON_SERIALIZE_ENUM(SunLighting,
                              {{SunLighting::Position, "position"},
                               {SunLighting::Direction, "direction"}})
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
+    SkyGrade, fog_fade_height, fog_fade_length, scattering, space_scattering,
+    space_far_density, sky_colour, sky_upper_colour, sky_upper_start,
+    sky_solar_colour, sky_gradient_speed, horizon_colour, sun_colour,
+    space_sun_colour, sun_strength, space_sun_strength, space_sun2_g,
+    space_sun3_g)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     SkyAtmosphereComponent, enabled_, transform_mode_, ground_radius_,
-    atmosphere_height_, space_fade_start_, space_fade_length_, space_through_air_, ground_albedo_, rayleigh_scattering_,
+    atmosphere_height_, space_fade_start_, space_fade_length_, space_through_air_, graded_, grade_, ground_albedo_, rayleigh_scattering_,
     rayleigh_scattering_scale_, rayleigh_scale_height_, mie_scattering_,
     mie_scattering_scale_, mie_absorption_scale_, mie_anisotropy_,
     mie_scale_height_, sun_index_, sun_tint_, sun_lighting_, all_suns_)

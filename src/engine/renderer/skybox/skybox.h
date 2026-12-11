@@ -16,7 +16,8 @@ struct SkyboxParams {
 };
 
 // Draws the sky: the atmosphere and sun of an AtmosphereView (Rayleigh and
-// Mie scattering, ray-marched; fs_skybox.sc), the stars when it's dark
+// Mie scattering, ray-marched, or graded by its SkyGrade; fs_skybox.sc), the
+// stars when it's dark
 class Skybox {
 public:
   Skybox() = default;
@@ -71,6 +72,7 @@ private:
   // Uniforms
   bgfx::UniformHandle _paramsUniform = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle space_uniform_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle grade_suns_uniform_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle _viewInvUniform = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle _projInvUniform = BGFX_INVALID_HANDLE;
   Atmosphere::Uniforms atmosphere_uniforms_;

@@ -159,6 +159,16 @@ void TestVolumetricClouds() {
   lit.ambient_tinted_ = true;
   assert(nlohmann::json(lit).get<VolumetricCloudComponent>() == lit);
 
+  // The graded sky: off by default, its share and colours kept
+  SkyAtmosphereComponent graded;
+  assert(graded.graded_ == 0.0f);
+  graded.graded_ = 0.75f;
+  graded.grade_.sky_colour = glm::vec4(1.0f, 0.56f, 0.19f, 1.0f);
+  graded.grade_.fog_fade_height = 3500.0f;
+  const nlohmann::json graded_json = graded;
+  assert(graded_json.at("grade_").at("sky_colour").size() == 4);
+  assert(graded_json.get<SkyAtmosphereComponent>() == graded);
+
   // The fog nearest the viewer: inside a sphere counts as nearest
   assert(!HeightFog::Gather(ecs, glm::vec3(0.0f)).enabled);
   HeightFogComponent fog;

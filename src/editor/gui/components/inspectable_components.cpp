@@ -463,6 +463,68 @@ void DrawSkyAtmosphereComponent(Entity entity,
     _EcsRemove<SkyAtmosphereComponent>(entity);
 }
 
+// A SkyGrade's colours, as fs_atmosphere_shell / fs_skybox grade them;
+// `planet`: shown greyed, a planet sets them each frame
+static void _DrawSkyGrade(SkyGrade& grade, bool planet) {
+  if (!IMComponents::Foldout("Graded Colours"))
+    return;
+  IMComponents::BeginDisabledIf(planet, "Set each frame from the planet's "
+                                        "sky colours (its Far Sky stage)");
+  const auto vec4 = [](const char* label, glm::vec4& value,
+                       const char* tooltip) {
+    IMComponents::Row(
+        label,
+        [&] {
+          ImGui::DragFloat4((std::string("##") + label).c_str(), &value.x,
+                            0.001f);
+          return ImGui::IsItemDeactivatedAfterEdit();
+        },
+        tooltip);
+  };
+  const auto colour = [](const char* label, glm::vec4& value,
+                         const char* w_label, const char* tooltip) {
+    glm::vec3 rgb(value);
+    if (IMComponents::ColorPicker(label, rgb, tooltip))
+      value = glm::vec4(rgb, value.w);
+    IMComponents::Drag(w_label, value.w, 0.001f, -1e4f, 1e4f, "%.4f");
+  };
+  colour("Sky", grade.sky_colour, "Sky Alpha",
+         "Where the light is strong, the lower sky");
+  colour("Sky Upper", grade.sky_upper_colour, "Solar Mie G",
+         "Where it is weak, the upper sky");
+  IMComponents::Drag("Upper Start", grade.sky_upper_start, 0.001f, 0.0f,
+                     10.0f, "%.3f");
+  colour("Sky Solar", grade.sky_solar_colour, "Solar Scale",
+         "Round the sun");
+  vec4("Gradient Speed", grade.sky_gradient_speed,
+       "xyz: per channel speed, w: scale");
+  colour("Horizon", grade.horizon_colour, "Horizon Alpha",
+         "Where the light is brightest, low over the horizon");
+  colour("Sun", grade.sun_colour, "Sun Mie G", "The sun's halo");
+  vec4("Scattering", grade.scattering,
+       "x: horizon, y: density, z: brightness, w: rayleigh weight");
+  IMComponents::Drag("Sun Strength", grade.sun_strength, 0.1f, 0.0f, 1e4f,
+                     "%.2f");
+  IMComponents::Drag("Fog Fade Height", grade.fog_fade_height, 10.0f, 0.0f,
+                     1e6f, "%.0f m",
+                     "Over the ground, where these fade into the space "
+                     "colours below");
+  IMComponents::Drag("Fog Fade Length", grade.fog_fade_length, 10.0f, 1.0f,
+                     1e6f, "%.0f m");
+  vec4("Space Scattering", grade.space_scattering, "The same from space");
+  IMComponents::Drag("Far Density", grade.space_far_density, 0.001f, 0.0f,
+                     10.0f, "%.3f", "The density from 300 km up");
+  colour("Space Sun", grade.space_sun_colour, "Space Sun Mie G",
+         "The sun's halo from space");
+  IMComponents::Drag("Space Sun Strength", grade.space_sun_strength, 0.1f,
+                     0.0f, 1e4f, "%.2f");
+  IMComponents::Drag("Sun 2 Mie G", grade.space_sun2_g, 0.0001f, -1.0f, 1.0f,
+                     "%.5f");
+  IMComponents::Drag("Sun 3 Mie G", grade.space_sun3_g, 0.0001f, -1.0f, 1.0f,
+                     "%.5f");
+  IMComponents::EndDisabledIf();
+}
+
 void DrawSkyAtmosphereSettings(SkyAtmosphereComponent& atmosphere,
                                bool placement) {
   _Headline("Planet");
@@ -536,6 +598,14 @@ void DrawSkyAtmosphereSettings(SkyAtmosphereComponent& atmosphere,
   IMComponents::ColorPicker("Sun Tint", atmosphere.sun_tint_,
                             "Times its suns' light while this sky is shown: "
                             "the planet's own light colour");
+
+  _SpacingS();
+  _Headline("Graded");
+  IMComponents::Slider("Graded", atmosphere.graded_, 0.0f, 1.0f, "%.2f",
+                       "How much of the sky takes the graded colours below "
+                       "(as the reference game's planet skies) in place of "
+                       "the scattering: 0 scattered, 1 graded");
+  _DrawSkyGrade(atmosphere.grade_, !placement);
 
   _SpacingS();
   _Headline("Rayleigh");

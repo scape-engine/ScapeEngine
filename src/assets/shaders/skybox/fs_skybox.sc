@@ -1,14 +1,18 @@
 $input v_viewDir
 #include "../common/common.sh"
 #include "../includes/atmosphere.sh"
+#include "../includes/sky_grade.sh"
 
 // The sky of a planet-sized atmosphere (Skybox, SkyAtmosphereComponent):
 // single Rayleigh and Mie scattering of the sun, ray-marched from the camera
-// wherever it is, on the ground or in space
+// wherever it is, on the ground or in space; or graded by authored colours
+// (sky_grade.sh), or a mix of the two
 
 // --- Uniforms ---
 uniform vec4 u_parameters;        // x = sun radius, y = bloom, z = exposure, w = time
-uniform vec4 u_skyOutput;         // x = tonemap for display, y = draw sun disk, z = space colour through the air
+uniform vec4 u_skyOutput;         // x = tonemap for display, y = draw sun disk, z = space colour through the air, w = graded share
+// Towards the suns the graded sky shows halos of: xyz each, [0].w how many
+uniform vec4 u_gradeSuns[3];
 // Behind the air (SpaceSkyComponent): (side-on colour, power), (toward the
 // sun, star brightness), (away from it, -); colours black without one
 uniform vec4 u_spaceSky[3];
@@ -116,6 +120,26 @@ void main() {
     }
     float behindGround = hitsGround ? air : 0.0;
 
+    // The graded sky, as the reference game's near a planet's ground: from
+    // the camera to where the view leaves the air's top (1.08 radii) or
+    // meets the ground, fading to space as the scattered sky does
+    float graded = u_skyOutput.w;
+    vec3 gradedColor = vec3_splat(0.0);
+    if (graded > 0.0) {
+        vec3 eye = camera / groundRadius;
+        vec2 shellHit = raySphereIntersect(eye, viewDir, 1.08);
+        vec2 groundHit = raySphereIntersect(eye, viewDir, 1.0);
+        if (shellHit.y > 0.0) {
+            vec3 farPoint = eye + viewDir * (groundHit.x > 0.0 ? groundHit.x : shellHit.y);
+            vec4 shade = SkyGradeShade(eye, farPoint, length(camera) - groundRadius, groundRadius, 1.08,
+                                       u_gradeSuns[0].xyz, u_gradeSuns[1].xyz, u_gradeSuns[2].xyz,
+                                       u_gradeSuns[0].w);
+            gradedColor = shade.rgb * shade.a * air;
+        }
+        skyColor *= 1.0 - graded;
+        gradedColor *= graded;
+    }
+
     // Below the horizon, as UE's: only the air in front of the ground glows
     // (the scene's terrain draws over it); ground albedo is for the light
     // the ground bounces back up
@@ -125,7 +149,7 @@ void main() {
     // --- 3. Star Field Generation ---
     vec2 uv = vec2(atan2(viewDir.z, viewDir.x), asin(viewDir.y));
     vec3 stars = vec3_splat(0.0);
-    float skyBrightness = dot(skyColor, vec3_splat(0.33));
+    float skyBrightness = dot(skyColor + gradedColor, vec3_splat(0.33));
 
     // Only draw stars if sky is dark
     if (skyBrightness < 0.1 && behindGround < 1.0) {
@@ -172,12 +196,13 @@ void main() {
     finalComp = finalComp * u_parameters.z; // Exposure
 
     // Sky light captures keep linear HDR radiance; the space sky's colours
-    // are display colours, as the fog's (not exposed or tonemapped)
+    // and the graded sky's are display colours, as the fog's (not exposed or
+    // tonemapped)
     if (u_skyOutput.x > 0.5) {
-        finalComp = ACESTonemap(finalComp) + space; // HDR -> LDR
-        finalComp = toGamma(finalComp);             // Linear -> sRGB
+        finalComp = ACESTonemap(finalComp) + space + gradedColor; // HDR -> LDR
+        finalComp = toGamma(finalComp);                           // Linear -> sRGB
     } else {
-        finalComp += space;
+        finalComp += space + gradedColor;
     }
 
     gl_FragColor = vec4(finalComp, 1.0);

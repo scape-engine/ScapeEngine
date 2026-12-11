@@ -99,28 +99,41 @@ Material AtmosphereShellMaterial::Build(
   material.inside = data.far_side;
   material.hdr_layer = data.hdr_layer;
 
-  // Must match fs_atmosphere_shell.sc
+  // Must match fs_atmosphere_shell.sc; its colours SkyGradeParams
   material.params = {
       vec4("u_atmosphereShell", glm::vec4(data.radius, data.fade_altitude,
                                           data.fade_length, data.edge_scale)),
       vec4("u_atmosphereShow", glm::vec4(data.fade_in ? 1.0f : 0.0f,
                                          data.hdr_layer ? 1.0f : 0.0f, 0.0f,
                                          0.0f)),
-      vec4("u_atmosphereFade",
-           glm::vec4(data.fog_fade_height, data.fog_fade_length,
-                     data.space_far_density, data.sky_upper_start)),
-      vec4("u_atmosphereScattering", data.scattering),
-      vec4("u_atmosphereSpaceScattering", data.space_scattering),
-      vec4("u_atmosphereSky", data.sky_colour),
-      vec4("u_atmosphereSkyUpper", data.sky_upper_colour),
-      vec4("u_atmosphereSkySolar", data.sky_solar_colour),
-      vec4("u_atmosphereSkyGradient", data.sky_gradient_speed),
-      vec4("u_atmosphereHorizon", data.horizon_colour),
-      vec4("u_atmosphereSun", data.sun_colour),
-      vec4("u_atmosphereSpaceSun", data.space_sun_colour),
-      vec4("u_atmosphereSunParams",
-           glm::vec4(data.sun_strength, data.space_sun_strength,
-                     data.space_sun2_g, data.space_sun3_g)),
   };
+  for (const MaterialParam& param : SkyGradeParams(data))
+    material.params.push_back(param);
   return material;
+}
+
+std::vector<MaterialParam> SkyGradeParams(const SkyGrade& grade) {
+  auto& graphics = static_cast<GraphicsRenderer&>(EngineContext::Renderer());
+  auto vec4 = [&](const char* name, glm::vec4 value) {
+    return MaterialParam{graphics.CreateUniform(name, bgfx::UniformType::Vec4),
+                         value};
+  };
+  // Must match includes/sky_grade.sh
+  return {
+      vec4("u_atmosphereFade",
+           glm::vec4(grade.fog_fade_height, grade.fog_fade_length,
+                     grade.space_far_density, grade.sky_upper_start)),
+      vec4("u_atmosphereScattering", grade.scattering),
+      vec4("u_atmosphereSpaceScattering", grade.space_scattering),
+      vec4("u_atmosphereSky", grade.sky_colour),
+      vec4("u_atmosphereSkyUpper", grade.sky_upper_colour),
+      vec4("u_atmosphereSkySolar", grade.sky_solar_colour),
+      vec4("u_atmosphereSkyGradient", grade.sky_gradient_speed),
+      vec4("u_atmosphereHorizon", grade.horizon_colour),
+      vec4("u_atmosphereSun", grade.sun_colour),
+      vec4("u_atmosphereSpaceSun", grade.space_sun_colour),
+      vec4("u_atmosphereSunParams",
+           glm::vec4(grade.sun_strength, grade.space_sun_strength,
+                     grade.space_sun2_g, grade.space_sun3_g)),
+  };
 }

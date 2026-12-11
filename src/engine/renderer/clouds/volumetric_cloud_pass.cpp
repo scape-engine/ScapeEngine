@@ -304,7 +304,11 @@ void VolumetricCloudPass::Render(const CloudLayerView& layer,
     air.centre = layer.centre;
   }
   atmosphere_.Set(air, viewpoint);
-  if (!bgfx::isValid(sky_ambient_) || air.settings != sky_ambient_air_) {
+  // Keyed on what the table reads: not the colours a planet sets each frame
+  SkyAtmosphereComponent ambient_key = air.settings;
+  ambient_key.sun_tint_ = glm::vec3(1.0f);
+  ambient_key.grade_ = {};
+  if (!bgfx::isValid(sky_ambient_) || ambient_key != sky_ambient_air_) {
     const std::vector<glm::vec3> table =
         Atmosphere::IrradianceTable(air.settings);
     std::vector<uint16_t> texels(table.size() * 4);
@@ -320,7 +324,7 @@ void VolumetricCloudPass::Render(const CloudLayerView& layer,
         sky_ambient_, 0, 0, 0, 0, Atmosphere::kIrradianceWidth,
         Atmosphere::kIrradianceHeight,
         bgfx::copy(texels.data(), uint32_t(texels.size() * sizeof(uint16_t))));
-    sky_ambient_air_ = air.settings;
+    sky_ambient_air_ = ambient_key;
   }
   bgfx::setUniform(layer_, layer_params);
   bgfx::setUniform(shape_params_, shape);
