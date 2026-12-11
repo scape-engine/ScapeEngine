@@ -12,7 +12,11 @@ void Update(ECS& ecs) {
       continue;
     const auto* state =
         ecs.Reg().try_get<EventScheduleStateComponent>(linked);
-    weather.active_ = state && state->under_way ? state->option : -1;
+    weather.active_ = 0;
+    if (state && state->under_way && state->option_id != 0)
+      for (const WeatherKind& kind : weather.kinds_)
+        if (kind.option_ == state->option_id)
+          weather.active_ = kind.id_;
     weather.intensity_ = state ? state->strength : 0.0f;
   }
 }

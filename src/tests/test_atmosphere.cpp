@@ -75,13 +75,13 @@ void TestAtmosphere() {
   // way, or off: the sky's own
   auto [weather_entity, weather_transform] = ecs.CreateEntity("Weather");
   WeatherComponent& weather = ecs.Add<WeatherComponent>(weather_entity);
-  weather.kinds_ = {"Storm"};
+  weather.kinds_ = {{.id_ = 3, .name_ = "Rain"}, {.id_ = 7, .name_ = "Storm"}};
   SkyWeatherComponent& follows = ecs.Add<SkyWeatherComponent>(near_entity);
   SkyGrade storm;
   storm.sky_colour = glm::vec4(1.0f);
   storm.march_steps = 16;
-  follows.grades_ = {storm};
-  weather.active_ = 0;
+  follows.grades_ = {{.kind_ = 7, .grade_ = storm}};
+  weather.active_ = 7;
   weather.intensity_ = 0.5f;
   assert(Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings == planet);
   follows.weather_ = LinkTo(ecs, weather_entity);
@@ -92,9 +92,16 @@ void TestAtmosphere() {
   assert(half.air_depth == planet.grade_.air_depth);
   weather.intensity_ = 1.0f;
   assert(Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings.grade_ == storm);
-  weather.active_ = -1;
-  assert(Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings == planet);
   weather.active_ = 0;
+  assert(Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings == planet);
+  // A kind with no colours of the sky's: the sky's own
+  weather.active_ = 3;
+  assert(Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings == planet);
+  // The colours follow the kind's id, not its place: removing the first
+  // kind leaves Storm's colours on Storm
+  weather.kinds_.erase(weather.kinds_.begin());
+  weather.active_ = 7;
+  assert(Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings.grade_ == storm);
   weather.enabled_ = false;
   assert(Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings == planet);
   ecs.Remove<SkyWeatherComponent>(near_entity);

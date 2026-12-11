@@ -8,8 +8,10 @@
 
 // JSON of event schedules and weather, for scenes and generator settings
 // alike. Links are written by what saves them (SceneSerializer)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(EventOption, weight_,
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(EventOption, id_, weight_,
                                                 intensity_min_, intensity_max_)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(WeatherKind, id_, name_,
+                                                option_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(EventScheduleComponent,
                                                 enabled_, seed_, min_length_,
                                                 max_length_, interval_,

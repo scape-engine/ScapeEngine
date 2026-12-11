@@ -86,13 +86,14 @@ void TestSkyShell() {
   stage.fog_settings.height_band_ = 100.0f;
   assert(stage.sky_weather);
   stage.sky_weather = false;
-  stage.sky_weather_settings.grades_.push_back({});
-  stage.sky_weather_settings.grades_.back().air_depth = 0.1f;
-  planet.weather.kind_names = {"Storm", "Blizzard"};
+  stage.sky_weather_settings.grades_.push_back({.kind_ = 2});
+  stage.sky_weather_settings.grades_.back().grade_.air_depth = 0.1f;
+  planet.weather.kinds = {{.id_ = 1, .name_ = "Storm"},
+                          {.id_ = 2, .name_ = "Blizzard"}};
   planet.weather.enabled = false;
   planet.weather.content_schedule = false;
   planet.weather.schedule.interval_ = 900;
-  planet.weather.schedule.options_ = {{.weight_ = 2.0f}};
+  planet.weather.schedule.options_ = {{.id_ = 70000, .weight_ = 2.0f}};
   ProcWorld::FarTerrainStage& far = planet.far_terrain;
   far.normal_map = "textures/tile1.normal.png";
   far.noise_map = "textures/noise.png";
@@ -122,7 +123,7 @@ void TestSkyShell() {
   const ProcWorld::WeatherStage& read_weather =
       static_cast<ProcWorld::PlanetGenerator&>(*copy).weather;
   assert(!read_weather.enabled &&
-         read_weather.kind_names == planet.weather.kind_names &&
+         read_weather.kinds == planet.weather.kinds &&
          !read_weather.content_schedule &&
          read_weather.schedule == planet.weather.schedule);
   assert(read.shells_from_sea && read.layer_weather == 0.75f);
@@ -192,27 +193,13 @@ void TestSkyShell() {
   assert(Worldgen::CloudShell(clouds, state.cover, -1.0f, false).layers[3] ==
          -1.0f);
 
-  // The content's colours follow a kind only while it is still the
-  // content's at its index
-  {
-    const std::vector<Worldgen::WeatherEventKind> kinds = {
-        {.weight = 1.0f, .intensity_max = 0.5f},
-        {.weight = 3.0f, .intensity_min = 0.2f, .intensity_max = 0.9f}};
-    EventScheduleComponent schedule;
-    schedule.options_ = {{.weight_ = 1.0f, .intensity_max_ = 0.5f},
-                         {.weight_ = 3.0f, .intensity_min_ = 0.2f,
-                          .intensity_max_ = 0.9f}};
-    assert(ProcWorld::ContentKind(schedule, kinds, 0) &&
-           ProcWorld::ContentKind(schedule, kinds, 1));
-    schedule.options_.erase(schedule.options_.begin());  // the first removed
-    assert(!ProcWorld::ContentKind(schedule, kinds, 0) &&
-           !ProcWorld::ContentKind(schedule, kinds, 1));
-    schedule.options_.insert(schedule.options_.begin(), {.weight_ = 1.0f});
-    assert(!ProcWorld::ContentKind(schedule, kinds, 0) &&
-           ProcWorld::ContentKind(schedule, kinds, 1));
-    schedule.options_.push_back({});  // one added past the content's
-    assert(!ProcWorld::ContentKind(schedule, kinds, 2));
-  }
+  // The content's colours go to the content's kinds by id (1 to n), never
+  // to the stage's or a planet's own (from 2^16 up)
+  assert(ProcWorld::ContentKindIndex(1, 3) == 0 &&
+         ProcWorld::ContentKindIndex(3, 3) == 2);
+  assert(ProcWorld::ContentKindIndex(0, 3) == -1 &&
+         ProcWorld::ContentKindIndex(4, 3) == -1 &&
+         ProcWorld::ContentKindIndex(70000, 3) == -1);
   std::cout << "Sky shell: passed\n";
 }
 

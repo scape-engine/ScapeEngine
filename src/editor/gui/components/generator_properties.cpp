@@ -19,6 +19,7 @@
 #include "editor/project/asset_templates.h"
 #include "editor/runtime/runtime.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
+#include "engine/core/item_id.h"
 #include "engine/context/engine_context.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/components/activation_component.h"
@@ -241,6 +242,15 @@ static bool _BeginStage(PCG::Stage& stage, const char* id,
 
 // The entity the planet's stage `stage` made (its sky, its far terrain), the
 // first found; null without one
+// The name the Weather stage gives the kind with `id`, added when missing
+static std::string& _KindName(ProcWorld::WeatherStage& weather, uint32_t id) {
+  for (WeatherKind& kind : weather.kinds)
+    if (kind.id_ == id)
+      return kind.name_;
+  weather.kinds.push_back({.id_ = id});
+  return weather.kinds.back().name_;
+}
+
 static Entity _StageEntity(const ProcWorld::PlanetGenerator& planet,
                            const char* stage) {
   auto& ecs = ECS::Main();
@@ -521,6 +531,7 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
         EventOption& option = schedule.options_[i];
         ImGui::PushID(static_cast<int>(i));
         ImGui::SeparatorText(("Kind " + std::to_string(i + 1)).c_str());
+        IMComponents::InputText("Name", _KindName(weather, option.id_));
         IMComponents::Drag("Weight", option.weight_, 0.01f, 0.0f, 1e4f,
                            "%.2f");
         IMComponents::DragRange("Intensity", option.intensity_min_,
@@ -532,28 +543,40 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
       }
       if (gone < schedule.options_.size())
         schedule.options_.erase(schedule.options_.begin() + gone);
-      if (ImGui::Button("Add Kind"))
-        schedule.options_.push_back({});
+      if (ImGui::Button("Add Kind")) {
+        std::vector<uint32_t> taken;
+        for (const EventOption& option : schedule.options_)
+          taken.push_back(option.id_);
+        schedule.options_.push_back({.id_ = NewItemId(taken)});
+      }
     }
     IMComponents::EndDisabledIf();
-    IMComponents::Label("Kind names, by the content's kinds' order; past "
-                        "the end: Kind n",
-                        EditorColor::text_dim);
-    size_t gone = weather.kind_names.size();
-    for (size_t i = 0; i < weather.kind_names.size(); ++i) {
-      ImGui::PushID(static_cast<int>(i));
-      IMComponents::InputText("Kind " + std::to_string(i + 1),
-                              weather.kind_names[i]);
-      ImGui::SameLine();
-      if (ImGui::SmallButton(ICON_FA_XMARK))
-        gone = i;
-      ImGui::PopID();
+    // The content's kinds are 1 to n in its order
+    IMComponents::BeginDisabledIf(!weather.content_schedule,
+                                  "Content Schedule is off: named above");
+    if (IMComponents::Foldout("Content Kind Names")) {
+      size_t gone = weather.kinds.size();
+      uint32_t last = 0;
+      for (size_t i = 0; i < weather.kinds.size(); ++i) {
+        WeatherKind& kind = weather.kinds[i];
+        if (kind.id_ >= (1u << 16))
+          continue;  // the stage's own kinds'
+        last = std::max(last, kind.id_);
+        ImGui::PushID(static_cast<int>(i));
+        IMComponents::InputText("Kind " + std::to_string(kind.id_),
+                                kind.name_);
+        ImGui::SameLine();
+        if (ImGui::SmallButton(ICON_FA_XMARK))
+          gone = i;
+        ImGui::PopID();
+      }
+      if (gone < weather.kinds.size())
+        weather.kinds.erase(weather.kinds.begin() + gone);
+      if (ImGui::Button("Add Name"))
+        weather.kinds.push_back(
+            {.id_ = last + 1, .name_ = "Kind " + std::to_string(last + 1)});
     }
-    if (gone < weather.kind_names.size())
-      weather.kind_names.erase(weather.kind_names.begin() + gone);
-    if (ImGui::Button("Add Name"))
-      weather.kind_names.push_back(
-          "Kind " + std::to_string(weather.kind_names.size() + 1));
+    IMComponents::EndDisabledIf();
     const Entity weather_entity = _StageEntity(planet, "weather");
     IMComponents::BeginDisabledIf(weather_entity == entt::null,
                                   "The planet has no Weather (no content "
@@ -1277,7 +1300,7 @@ static void _DrawPlanet(ResourceID id) {
     else
       IMComponents::KeyValue(
           planet.weather_event_warning ? "Warning" : "Event",
-          "kind " + std::to_string(planet.weather_event_kind) +
+          "kind " + std::to_string(planet.weather_event_kind + 1) +
               ", intensity " +
               std::to_string(
                   static_cast<int>(planet.weather_event_intensity * 100.0f)) +

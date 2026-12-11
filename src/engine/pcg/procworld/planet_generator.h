@@ -10,6 +10,7 @@
 #include "engine/ecs/components/volumetric_cloud_component.h"
 #include "engine/ecs/components/event_schedule_component.h"
 #include "engine/ecs/components/sky_weather_component.h"
+#include "engine/ecs/components/weather_component.h"
 #include "engine/pcg/generator_base.h"
 #include "engine/pcg/stage.h"
 #include "engine/pcg/procworld/herd_movement.h"
@@ -202,8 +203,9 @@ struct WeatherStage : PCG::Stage {
   bool content_schedule = true;
   // Its seed is the planet's
   EventScheduleComponent schedule;
-  // The kinds' names, by index; past the end: "Kind n"
-  std::vector<std::string> kind_names;
+  // The kinds' names by id (the content's kinds: 1 to n; `schedule`'s: its
+  // options' ids); none: "Kind n"
+  std::vector<WeatherKind> kinds;
 };
 
 // The planet's sky: a Sky Atmosphere and a Volumetric Cloud layer round its
@@ -314,13 +316,10 @@ struct SkyStage : PCG::Stage {
   SkyWeatherComponent sky_weather_settings;
 };
 
-// Whether option `index` of a planet's weather schedule is still the
-// content's kind at that index (the same weight and intensities), so the
-// content's colours for that kind apply to it; kinds added, removed or
-// edited per planet no longer match
-bool ContentKind(const EventScheduleComponent& schedule,
-                 const std::vector<Worldgen::WeatherEventKind>& kinds,
-                 int index);
+// The index among the content's `count` kinds of the planet's weather
+// option with id `option` (the content's kinds take ids 1 to n); -1: an
+// option of the planet's or stage's own
+int ContentKindIndex(uint32_t option, size_t count);
 
 // What ScaledClouds scales `clouds` by on a planet of `radius`: radius /
 // reference, or up to keep min_gap under the bottom; 1 for reference 0
@@ -448,6 +447,7 @@ public:
   bool weather_event = false;          // one is under way: warning to end
   bool weather_event_warning = false;  // between its warning and its start
   int weather_event_kind = -1;         // -1: none under way, or no kinds
+  uint32_t weather_event_option = 0;   // its option's id; 0: none
   float weather_event_intensity = 0.0f;
   // 0 clear to 1 full: rising from its start, falling from its fade
   float weather_event_strength = 0.0f;

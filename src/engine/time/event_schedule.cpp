@@ -15,6 +15,7 @@ void Advance(const EventScheduleComponent& schedule,
   }
   state.under_way = state.warning = false;
   state.option = -1;
+  state.option_id = 0;
   state.intensity = state.strength = 0.0f;
   state.change = -1.0;
   if (!schedule.enabled_ || clock < 0.0)
@@ -60,6 +61,9 @@ void Advance(const EventScheduleComponent& schedule,
     state.under_way = true;
     state.warning = time < e.starts;
     state.option = state.picked_option;
+    if (state.option >= 0 &&
+        state.option < static_cast<int>(schedule.options_.size()))
+      state.option_id = schedule.options_[state.option].id_;
     state.intensity = state.picked_intensity;
     const double starts = static_cast<double>(e.starts),
                  full = static_cast<double>(e.full),

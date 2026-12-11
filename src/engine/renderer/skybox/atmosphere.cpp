@@ -191,11 +191,12 @@ AtmosphereView Gather(ECS& ecs, const glm::vec3& viewpoint) {
         sky && sky->enabled_ && Resolve(ecs, sky->weather_) != entt::null)
       if (const auto* weather =
               ecs.Reg().try_get<WeatherComponent>(sky->weather_.entity_);
-          weather && weather->enabled_ && weather->active_ >= 0 &&
-          weather->active_ < static_cast<int>(sky->grades_.size()))
-        view.settings.grade_ =
-            Mix(view.settings.grade_, sky->grades_[weather->active_],
-                glm::clamp(weather->intensity_, 0.0f, 1.0f));
+          weather && weather->enabled_ && weather->active_ != 0)
+        for (const SkyWeatherComponent::KindGrade& kind : sky->grades_)
+          if (kind.kind_ == weather->active_)
+            view.settings.grade_ =
+                Mix(view.settings.grade_, kind.grade_,
+                    glm::clamp(weather->intensity_, 0.0f, 1.0f));
   for (auto [entity, space] : ecs.View<SpaceSkyComponent>().each()) {
     if (space.enabled_ && FadeSystem::Visibility(ecs, entity) > 0.0f) {
       view.space = space;

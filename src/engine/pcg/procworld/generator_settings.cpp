@@ -335,8 +335,7 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
   planet.weather.content_schedule =
       weather.value("content_schedule", planet.weather.content_schedule);
   planet.weather.schedule = weather.value("schedule", planet.weather.schedule);
-  planet.weather.kind_names =
-      weather.value("kind_names", planet.weather.kind_names);
+  planet.weather.kinds = weather.value("kinds", planet.weather.kinds);
   const nlohmann::json sky = read("sky", planet.sky);
   planet.sky.content_cover =
       sky.value("content_cover", planet.sky.content_cover);
@@ -418,7 +417,7 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       nlohmann::json weather = PCG::WriteStage(planet.weather);
       weather["content_schedule"] = planet.weather.content_schedule;
       weather["schedule"] = planet.weather.schedule;
-      weather["kind_names"] = planet.weather.kind_names;
+      weather["kinds"] = planet.weather.kinds;
       nlohmann::json sky = PCG::WriteStage(planet.sky);
       sky["content_cover"] = planet.sky.content_cover;
       sky["content_cloud_layer"] = planet.sky.content_cloud_layer;

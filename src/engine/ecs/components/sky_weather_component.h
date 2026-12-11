@@ -12,8 +12,14 @@
 struct SkyWeatherComponent {
   bool enabled_ = true;
   EntityLink weather_;  // the Weather it follows; none: no weather
-  // Per weather kind, by index; kinds past the end leave the sky as it is
-  std::vector<SkyGrade> grades_;
+  // Per weather kind (its id); kinds without one leave the sky as it is
+  struct KindGrade {
+    uint32_t kind_ = 0;
+    SkyGrade grade_;
+
+    bool operator==(const KindGrade&) const = default;
+  };
+  std::vector<KindGrade> grades_;
 
   bool operator==(const SkyWeatherComponent&) const = default;
 };

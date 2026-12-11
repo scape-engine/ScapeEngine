@@ -168,23 +168,14 @@ glm::vec2 ShellBand(float altitude, float length, float scale) {
   return {altitude * scale, length * scale};
 }
 
-bool ContentKind(const EventScheduleComponent& schedule,
-                 const std::vector<Worldgen::WeatherEventKind>& kinds,
-                 int index) {
-  if (index < 0 || index >= static_cast<int>(schedule.options_.size()) ||
-      index >= static_cast<int>(kinds.size()))
-    return false;
-  const EventOption& option = schedule.options_[index];
-  const Worldgen::WeatherEventKind& kind = kinds[index];
-  return option.weight_ == kind.weight &&
-         option.intensity_min_ == kind.intensity_min &&
-         option.intensity_max_ == kind.intensity_max;
+int ContentKindIndex(uint32_t option, size_t count) {
+  return option >= 1 && option <= count ? static_cast<int>(option) - 1 : -1;
 }
 
 // The planet's Weather and its event schedule from its stage (the
 // content's schedule and kinds, or the stage's own) and the planet's edits;
-// one kind per option, named by the stage (past its names: Kind n). The
-// event under way is the schedule's (Weather::Update)
+// one kind per option, its id the option's. The event under way is the
+// schedule's (Weather::Update)
 static void _SetWeather(ECS& ecs, Entity entity, const WeatherStage& stage,
                         const Worldgen::WeatherEventSchedule& content,
                         const Worldgen::WeatherEventRules::KindList& kinds,
@@ -198,34 +189,47 @@ static void _SetWeather(ECS& ecs, Entity entity, const WeatherStage& stage,
     schedule.jitter_ = content.jitter;
     schedule.warning_ = content.warning;
     schedule.transition_ = content.transition;
+    // The content's kinds take ids 1 to n, in its order (ContentKindIndex)
     schedule.options_.clear();
     for (const Worldgen::WeatherEventKind& kind : kinds.kinds)
-      schedule.options_.push_back({.weight_ = kind.weight,
-                                   .intensity_min_ = kind.intensity_min,
-                                   .intensity_max_ = kind.intensity_max});
+      schedule.options_.push_back(
+          {.id_ = static_cast<uint32_t>(schedule.options_.size() + 1),
+           .weight_ = kind.weight,
+           .intensity_min_ = kind.intensity_min,
+           .intensity_max_ = kind.intensity_max});
     schedule.usable_ = kinds.usable;
   }
   schedule.seed_ = seed;
-  std::vector<std::string> names = stage.kind_names;
+  std::vector<WeatherKind> names;
   if (overrides) {
     nlohmann::json settings = {{"schedule", schedule},
                                {"weather", {{"kinds_", names}}}};
     settings.merge_patch(*overrides);
     schedule = settings["schedule"].get<EventScheduleComponent>();
-    names = settings["weather"]["kinds_"].get<std::vector<std::string>>();
+    names = settings["weather"]["kinds_"].get<std::vector<WeatherKind>>();
   }
   schedule.enabled_ = schedule.enabled_ && stage.enabled;
-  const size_t count = schedule.options_.size();
-  for (size_t i = names.size(); i < count; ++i)
-    names.push_back("Kind " + std::to_string(i + 1));
-  names.resize(count);
+
+  // One kind per option, its id the option's, named by the planet's edits,
+  // else the stage (by id), else Kind n
+  WeatherComponent& weather = ecs.Get<WeatherComponent>(entity);
+  weather.enabled_ = stage.enabled;
+  weather.kinds_.clear();
+  for (size_t i = 0; i < schedule.options_.size(); ++i) {
+    const uint32_t id = schedule.options_[i].id_;
+    WeatherKind kind{.id_ = id, .name_ = "Kind " + std::to_string(i + 1),
+                     .option_ = id};
+    const std::vector<WeatherKind>* named_by[] = {&stage.kinds, &names};
+    for (const std::vector<WeatherKind>* named : named_by)
+      for (const WeatherKind& name : *named)
+        if (name.id_ == id && id != 0)
+          kind.name_ = name.name_;
+    weather.kinds_.push_back(std::move(kind));
+  }
 
   auto& own = ecs.Get<EventScheduleComponent>(entity);
   if (!(own == schedule))
     own = std::move(schedule);
-  WeatherComponent& weather = ecs.Get<WeatherComponent>(entity);
-  weather.enabled_ = stage.enabled;
-  weather.kinds_ = std::move(names);
 }
 
 static void _SetSky(ECS& ecs, Entity sky, Entity weather,
@@ -711,6 +715,7 @@ void Subsystem::Weather(PlanetGenerator& generator, PlanetState& state,
   generator.weather_events = generator.weather_event =
       generator.weather_event_warning = false;
   generator.weather_event_kind = -1;
+  generator.weather_event_option = 0;
   generator.weather_event_intensity = generator.weather_event_strength = 0.0f;
   generator.weather_event_change = -1.0;
   if (!ecs.Reg().valid(state.weather))
@@ -723,6 +728,7 @@ void Subsystem::Weather(PlanetGenerator& generator, PlanetState& state,
   generator.weather_event = event.under_way;
   generator.weather_event_warning = event.warning;
   generator.weather_event_kind = event.option;
+  generator.weather_event_option = event.option_id;
   generator.weather_event_intensity = event.intensity;
   generator.weather_event_strength = event.strength;
   generator.weather_event_change = event.change;
@@ -1120,11 +1126,9 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
       if (state.extreme_colours)
         extreme = &*state.extreme_colours;
       const auto& kinds = state.weather_event_kinds.kinds;
-      const int kind = generator.weather_event_kind;
-      if (kind >= 0 && kind < static_cast<int>(kinds.size()) &&
-          kinds[kind].colours && ecs.Reg().valid(state.weather) &&
-          ContentKind(ecs.Get<EventScheduleComponent>(state.weather), kinds,
-                      kind))
+      const int kind =
+          ContentKindIndex(generator.weather_event_option, kinds.size());
+      if (kind >= 0 && kinds[kind].colours)
         event = &*kinds[kind].colours;
     }
     Worldgen::SkyColours colours = Worldgen::BlendSkyColours(

@@ -4,8 +4,10 @@
 #include <cstdint>
 #include <vector>
 
-// One of the outcomes an event can take, picked by weight when it warns
+// One of the outcomes an event can take, picked by weight when it warns.
+// Other components refer to it by its id (NewItemId), never its index
 struct EventOption {
+  uint32_t id_ = 0;
   float weight_ = 1.0f;
   // The event's intensity: 1 + a point drawn in this range
   float intensity_min_ = 0.0f;
@@ -44,7 +46,8 @@ struct EventScheduleComponent {
 struct EventScheduleStateComponent {
   bool under_way = false;  // from its warning to its end
   bool warning = false;    // between its warning and its start
-  int option = -1;         // -1: none under way, or no options
+  int option = -1;         // its index; -1: none under way, or no options
+  uint32_t option_id = 0;  // its id; 0: none
   float intensity = 0.0f;  // the option's drawn intensity
   float strength = 0.0f;   // 0 to 1 over its rise and fall
   // Seconds to the event's next stage, else to the next event; -1: none

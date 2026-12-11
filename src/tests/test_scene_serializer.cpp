@@ -30,7 +30,7 @@ void TestSceneSerializer() {
     renderer.mesh_index_ = 2;
     // A link to an entity written after it
     auto [second, second_transform] = ecs.CreateEntity("Second");
-    ecs.Add<WeatherComponent>(second).kinds_ = {"Storm"};
+    ecs.Add<WeatherComponent>(second).kinds_ = {{.id_ = 5, .name_ = "Storm"}};
     // A link to its own entity's schedule
     ecs.Add<EventScheduleComponent>(second).seed_ = 7;
     ecs.Get<WeatherComponent>(second).schedule_ = LinkTo(ecs, second);
@@ -66,7 +66,8 @@ void TestSceneSerializer() {
       const Entity linked =
           Resolve(loaded, loaded.Get<SkyWeatherComponent>(entity).weather_);
       assert(loaded.Get<TransformComponent>(linked).name_ == "Second" &&
-             loaded.Get<WeatherComponent>(linked).kinds_.size() == 1);
+             loaded.Get<WeatherComponent>(linked).kinds_ ==
+                 (std::vector<WeatherKind>{{.id_ = 5, .name_ = "Storm"}}));
       assert(Resolve(loaded, loaded.Get<WeatherComponent>(linked).schedule_) ==
                  linked &&
              loaded.Get<EventScheduleComponent>(linked).seed_ == 7);

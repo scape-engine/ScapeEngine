@@ -23,6 +23,7 @@
 #include "im_components.h"
 #include "instance_edits.h"
 
+#include "engine/core/item_id.h"
 #include "engine/animation/animation.h"
 #include "engine/ecs/components/instance_source_component.h"
 #include "engine/ecs/components/instanced_mesh_component.h"
@@ -1704,8 +1705,12 @@ void DrawEventScheduleComponent(Entity entity,
     }
     if (gone < schedule.options_.size())
       schedule.options_.erase(schedule.options_.begin() + gone);
-    if (ImGui::Button("Add Option"))
-      schedule.options_.push_back({});
+    if (ImGui::Button("Add Option")) {
+      std::vector<uint32_t> taken;
+      for (const EventOption& option : schedule.options_)
+        taken.push_back(option.id_);
+      schedule.options_.push_back({.id_ = NewItemId(taken)});
+    }
     IMComponents::Input("Usable", schedule.usable_, 0.1f,
                         "Options from this one on are never picked: a draw "
                         "landing on one takes option 1 instead; -1: all");
@@ -1736,26 +1741,37 @@ void DrawEventScheduleComponent(Entity entity,
 
 void DrawWeatherComponent(Entity entity, WeatherComponent& weather) {
   bool removed = false;
+  auto& ecs = ECS::Main();
 
   if (_BeginComponent("Weather", 0, &weather.enabled_, &removed)) {
     IMComponents::BeginDisabledIf(!weather.enabled_,
                                   "Turned off (its checkbox)");
-    std::vector<const char*> names = {"None"};
-    for (const std::string& kind : weather.kinds_)
-      names.push_back(kind.empty() ? "(unnamed)" : kind.c_str());
-    int active = std::clamp(weather.active_ + 1, 0,
-                            static_cast<int>(weather.kinds_.size()));
     _LinkPicker<EventScheduleComponent>(
         "Schedule", weather.schedule_,
-        "An Event Schedule that sets the kind under way (its option, by "
-        "index) and the intensity (its strength); none: set them here");
-    const bool scheduled = Resolve(ECS::Main(), weather.schedule_) != entt::null;
-    IMComponents::BeginDisabledIf(scheduled, "Set by its schedule");
+        "An Event Schedule that sets the kind under way (the kind standing "
+        "for its event's option) and the intensity (its strength); none: "
+        "set them here");
+    const Entity scheduled = Resolve(ecs, weather.schedule_);
+    const auto* schedule =
+        scheduled != entt::null
+            ? ecs.Reg().try_get<EventScheduleComponent>(scheduled)
+            : nullptr;
+
+    std::vector<const char*> names = {"None"};
+    int active = 0;
+    for (size_t i = 0; i < weather.kinds_.size(); ++i) {
+      const WeatherKind& kind = weather.kinds_[i];
+      names.push_back(kind.name_.empty() ? "(unnamed)" : kind.name_.c_str());
+      if (kind.id_ == weather.active_)
+        active = static_cast<int>(i) + 1;
+    }
+    IMComponents::BeginDisabledIf(scheduled != entt::null,
+                                  "Set by its schedule");
     if (IMComponents::Choice("Under Way", active, names.data(),
                              static_cast<int>(names.size()),
                              "The event kind under way"))
-      weather.active_ = active - 1;
-    IMComponents::BeginDisabledIf(weather.active_ < 0, "No event under way");
+      weather.active_ = active == 0 ? 0 : weather.kinds_[active - 1].id_;
+    IMComponents::BeginDisabledIf(weather.active_ == 0, "No event under way");
     IMComponents::Slider("Intensity", weather.intensity_, 0.0f, 1.0f, "%.2f",
                          "0 clear, 1 the kind at full strength");
     IMComponents::EndDisabledIf();
@@ -1763,25 +1779,50 @@ void DrawWeatherComponent(Entity entity, WeatherComponent& weather) {
 
     _SpacingS();
     _Headline("Kinds");
+    // The linked schedule's options a kind can stand for
+    std::vector<std::string> option_labels = {"None"};
+    std::vector<uint32_t> option_ids = {0};
+    if (schedule)
+      for (size_t i = 0; i < schedule->options_.size(); ++i) {
+        option_labels.push_back("Option " + std::to_string(i + 1));
+        option_ids.push_back(schedule->options_[i].id_);
+      }
+    std::vector<const char*> option_names;
+    for (const std::string& label : option_labels)
+      option_names.push_back(label.c_str());
     size_t gone = weather.kinds_.size();
     for (size_t i = 0; i < weather.kinds_.size(); ++i) {
+      WeatherKind& kind = weather.kinds_[i];
       ImGui::PushID(static_cast<int>(i));
-      IMComponents::InputText(std::to_string(i + 1), weather.kinds_[i]);
-      ImGui::SameLine();
-      if (ImGui::SmallButton(ICON_FA_XMARK))
+      ImGui::SeparatorText(("Kind " + std::to_string(i + 1)).c_str());
+      IMComponents::InputText("Name", kind.name_);
+      IMComponents::BeginDisabledIf(!schedule, "No schedule linked");
+      int option = 0;
+      for (size_t o = 1; o < option_ids.size(); ++o)
+        if (option_ids[o] == kind.option_)
+          option = static_cast<int>(o);
+      if (IMComponents::Choice("Option", option, option_names.data(),
+                               static_cast<int>(option_names.size()),
+                               "The schedule's option it stands for"))
+        kind.option_ = option_ids[option];
+      IMComponents::EndDisabledIf();
+      if (ImGui::Button("Remove Kind"))
         gone = i;
       ImGui::PopID();
     }
     if (gone < weather.kinds_.size()) {
+      if (weather.kinds_[gone].id_ == weather.active_)
+        weather.active_ = 0;
       weather.kinds_.erase(weather.kinds_.begin() + gone);
-      if (weather.active_ == static_cast<int>(gone))
-        weather.active_ = -1;
-      else if (weather.active_ > static_cast<int>(gone))
-        --weather.active_;
     }
-    if (ImGui::Button("Add Kind"))
-      weather.kinds_.push_back("Kind " +
-                               std::to_string(weather.kinds_.size() + 1));
+    if (ImGui::Button("Add Kind")) {
+      std::vector<uint32_t> taken;
+      for (const WeatherKind& kind : weather.kinds_)
+        taken.push_back(kind.id_);
+      weather.kinds_.push_back(
+          {.id_ = NewItemId(taken),
+           .name_ = "Kind " + std::to_string(weather.kinds_.size() + 1)});
+    }
     IMComponents::EndDisabledIf();
     _EndComponent();
   }
@@ -1811,15 +1852,22 @@ void DrawSkyWeatherComponent(Entity entity, SkyWeatherComponent& sky) {
     if (!weather) {
       ImGui::TextDisabled("Pick a Weather to colour its kinds");
     } else {
+      // By kind id: a kind without colours gets the sky's own to start
       const auto* own = ecs.Reg().try_get<SkyAtmosphereComponent>(entity);
-      while (sky.grades_.size() < weather->kinds_.size())
-        sky.grades_.push_back(own ? own->grade_ : SkyGrade{});
-      for (size_t i = 0; i < weather->kinds_.size(); ++i) {
-        ImGui::PushID(static_cast<int>(i));
-        ImGui::SeparatorText(weather->kinds_[i].empty()
-                                 ? "(unnamed)"
-                                 : weather->kinds_[i].c_str());
-        _DrawSkyGrade(sky.grades_[i], false);
+      for (const WeatherKind& kind : weather->kinds_) {
+        SkyWeatherComponent::KindGrade* grade = nullptr;
+        for (SkyWeatherComponent::KindGrade& each : sky.grades_)
+          if (each.kind_ == kind.id_)
+            grade = &each;
+        if (!grade) {
+          sky.grades_.push_back(
+              {.kind_ = kind.id_, .grade_ = own ? own->grade_ : SkyGrade{}});
+          grade = &sky.grades_.back();
+        }
+        ImGui::PushID(static_cast<int>(kind.id_));
+        ImGui::SeparatorText(kind.name_.empty() ? "(unnamed)"
+                                                : kind.name_.c_str());
+        _DrawSkyGrade(grade->grade_, false);
         ImGui::PopID();
       }
     }

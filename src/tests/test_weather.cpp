@@ -4,6 +4,7 @@
 
 #include <iostream>
 
+#include "engine/core/item_id.h"
 #include "engine/ecs/components/event_schedule_component.h"
 #include "engine/ecs/components/weather_component.h"
 #include "engine/ecs/world.h"
@@ -19,8 +20,8 @@ namespace Tests {
 void TestWeather() {
   EventScheduleComponent schedule;
   schedule.seed_ = 1234;
-  schedule.options_ = {{.weight_ = 1.0f, .intensity_max_ = 0.5f},
-                       {.weight_ = 3.0f, .intensity_min_ = 0.2f,
+  schedule.options_ = {{.id_ = 11, .weight_ = 1.0f, .intensity_max_ = 0.5f},
+                       {.id_ = 22, .weight_ = 3.0f, .intensity_min_ = 0.2f,
                         .intensity_max_ = 0.9f}};
   const Worldgen::WeatherEventSchedule timing{
       .min_length = schedule.min_length_,
@@ -47,6 +48,7 @@ void TestWeather() {
       Worldgen::PickWeatherEventKind(kinds, 2, e.warning, option, intensity);
       assert(state.under_way && state.option == option &&
              state.intensity == intensity);
+      assert(state.option_id == schedule.options_[option].id_);
       assert(state.warning == (time < e.starts));
       break;
     }
@@ -67,19 +69,31 @@ void TestWeather() {
   ecs.Add<EventScheduleComponent>(clock, schedule);
   auto [weather_entity, weather_transform] = ecs.CreateEntity("Weather");
   WeatherComponent& weather = ecs.Add<WeatherComponent>(weather_entity);
-  weather.kinds_ = {"Rain", "Storm"};
-  weather.active_ = 1;
+  // Kinds stand for options by id, in any order
+  weather.kinds_ = {{.id_ = 200, .name_ = "Storm", .option_ = 22},
+                    {.id_ = 100, .name_ = "Rain", .option_ = 11}};
+  weather.active_ = 100;
   weather.intensity_ = 0.25f;
   EventSchedule::Update(ecs, 1700000000.0);
   Weather::Update(ecs);
-  assert(weather.active_ == 1 && weather.intensity_ == 0.25f);
+  assert(weather.active_ == 100 && weather.intensity_ == 0.25f);
   weather.schedule_ = LinkTo(ecs, clock);
   for (uint64_t time = 1700000000; time < 1700000000 + 86400; time += 61) {
     EventSchedule::Update(ecs, static_cast<double>(time));
     Weather::Update(ecs);
     const auto& now = ecs.Get<EventScheduleStateComponent>(clock);
-    assert(weather.active_ == (now.under_way ? now.option : -1));
+    const uint32_t expected = !now.under_way      ? 0
+                              : now.option_id == 11 ? 100u
+                                                    : 200u;
+    assert(weather.active_ == expected);
     assert(weather.intensity_ == now.strength);
+  }
+
+  // New ids: nonzero, above the low ids left to generators, never taken
+  const std::vector<uint32_t> taken = {1, 2, 3};
+  for (int i = 0; i < 100; ++i) {
+    const uint32_t id = NewItemId(taken);
+    assert(id >= (1u << 16));
   }
 
   std::cout << "Weather: OK" << std::endl;

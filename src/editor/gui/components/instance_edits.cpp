@@ -532,8 +532,8 @@ void DrawSettingsOverrides(Entity entity) {
     if (target->stage == "weather") {
       const nlohmann::json& edits = layer->settings_.at(target->stage);
       if (edits.contains("weather") && edits["weather"].contains("kinds_"))
-        planet->weather.kind_names =
-            edits["weather"]["kinds_"].get<std::vector<std::string>>();
+        planet->weather.kinds =
+            ECS::Main().Get<WeatherComponent>(entity).kinds_;
       // An edited schedule becomes the stage's own, the content's no longer
       if (edits.contains("schedule")) {
         planet->weather.schedule =
