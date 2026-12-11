@@ -84,6 +84,10 @@ void TestSkyShell() {
   stage.light_colour = false;
   stage.fog_colours = false;
   stage.fog_settings.height_band_ = 100.0f;
+  assert(stage.weather);
+  stage.weather = false;
+  stage.weather_settings.kinds_.push_back({.name_ = "Storm"});
+  stage.weather_settings.kinds_.back().sky_grade_.air_depth = 0.1f;
   ProcWorld::FarTerrainStage& far = planet.far_terrain;
   far.normal_map = "textures/tile1.normal.png";
   far.noise_map = "textures/noise.png";
@@ -108,6 +112,8 @@ void TestSkyShell() {
          read_stage.cloud_ambient_factor == 0.75f && !read_stage.light_colour &&
          read_stage.fog && !read_stage.fog_colours &&
          read_stage.fog_settings == stage.fog_settings);
+  assert(!read_stage.weather &&
+         read_stage.weather_settings == stage.weather_settings);
   assert(read.shells_from_sea && read.layer_weather == 0.75f);
   assert(!read.sky_colours && read.day == sky.day && read.dusk == sky.dusk &&
          read.night == sky.night);

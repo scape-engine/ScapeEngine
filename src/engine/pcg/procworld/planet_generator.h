@@ -8,6 +8,7 @@
 #include "engine/ecs/components/height_fog_component.h"
 #include "engine/ecs/components/sky_atmosphere_component.h"
 #include "engine/ecs/components/volumetric_cloud_component.h"
+#include "engine/ecs/components/weather_component.h"
 #include "engine/pcg/generator_base.h"
 #include "engine/pcg/stage.h"
 #include "engine/pcg/procworld/herd_movement.h"
@@ -290,6 +291,12 @@ struct SkyStage : PCG::Stage {
   bool fog = true;
   bool fog_colours = true;
   HeightFogComponent fog_settings;
+  // Weather events on the sky (WeatherComponent): its kinds' graded
+  // colours, the kind under way and its intensity set by the planet's
+  // weather event schedule where it has one (the schedule's kind index and
+  // strength). Kinds are matched by index to the content's event kinds
+  bool weather = true;
+  WeatherComponent weather_settings;
 };
 
 // What ScaledClouds scales `clouds` by on a planet of `radius`: radius /

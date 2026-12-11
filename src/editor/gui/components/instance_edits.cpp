@@ -462,10 +462,15 @@ std::optional<nlohmann::json> Settings(Entity entity) {
   if (!_SettingsTarget(entity))
     return std::nullopt;
   auto& ecs = ECS::Main();
-  return nlohmann::json{
+  nlohmann::json settings = {
       {"atmosphere", ecs.Get<SkyAtmosphereComponent>(entity)},
       {"clouds", ecs.Get<VolumetricCloudComponent>(entity)},
       {"fog", ecs.Get<HeightFogComponent>(entity)}};
+  // Its kinds only: the event under way is the schedule's
+  if (const auto* weather = ecs.Reg().try_get<WeatherComponent>(entity))
+    settings["weather"] = {{"enabled_", weather->enabled_},
+                           {"kinds_", weather->kinds_}};
+  return settings;
 }
 
 void Override(Entity entity, const nlohmann::json& before) {
@@ -516,11 +521,13 @@ void DrawSettingsOverrides(Entity entity) {
                     "planet of its generator (its profile's, when saved)")) {
     nlohmann::json settings = {{"atmosphere", planet->sky.atmosphere},
                                {"clouds", planet->sky.clouds},
-                               {"fog", planet->sky.fog_settings}};
+                               {"fog", planet->sky.fog_settings},
+                               {"weather", planet->sky.weather_settings}};
     settings.merge_patch(layer->settings_.at(target->stage));
     planet->sky.atmosphere = settings["atmosphere"].get<SkyAtmosphereComponent>();
     planet->sky.clouds = settings["clouds"].get<VolumetricCloudComponent>();
     planet->sky.fog_settings = settings["fog"].get<HeightFogComponent>();
+    planet->sky.weather_settings = settings["weather"].get<WeatherComponent>();
     _ChangeSettings(*target, [](nlohmann::json& overrides) {
       overrides = nlohmann::json::object();
     });

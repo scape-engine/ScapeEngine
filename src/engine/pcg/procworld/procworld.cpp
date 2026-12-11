@@ -174,6 +174,7 @@ static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
   auto& atmosphere = ecs.Get<SkyAtmosphereComponent>(sky);
   auto& clouds = ecs.Get<VolumetricCloudComponent>(sky);
   auto& fog = ecs.Get<HeightFogComponent>(sky);
+  WeatherComponent weather = stage.weather_settings;
   atmosphere = stage.atmosphere;
   clouds = stage.clouds;
   if (stage.layer_follows_transition) {
@@ -196,13 +197,21 @@ static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
         fog_layer.colour_length_ = space_fog->colour_length;
       }
   if (overrides) {
-    nlohmann::json settings = {
-        {"atmosphere", atmosphere}, {"clouds", clouds}, {"fog", fog}};
+    nlohmann::json settings = {{"atmosphere", atmosphere},
+                               {"clouds", clouds},
+                               {"fog", fog},
+                               {"weather", weather}};
     settings.merge_patch(*overrides);
     atmosphere = settings["atmosphere"].get<SkyAtmosphereComponent>();
     clouds = settings["clouds"].get<VolumetricCloudComponent>();
     fog = settings["fog"].get<HeightFogComponent>();
+    weather = settings["weather"].get<WeatherComponent>();
   }
+  // The event under way is the schedule's, set after (Weather)
+  if (stage.weather)
+    ecs.Reg().emplace_or_replace<WeatherComponent>(sky, std::move(weather));
+  else
+    ecs.Reg().remove<WeatherComponent>(sky);
   fog.enabled_ = fog.enabled_ && stage.fog;
   fog.sea_level_ = sea_level;
   const float scale = CloudScale(clouds, radius, stage.cloud_reference_radius,
@@ -616,6 +625,13 @@ void Subsystem::Update() {
       if (active) {
         Weather(planet, state, now);
         Water(planet, state, now);
+        // The sky's weather events follow the schedule, where it has one
+        if (planet.weather_events && ecs.Reg().valid(state.sky))
+          if (auto* weather =
+                  ecs.Reg().try_get<WeatherComponent>(state.sky)) {
+            weather->active_ = planet.weather_event_kind;
+            weather->intensity_ = planet.weather_event_strength;
+          }
       }
       if (active && state.content &&
           planet.queued_regions + planet.building_regions == 0)

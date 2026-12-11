@@ -370,6 +370,9 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
   planet.sky.fog = sky.value("fog", planet.sky.fog);
   planet.sky.fog_colours = sky.value("fog_colours", planet.sky.fog_colours);
   planet.sky.fog_settings = sky.value("fog_settings", planet.sky.fog_settings);
+  planet.sky.weather = sky.value("weather", planet.sky.weather);
+  planet.sky.weather_settings =
+      sky.value("weather_settings", planet.sky.weather_settings);
 }
 
 nlohmann::json WriteSettings(const PCG::Generator& generator) {
@@ -426,6 +429,8 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       sky["fog"] = planet.sky.fog;
       sky["fog_colours"] = planet.sky.fog_colours;
       sky["fog_settings"] = planet.sky.fog_settings;
+      sky["weather"] = planet.sky.weather;
+      sky["weather_settings"] = planet.sky.weather_settings;
       nlohmann::json far_terrain = PCG::WriteStage(planet.far_terrain);
       far_terrain["segments"] = planet.far_terrain.segments;
       far_terrain["normal_map"] = planet.far_terrain.normal_map;

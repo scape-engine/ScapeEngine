@@ -582,6 +582,13 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                         "the storm's in a weather event");
     IMComponents::EndDisabledIf();
     IMComponents::EndDisabledIf();
+    IMComponents::Input("Weather", sky.weather,
+                        "A Weather component on the sky, its kinds' "
+                        "graded colours on the Sky entity; the planet's "
+                        "weather schedule sets the kind under way (by "
+                        "index) and its intensity. Its colours add to the "
+                        "Far Sky stage's Weather Colours: turn those off to "
+                        "use only the kinds'");
     const Entity sky_entity = _StageEntity(planet, "sky");
     IMComponents::BeginDisabledIf(sky_entity == entt::null,
                                   "The planet has no sky yet (no content "
