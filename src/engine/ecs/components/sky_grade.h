@@ -5,13 +5,17 @@
 
 // A sky coloured by authored colours graded over its scattered light, as
 // the reference game shades a planet's (includes/sky_grade.sh): light marched
-// through an atmosphere 0.08 of the radius deep picks between the upper and
+// through an atmosphere air_depth of the radius deep picks between the upper and
 // lower sky colours, the solar colour round the sun and the horizon colour
 // where it is brightest, plus the sun's halo. Its colours near the ground
 // (sky_*, horizon, sun) and seen from space (space_*), blended by the
 // viewer's height over the fog fade heights. Shared by the far atmosphere
 // shell and the near sky (SkyAtmosphereComponent::graded_)
 struct SkyGrade {
+  // The air's top over the ground, a share of the radius (the reference
+  // game's 0.08), and the steps the light is marched in through it
+  float air_depth = 0.08f;
+  int march_steps = 8;
   // Heights over the radius the ground colours fade into space's over
   float fog_fade_height = 2000.0f;
   float fog_fade_length = 400.0f;

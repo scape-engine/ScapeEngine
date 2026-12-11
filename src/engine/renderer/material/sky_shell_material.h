@@ -102,8 +102,12 @@ struct AtmosphereShellMaterialData : SkyGrade {
   // Shown from fade_altitude + fade_length up, as the cloud shell (the near
   // sky draws the air below). Off: at every height, as the game's shader;
   // on a planet much smaller than the game's the viewer then rises out of
-  // its 1.08 radii near the ground and sees its edge as a band
+  // its air near the ground and sees its edge as a band
   bool fade_in = true;
+  // The shell's depth drawn once faded in, and from 50 km up, as shares of
+  // the air's (the game's 1.03 and 1.01 radii of its 1.08)
+  float faded_depth = 0.375f;
+  float far_depth = 0.125f;
   // Above 1, the shell widens on screen to about this many pixels of a
   // 2160 high frame (the edge's resolution)
   float edge_scale = 1.0f;

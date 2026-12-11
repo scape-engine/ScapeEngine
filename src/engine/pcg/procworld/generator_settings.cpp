@@ -35,7 +35,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CloudShellMaterialData, height,
                                                 detail_near, detail_far)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     AtmosphereShellMaterialData, fade_altitude, fade_length, fade_in,
-    fog_fade_height,
+    air_depth, march_steps, faded_depth, far_depth, fog_fade_height,
     fog_fade_length, scattering, space_scattering, space_far_density,
     sky_colour, sky_upper_colour, sky_upper_start, sky_solar_colour,
     sky_gradient_speed, horizon_colour, sun_colour, space_sun_colour,

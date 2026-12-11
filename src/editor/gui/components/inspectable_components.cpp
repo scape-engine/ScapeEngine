@@ -488,6 +488,11 @@ static void _DrawSkyGrade(SkyGrade& grade, bool planet) {
       value = glm::vec4(rgb, value.w);
     IMComponents::Drag(w_label, value.w, 0.001f, -1e4f, 1e4f, "%.4f");
   };
+  IMComponents::Drag("Air Depth", grade.air_depth, 0.001f, 0.001f, 1.0f,
+                     "%.3f", "The air's top over the ground, a share of the "
+                     "radius");
+  IMComponents::Slider("March Steps", grade.march_steps, 1, 64,
+                       "Steps the light is marched in through the air");
   colour("Sky", grade.sky_colour, "Sky Alpha",
          "Where the light is strong, the lower sky");
   colour("Sky Upper", grade.sky_upper_colour, "Solar Mie G",

@@ -1013,11 +1013,24 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                                     "Set by the Sky stage's transition");
       edited |= IMComponents::Drag("Fade Altitude", air.fade_altitude, 10.0f,
                                    0.0f, 1e6f, "%.0f m",
-                                   "The shell narrows from 1.08 to 1.03 radii "
-                                   "over this and the fade length");
+                                   "The shell narrows from the air's depth to "
+                                   "its faded depth over this and the fade "
+                                   "length");
       edited |= IMComponents::Drag("Fade Length", air.fade_length, 10.0f, 1.0f,
                                    1e6f, "%.0f m");
       IMComponents::EndDisabledIf();
+      edited |= IMComponents::Drag(
+          "Air Depth", air.air_depth, 0.001f, 0.001f, 1.0f, "%.3f",
+          "The air's top over the ground, a share of the radius");
+      edited |= IMComponents::Slider(
+          "March Steps", air.march_steps, 1, 64,
+          "Steps the light is marched in through the air");
+      edited |= IMComponents::Drag(
+          "Faded Depth", air.faded_depth, 0.001f, 0.0f, 1.0f, "%.3f",
+          "The shell's depth once faded in, a share of the air's");
+      edited |= IMComponents::Drag(
+          "Far Depth", air.far_depth, 0.001f, 0.0f, 1.0f, "%.3f",
+          "The shell's depth from 50 km up, a share of the air's");
       edited |= IMComponents::Input(
           "Fade In", air.fade_in,
           "Shown from the fade altitude + length up, as the cloud shell. "

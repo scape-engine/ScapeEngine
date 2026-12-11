@@ -104,8 +104,8 @@ Material AtmosphereShellMaterial::Build(
       vec4("u_atmosphereShell", glm::vec4(data.radius, data.fade_altitude,
                                           data.fade_length, data.edge_scale)),
       vec4("u_atmosphereShow", glm::vec4(data.fade_in ? 1.0f : 0.0f,
-                                         data.hdr_layer ? 1.0f : 0.0f, 0.0f,
-                                         0.0f)),
+                                         data.hdr_layer ? 1.0f : 0.0f,
+                                         data.faded_depth, data.far_depth)),
   };
   for (const MaterialParam& param : SkyGradeParams(data))
     material.params.push_back(param);
@@ -120,6 +120,9 @@ std::vector<MaterialParam> SkyGradeParams(const SkyGrade& grade) {
   };
   // Must match includes/sky_grade.sh
   return {
+      vec4("u_atmosphereAir",
+           glm::vec4(grade.air_depth, static_cast<float>(grade.march_steps),
+                     0.0f, 0.0f)),
       vec4("u_atmosphereFade",
            glm::vec4(grade.fog_fade_height, grade.fog_fade_length,
                      grade.space_far_density, grade.sky_upper_start)),

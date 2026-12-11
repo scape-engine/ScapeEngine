@@ -5,11 +5,13 @@ $output v_worldPos, v_normal, v_localPos, v_shell
 #include "../includes/fade.sh"
 
 uniform vec4 u_atmosphereShell;  // x = radius, y = fade altitude, z = fade length, w = edge scale
-uniform vec4 u_atmosphereShow;   // x = 1: faded in over the fade altitude, y = 1: into the HDR layer
+uniform vec4 u_atmosphereShow;   // x = 1: faded in over the fade altitude, y = 1: into the HDR layer,
+                                 // z, w = its depth faded in and from 50 km up, shares of the air's
+uniform vec4 u_atmosphereAir;    // x = the air's depth, a share of the radius
 
 // A sphere around the centre (the model's origin), whatever the model's
-// scale: 1.08 times the radius out near the ground, 1.03 once faded in and
-// 1.01 from 50 km up; with u_atmosphereShow.x, faded in over the same
+// scale: the air's top near the ground, narrowed by u_atmosphereShow.z once
+// faded in and .w from 50 km up; with u_atmosphereShow.x, faded in over the same
 // heights. Where that is thin on screen it widens to about
 // 2160 x edge scale / frame height pixels, its light thinned to match
 // (v_shell.y)
@@ -22,7 +24,9 @@ void main()
     float radius = u_atmosphereShell.x;
     float altitude = length(view - centre) - radius;
     float shown = clamp((altitude - u_atmosphereShell.y) / u_atmosphereShell.z, 0.0, 1.0);
-    float scale = mix(mix(1.03, 1.08, 1.0 - shown), 1.01, clamp((altitude - 50000.0) * 0.00001, 0.0, 1.0));
+    float air = u_atmosphereAir.x;
+    float scale = 1.0 + air * mix(mix(u_atmosphereShow.z, 1.0, 1.0 - shown), u_atmosphereShow.w,
+                                  clamp((altitude - 50000.0) * 0.00001, 0.0, 1.0));
     float depth = radius * (scale - 1.0);
 
     vec4 centre_clip = mul(u_viewProj, vec4(centre, 1.0));

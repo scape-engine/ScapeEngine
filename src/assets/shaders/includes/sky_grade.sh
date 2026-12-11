@@ -1,9 +1,10 @@
 // A sky graded by authored colours (SkyGrade, SkyGradeParams), as the
 // reference game shades a planet's: the sun's light scattered from a point
-// to the viewer, marched in 8 steps through an atmosphere 0.08 of the radius
-// deep, coloured by a sky gradient and up to three suns' halos. In radii
-// throughout, the centre at the origin. Include after common.sh
+// to the viewer, marched in steps through an atmosphere a share of the
+// radius deep, coloured by a sky gradient and up to three suns' halos. In
+// radii throughout, the centre at the origin. Include after common.sh
 
+uniform vec4 u_atmosphereAir;     // x = depth (share of the radius), y = march steps
 uniform vec4 u_atmosphereFade;    // x = fog fade height, y = fog fade length, z = density from 300 km, w = upper start
 uniform vec4 u_atmosphereScattering;       // x = horizon, y = density, z = brightness, w = rayleigh
 uniform vec4 u_atmosphereSpaceScattering;  // the same from space
@@ -45,15 +46,23 @@ float ChapmanTerm(float x)
     return i * (i * (-0.0958798 + 0.7478556 / d) + 0.34802419) * exp2(-abs(x) * abs(x) * 0.5);
 }
 
+// The air's top, in radii
+float SkyGradeTop()
+{
+    return 1.0 + u_atmosphereAir.x;
+}
+
 // The graded sky seen from `eye` towards `shell_point` (radii; the air's top
-// at 1.08), the viewer `altitude` metres over the sphere of `radius`, the
-// air's top drawn at `scale` radii (1.08 near the ground); towards the suns
+// at SkyGradeTop()), the viewer `altitude` metres over the sphere of
+// `radius`, the air's top drawn at `scale` radii (SkyGradeTop() near the
+// ground); towards the suns
 // L, L2, L3, `suns` of them (at most 3). rgb: its light, a: its alpha
 vec4 SkyGradeShade(vec3 eye, vec3 shell_point, float altitude, float radius, float scale,
                    vec3 L, vec3 L2, vec3 L3, float suns)
 {
     float horizon = min(u_atmosphereScattering.x, 0.35);
-    float space = clamp((altitude + radius * (1.08 - scale) - u_atmosphereFade.x) / u_atmosphereFade.y, 0.0, 1.0);
+    float top = SkyGradeTop();
+    float space = clamp((altitude + radius * (top - scale) - u_atmosphereFade.x) / u_atmosphereFade.y, 0.0, 1.0);
     float density = mix(u_atmosphereScattering.y,
                         mix(u_atmosphereSpaceScattering.y, u_atmosphereFade.z,
                             clamp((altitude - 300000.0) * 1.6666667e-06, 0.0, 1.0)),
@@ -64,13 +73,13 @@ vec4 SkyGradeShade(vec3 eye, vec3 shell_point, float altitude, float radius, flo
     float g3 = mix(u_atmosphereSun.w, u_atmosphereSunParams.w, space);
     vec3 sun = mix(u_atmosphereSun.rgb, u_atmosphereSpaceSun.rgb, space);
 
-    // From the eye, or where its line leaves the 1.08 sphere past it
+    // From the eye, or where its line leaves the air's top past it
     vec3 start = eye;
     vec3 ray = eye - shell_point;
     float ray_sq = dot(ray, ray);
     vec3 ray_dir = normalize(ray);
     float b = dot(eye, ray_dir);
-    float disc = 2.0 * b * 2.0 * b + (dot(eye, eye) - 1.1664) * -4.0;
+    float disc = 2.0 * b * 2.0 * b + (dot(eye, eye) - top * top) * -4.0;
     if (disc >= 0.0 && ray_sq != 0.0)
     {
         vec3 hit = eye + ray_dir * (0.5 * (b * -2.0 + sqrt(disc)));
@@ -79,19 +88,21 @@ vec4 SkyGradeShade(vec3 eye, vec3 shell_point, float altitude, float radius, flo
         start = max(dot(to_point, to_point), dot(to_eye, to_eye)) > ray_sq ? eye : hit;
     }
 
-    // The light reaching each of 8 steps from the start to the point,
-    // dimmed by the air between
+    // The light reaching each step from the start to the point, dimmed by
+    // the air between
     float light = 0.0;
     if (density != 0.0)
     {
-        vec3 seg = shell_point - start;
-        float step_len = length(seg * 0.125) * 0.5;
+        float steps = max(u_atmosphereAir.y, 1.0);
+        vec3 seg = (shell_point - start) / steps;
+        float step_len = length(seg) * 0.5;
         float k = 18.033678 / density;
         vec3 x = start;
         float sum = 0.0;
         float acc = 0.0;
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < 64; i++)
         {
+            if (float(i) >= steps) break;
             float r = length(x);
             float h = (1.0 - r) * k;
             float add = 0.0;
@@ -121,7 +132,7 @@ vec4 SkyGradeShade(vec3 eye, vec3 shell_point, float altitude, float radius, flo
                 }
             }
             sum += add;
-            x += seg * 0.125;
+            x += seg;
         }
         light = sum * step_len;
     }

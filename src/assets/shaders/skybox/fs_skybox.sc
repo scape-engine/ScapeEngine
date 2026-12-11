@@ -121,17 +121,17 @@ void main() {
     float behindGround = hitsGround ? air : 0.0;
 
     // The graded sky, as the reference game's near a planet's ground: from
-    // the camera to where the view leaves the air's top (1.08 radii) or
+    // the camera to where the view leaves the air's top (SkyGradeTop()) or
     // meets the ground, fading to space as the scattered sky does
     float graded = u_skyOutput.w;
     vec3 gradedColor = vec3_splat(0.0);
     if (graded > 0.0) {
         vec3 eye = camera / groundRadius;
-        vec2 shellHit = raySphereIntersect(eye, viewDir, 1.08);
+        vec2 shellHit = raySphereIntersect(eye, viewDir, SkyGradeTop());
         vec2 groundHit = raySphereIntersect(eye, viewDir, 1.0);
         if (shellHit.y > 0.0) {
             vec3 farPoint = eye + viewDir * (groundHit.x > 0.0 ? groundHit.x : shellHit.y);
-            vec4 shade = SkyGradeShade(eye, farPoint, length(camera) - groundRadius, groundRadius, 1.08,
+            vec4 shade = SkyGradeShade(eye, farPoint, length(camera) - groundRadius, groundRadius, SkyGradeTop(),
                                        u_gradeSuns[0].xyz, u_gradeSuns[1].xyz, u_gradeSuns[2].xyz,
                                        u_gradeSuns[0].w);
             gradedColor = shade.rgb * shade.a * air;
