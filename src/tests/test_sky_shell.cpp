@@ -90,6 +90,9 @@ void TestSkyShell() {
   stage.sky_weather_settings.grades_.back().air_depth = 0.1f;
   planet.weather.kind_names = {"Storm", "Blizzard"};
   planet.weather.enabled = false;
+  planet.weather.content_schedule = false;
+  planet.weather.schedule.interval_ = 900;
+  planet.weather.schedule.options_ = {{.weight_ = 2.0f}};
   ProcWorld::FarTerrainStage& far = planet.far_terrain;
   far.normal_map = "textures/tile1.normal.png";
   far.noise_map = "textures/noise.png";
@@ -119,7 +122,9 @@ void TestSkyShell() {
   const ProcWorld::WeatherStage& read_weather =
       static_cast<ProcWorld::PlanetGenerator&>(*copy).weather;
   assert(!read_weather.enabled &&
-         read_weather.kind_names == planet.weather.kind_names);
+         read_weather.kind_names == planet.weather.kind_names &&
+         !read_weather.content_schedule &&
+         read_weather.schedule == planet.weather.schedule);
   assert(read.shells_from_sea && read.layer_weather == 0.75f);
   assert(!read.sky_colours && read.day == sky.day && read.dusk == sky.dusk &&
          read.night == sky.night);

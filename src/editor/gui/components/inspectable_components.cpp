@@ -1631,6 +1631,109 @@ void DrawSunDarkeningComponent(Entity entity, SunDarkeningComponent& darkening) 
     _EcsRemove<SunDarkeningComponent>(entity);
 }
 
+// A pick among the entities with a T, as a link; true when changed
+template <typename T>
+static bool _LinkPicker(const char* label, EntityLink& link,
+                        const char* tooltip) {
+  auto& ecs = ECS::Main();
+  std::vector<Entity> entities = {entt::null};
+  std::vector<std::string> labels = {"None"};
+  for (auto [other, component] : ecs.View<T>().each()) {
+    entities.push_back(other);
+    labels.push_back(ecs.Get<TransformComponent>(other).name_);
+  }
+  std::vector<const char*> names;
+  for (const std::string& name : labels)
+    names.push_back(name.c_str());
+  const Entity linked = Resolve(ecs, link);
+  int pick = 0;
+  for (size_t i = 1; i < entities.size(); ++i)
+    if (entities[i] == linked)
+      pick = static_cast<int>(i);
+  if (!IMComponents::Choice(label, pick, names.data(),
+                            static_cast<int>(names.size()), tooltip))
+    return false;
+  link = LinkTo(ecs, entities[pick]);
+  return true;
+}
+
+void DrawEventScheduleComponent(Entity entity,
+                                EventScheduleComponent& schedule) {
+  bool removed = false;
+
+  if (_BeginComponent("Event Schedule", 0, &schedule.enabled_, &removed)) {
+    IMComponents::BeginDisabledIf(!schedule.enabled_,
+                                  "Turned off (its checkbox)");
+    int seed = static_cast<int>(schedule.seed_);
+    IMComponents::Input("Seed", seed, 1.0f,
+                        "Each event's draws come from streams of it");
+    schedule.seed_ = static_cast<uint64_t>(std::max(seed, 0));
+    IMComponents::Input("Interval", schedule.interval_, 1.0f,
+                        "Seconds between periods' events: one event per "
+                        "interval + max length");
+    IMComponents::Input("Min Length", schedule.min_length_, 1.0f, "Seconds");
+    IMComponents::Input("Max Length", schedule.max_length_, 1.0f, "Seconds");
+    IMComponents::Slider("Jitter", schedule.jitter_, 0.0f, 1.0f, "%.2f",
+                         "How far back in its period an event's start may "
+                         "move, a share of it");
+    int warning = static_cast<int>(schedule.warning_);
+    IMComponents::Input("Warning", warning, 1.0f,
+                        "Seconds it warns before it starts");
+    schedule.warning_ = static_cast<uint32_t>(std::max(warning, 0));
+    int transition = static_cast<int>(schedule.transition_);
+    IMComponents::Input("Transition", transition, 1.0f,
+                        "Seconds it rises to full strength, and falls to "
+                        "its end");
+    schedule.transition_ = static_cast<uint32_t>(std::max(transition, 0));
+
+    _SpacingS();
+    _Headline("Options");
+    size_t gone = schedule.options_.size();
+    for (size_t i = 0; i < schedule.options_.size(); ++i) {
+      EventOption& option = schedule.options_[i];
+      ImGui::PushID(static_cast<int>(i));
+      ImGui::SeparatorText(("Option " + std::to_string(i + 1)).c_str());
+      IMComponents::Drag("Weight", option.weight_, 0.01f, 0.0f, 1e4f, "%.2f",
+                         "How often it is picked, against the others");
+      IMComponents::DragRange("Intensity", option.intensity_min_,
+                              option.intensity_max_, 0.01f, 0.0f, 100.0f,
+                              "%.2f", "1 + a point drawn in this range");
+      if (ImGui::Button("Remove Option"))
+        gone = i;
+      ImGui::PopID();
+    }
+    if (gone < schedule.options_.size())
+      schedule.options_.erase(schedule.options_.begin() + gone);
+    if (ImGui::Button("Add Option"))
+      schedule.options_.push_back({});
+    IMComponents::Input("Usable", schedule.usable_, 0.1f,
+                        "Options from this one on are never picked: a draw "
+                        "landing on one takes option 1 instead; -1: all");
+
+    if (const auto* state =
+            ECS::Main().Reg().try_get<EventScheduleStateComponent>(entity)) {
+      _SpacingS();
+      _Headline("Now");
+      IMComponents::KeyValue(
+          "Event", !state->under_way ? "None"
+                   : state->warning  ? "Warning"
+                                     : "Under way");
+      IMComponents::KeyValue("Option", std::to_string(state->option + 1));
+      IMComponents::KeyValue("Strength", std::to_string(state->strength));
+      IMComponents::KeyValue(
+          "Next Change",
+          state->change < 0.0
+              ? "None"
+              : std::to_string(static_cast<int>(state->change)) + " s");
+    }
+    IMComponents::EndDisabledIf();
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<EventScheduleComponent>(entity);
+}
+
 void DrawWeatherComponent(Entity entity, WeatherComponent& weather) {
   bool removed = false;
 
@@ -1642,6 +1745,12 @@ void DrawWeatherComponent(Entity entity, WeatherComponent& weather) {
       names.push_back(kind.empty() ? "(unnamed)" : kind.c_str());
     int active = std::clamp(weather.active_ + 1, 0,
                             static_cast<int>(weather.kinds_.size()));
+    _LinkPicker<EventScheduleComponent>(
+        "Schedule", weather.schedule_,
+        "An Event Schedule that sets the kind under way (its option, by "
+        "index) and the intensity (its strength); none: set them here");
+    const bool scheduled = Resolve(ECS::Main(), weather.schedule_) != entt::null;
+    IMComponents::BeginDisabledIf(scheduled, "Set by its schedule");
     if (IMComponents::Choice("Under Way", active, names.data(),
                              static_cast<int>(names.size()),
                              "The event kind under way"))
@@ -1649,6 +1758,7 @@ void DrawWeatherComponent(Entity entity, WeatherComponent& weather) {
     IMComponents::BeginDisabledIf(weather.active_ < 0, "No event under way");
     IMComponents::Slider("Intensity", weather.intensity_, 0.0f, 1.0f, "%.2f",
                          "0 clear, 1 the kind at full strength");
+    IMComponents::EndDisabledIf();
     IMComponents::EndDisabledIf();
 
     _SpacingS();
@@ -1689,25 +1799,9 @@ void DrawSkyWeatherComponent(Entity entity, SkyWeatherComponent& sky) {
     if (!ecs.Has<SkyAtmosphereComponent>(entity))
       ImGui::TextWrapped("No Sky Atmosphere on this entity: nothing to "
                          "colour");
-    // A pick among the entities with a Weather
-    std::vector<Entity> weathers = {entt::null};
-    std::vector<std::string> labels = {"None"};
-    for (auto [other, weather] : ecs.View<WeatherComponent>().each()) {
-      weathers.push_back(other);
-      labels.push_back(ecs.Get<TransformComponent>(other).name_);
-    }
-    std::vector<const char*> names;
-    for (const std::string& label : labels)
-      names.push_back(label.c_str());
+    _LinkPicker<WeatherComponent>("Weather", sky.weather_,
+                                  "The entity whose Weather this sky follows");
     const Entity linked = Resolve(ecs, sky.weather_);
-    int pick = 0;
-    for (size_t i = 1; i < weathers.size(); ++i)
-      if (weathers[i] == linked)
-        pick = static_cast<int>(i);
-    if (IMComponents::Choice("Weather", pick, names.data(),
-                             static_cast<int>(names.size()),
-                             "The entity whose Weather this sky follows"))
-      sky.weather_ = LinkTo(ecs, weathers[pick]);
 
     // One set of colours per kind of the linked Weather, by index; new ones
     // start from the sky's own

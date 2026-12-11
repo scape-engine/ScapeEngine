@@ -8,6 +8,7 @@
 #include "engine/ecs/components/height_fog_component.h"
 #include "engine/ecs/components/sky_atmosphere_component.h"
 #include "engine/ecs/components/volumetric_cloud_component.h"
+#include "engine/ecs/components/event_schedule_component.h"
 #include "engine/ecs/components/sky_weather_component.h"
 #include "engine/pcg/generator_base.h"
 #include "engine/pcg/stage.h"
@@ -191,10 +192,15 @@ struct FarSkyStage : PCG::Stage {
   Worldgen::Colour system_light{1, 1, 1, 1};
 };
 
-// The planet's weather: a Weather entity on planets with a weather event
-// schedule, one kind per content kind, the kind under way and its intensity
-// the schedule's. Off: its Weather is turned off
+// The planet's weather: a Weather entity following an event schedule
+// beside it (EventScheduleComponent, its options the Weather's kinds), from
+// the planet's seed. Off: both turned off
 struct WeatherStage : PCG::Stage {
+  // The planet content's schedule and kinds (their weights and intensities),
+  // where it has them (none: no events); off, `schedule`
+  bool content_schedule = true;
+  // Its seed is the planet's
+  EventScheduleComponent schedule;
   // The kinds' names, by index; past the end: "Kind n"
   std::vector<std::string> kind_names;
 };

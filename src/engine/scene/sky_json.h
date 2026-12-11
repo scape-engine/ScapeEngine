@@ -8,7 +8,6 @@
 #include "engine/ecs/components/sky_weather_component.h"
 #include "engine/ecs/components/space_sky_component.h"
 #include "engine/ecs/components/volumetric_cloud_component.h"
-#include "engine/ecs/components/weather_component.h"
 #include "engine/scene/glm_json.h"
 
 // JSON of a sky's components, for scenes and generator settings alike
@@ -45,8 +44,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(DirectionalGradient, base_,
                                                 toward_, away_, power_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SpaceSkyComponent, enabled_,
                                                 gradient_, intensity_, stars_)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(WeatherComponent, enabled_,
-                                                kinds_, active_, intensity_)
 // Its link is written by what saves it (SceneSerializer: by index or maker)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SkyWeatherComponent, enabled_,
                                                 grades_)

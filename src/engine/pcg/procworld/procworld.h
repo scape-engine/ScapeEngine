@@ -202,8 +202,8 @@ private:
     // Its sky (SkyStage), on the sphere of sky_radius; the content's cloud
     // cover, < 0: none. Null entity: no sky
     Entity sky = entt::null;
-    // Its weather (WeatherComponent), driven by its weather event schedule;
-    // null: it has none
+    // Its weather (WeatherComponent), following the event schedule on the
+    // same entity (WeatherStage); null: no content loaded
     Entity weather = entt::null;
     float sky_radius = 0.0f;
     float sky_cover = -1.0f;
@@ -262,16 +262,11 @@ private:
     std::string cloud_map_path, cloud_normal_map_path;
     TextureId cloud_map = INVALID_TEXTURE;
     TextureId cloud_normal_map = INVALID_TEXTURE;
-    // Its weather events: the schedule and kinds it was built with, the
-    // events around the world clock, and the kind picked for the event that
-    // warned at `picked_warning`
+    // Its content's weather events: the schedule and kinds it was built
+    // with (its Weather's event schedule takes them, by the Weather stage)
     Worldgen::WeatherEventSchedule weather_events = {.never = true};
     Worldgen::WeatherEventRules::KindList weather_event_kinds;
     uint64_t weather_seed = 0;
-    std::vector<Worldgen::WeatherEvent> events;
-    uint64_t picked_warning = UINT64_MAX;
-    int picked_kind = -1;
-    float picked_intensity = 0.0f;
     // Whether it streams (its ActivationComponent's, true without one);
     // inactive, it keeps its content and its HLOD shows
     bool active = true;
@@ -295,7 +290,8 @@ private:
   // `edits`: hand edits on what it places; null: none
   void Stream(Entity volume, PlanetGenerator& generator, PlanetState& state,
               bool reload, std::shared_ptr<const PCG::EditLayer> edits);
-  // The weather event at `now` (seconds on the world clock)
+  // The weather event at `now` (seconds on the world clock), from its
+  // Weather's event schedule
   void Weather(PlanetGenerator& generator, PlanetState& state, double now);
   // Its HLOD's colour, when it takes the system's: its tile colours' mean
   void HlodColour(Entity volume, const PlanetState& state);

@@ -31,6 +31,7 @@
 #include "engine/pcg/procworld/generator_settings.h"
 #include "engine/scene/glm_json.h"
 #include "engine/scene/sky_json.h"
+#include "engine/scene/weather_json.h"
 
 namespace fs = std::filesystem;
 
@@ -249,6 +250,7 @@ nlohmann::json SceneSerializer::Serialize(ECS& world, const fs::path& root) {
     _Write<SpaceSkyComponent>(world, entity, out, "space_sky");
     _Write<SunDarkeningComponent>(world, entity, out, "sun_darkening");
     _Write<WeatherComponent>(world, entity, out, "weather");
+    _Write<EventScheduleComponent>(world, entity, out, "event_schedule");
     _Write<SkyWeatherComponent>(world, entity, out, "sky_weather");
     _Write<PointLightComponent>(world, entity, out, "point_light");
     _Write<SpotlightComponent>(world, entity, out, "spotlight");
@@ -314,10 +316,14 @@ nlohmann::json SceneSerializer::Serialize(ECS& world, const fs::path& root) {
     return it == indices.end() ? nlohmann::json(nullptr)
                                : nlohmann::json{{"index", it->second}};
   };
-  for (const auto& [entity, index] : indices)
+  for (const auto& [entity, index] : indices) {
     if (const auto* sky = world.Reg().try_get<SkyWeatherComponent>(entity))
       if (nlohmann::json to = link(sky->weather_); !to.is_null())
         entities[index]["sky_weather"]["weather"] = std::move(to);
+    if (const auto* weather = world.Reg().try_get<WeatherComponent>(entity))
+      if (nlohmann::json to = link(weather->schedule_); !to.is_null())
+        entities[index]["weather"]["schedule"] = std::move(to);
+  }
 
   return {{"version", scene_version}, {"entities", std::move(entities)}};
 }
@@ -344,6 +350,7 @@ nlohmann::json SceneSerializer::ComponentDefaults(const std::string& key) {
       {"space_sky", SpaceSkyComponent{}},
       {"sun_darkening", SunDarkeningComponent{}},
       {"weather", WeatherComponent{}},
+      {"event_schedule", EventScheduleComponent{}},
       {"sky_weather", SkyWeatherComponent{}},
       {"point_light", PointLightComponent{}},
       {"spotlight", SpotlightComponent{}},
@@ -378,6 +385,7 @@ void SceneSerializer::ReadComponents(ECS& world, Entity entity,
   _Read<SpaceSkyComponent>(world, entity, in, "space_sky");
   _Read<SunDarkeningComponent>(world, entity, in, "sun_darkening");
   _Read<WeatherComponent>(world, entity, in, "weather");
+  _Read<EventScheduleComponent>(world, entity, in, "event_schedule");
   _Read<SkyWeatherComponent>(world, entity, in, "sky_weather");
   _Read<PointLightComponent>(world, entity, in, "point_light");
   _Read<SpotlightComponent>(world, entity, in, "spotlight");
@@ -425,7 +433,8 @@ bool SceneSerializer::Deserialize(ECS& world, const nlohmann::json& scene,
   world.Clear();
   try {
     std::vector<Entity> created;
-    std::vector<std::pair<Entity, nlohmann::json>> weather_links;
+    // Each link field (its component's key, its own key) and where to put it
+    std::vector<std::pair<EntityLink*, nlohmann::json>> links;
     for (const nlohmann::json& in : scene.at("entities")) {
       auto [entity, transform] =
           world.CreateEntity(in.value("name", std::string("Entity")));
@@ -442,7 +451,12 @@ bool SceneSerializer::Deserialize(ECS& world, const nlohmann::json& scene,
       ReadComponents(world, entity, in, root);
       if (const auto it = in.find("sky_weather");
           it != in.end() && it->contains("weather"))
-        weather_links.emplace_back(entity, it->at("weather"));
+        links.emplace_back(&world.Get<SkyWeatherComponent>(entity).weather_,
+                           it->at("weather"));
+      if (const auto it = in.find("weather");
+          it != in.end() && it->contains("schedule"))
+        links.emplace_back(&world.Get<WeatherComponent>(entity).schedule_,
+                           it->at("schedule"));
 
       created.push_back(entity);
     }
@@ -453,8 +467,8 @@ bool SceneSerializer::Deserialize(ECS& world, const nlohmann::json& scene,
                  ? created[index]
                  : Entity(entt::null);
     };
-    for (const auto& [entity, to] : weather_links) {
-      EntityLink& link = world.Get<SkyWeatherComponent>(entity).weather_;
+    for (const auto& [at, to] : links) {
+      EntityLink& link = *at;
       if (to.contains("source")) {
         // Found once its maker makes it
         link.source_ = entity_at(to, "source");

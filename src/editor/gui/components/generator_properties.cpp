@@ -493,9 +493,49 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
     // Applied as they are edited
     ProcWorld::WeatherStage& weather = planet.weather;
     IMComponents::Label(
-        "A Weather entity on planets with a weather event schedule, which "
-        "drives it; other systems link to it (the sky's Sky Weather)",
+        "A Weather entity following an Event Schedule beside it, from the "
+        "planet's seed; other systems link to it (the sky's Sky Weather)",
         EditorColor::text_dim);
+    IMComponents::Input("Content Schedule", weather.content_schedule,
+                        "The planet content's schedule and kinds, where it "
+                        "has them (none: no events). Off: the schedule "
+                        "below");
+    IMComponents::BeginDisabledIf(weather.content_schedule,
+                                  "Content Schedule is on");
+    if (IMComponents::Foldout("Schedule")) {
+      EventScheduleComponent& schedule = weather.schedule;
+      IMComponents::Input("Interval", schedule.interval_, 1.0f, "Seconds");
+      IMComponents::Input("Min Length", schedule.min_length_, 1.0f,
+                          "Seconds");
+      IMComponents::Input("Max Length", schedule.max_length_, 1.0f,
+                          "Seconds");
+      IMComponents::Slider("Jitter", schedule.jitter_, 0.0f, 1.0f, "%.2f");
+      int warning = static_cast<int>(schedule.warning_);
+      IMComponents::Input("Warning", warning, 1.0f, "Seconds");
+      schedule.warning_ = static_cast<uint32_t>(std::max(warning, 0));
+      int transition = static_cast<int>(schedule.transition_);
+      IMComponents::Input("Transition", transition, 1.0f, "Seconds");
+      schedule.transition_ = static_cast<uint32_t>(std::max(transition, 0));
+      size_t gone = schedule.options_.size();
+      for (size_t i = 0; i < schedule.options_.size(); ++i) {
+        EventOption& option = schedule.options_[i];
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::SeparatorText(("Kind " + std::to_string(i + 1)).c_str());
+        IMComponents::Drag("Weight", option.weight_, 0.01f, 0.0f, 1e4f,
+                           "%.2f");
+        IMComponents::DragRange("Intensity", option.intensity_min_,
+                                option.intensity_max_, 0.01f, 0.0f, 100.0f,
+                                "%.2f");
+        if (ImGui::Button("Remove Kind"))
+          gone = i;
+        ImGui::PopID();
+      }
+      if (gone < schedule.options_.size())
+        schedule.options_.erase(schedule.options_.begin() + gone);
+      if (ImGui::Button("Add Kind"))
+        schedule.options_.push_back({});
+    }
+    IMComponents::EndDisabledIf();
     IMComponents::Label("Kind names, by the content's kinds' order; past "
                         "the end: Kind n",
                         EditorColor::text_dim);
@@ -516,11 +556,12 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
           "Kind " + std::to_string(weather.kind_names.size() + 1));
     const Entity weather_entity = _StageEntity(planet, "weather");
     IMComponents::BeginDisabledIf(weather_entity == entt::null,
-                                  "The planet has no Weather (no weather "
-                                  "schedule, or still loading)");
+                                  "The planet has no Weather (no content "
+                                  "yet)");
     if (IMComponents::ButtonBig("Edit Weather",
                                 "Selects the planet's Weather entity: its "
-                                "kinds' names for this planet only"))
+                                "kinds' names and schedule for this planet "
+                                "only"))
       Runtime::State().SelectEntity(weather_entity);
     IMComponents::EndDisabledIf();
   }

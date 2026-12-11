@@ -10,6 +10,7 @@
 #include "engine/pcg/procworld/star_system_source.h"
 #include "engine/scene/glm_json.h"
 #include "engine/scene/sky_json.h"
+#include "engine/scene/weather_json.h"
 
 namespace Content {
 // By name, as material files write it
@@ -330,9 +331,12 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
   f.height_fade_rules =
       far_sky.value("height_fade_rules", f.height_fade_rules);
   f.system_light = far_sky.value("system_light", f.system_light);
+  const nlohmann::json weather = read("weather", planet.weather);
+  planet.weather.content_schedule =
+      weather.value("content_schedule", planet.weather.content_schedule);
+  planet.weather.schedule = weather.value("schedule", planet.weather.schedule);
   planet.weather.kind_names =
-      read("weather", planet.weather)
-          .value("kind_names", planet.weather.kind_names);
+      weather.value("kind_names", planet.weather.kind_names);
   const nlohmann::json sky = read("sky", planet.sky);
   planet.sky.content_cover =
       sky.value("content_cover", planet.sky.content_cover);
@@ -412,6 +416,8 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       nlohmann::json sea = PCG::WriteStage(planet.sea);
       sea["water"] = _WriteWater(planet.sea.water);
       nlohmann::json weather = PCG::WriteStage(planet.weather);
+      weather["content_schedule"] = planet.weather.content_schedule;
+      weather["schedule"] = planet.weather.schedule;
       weather["kind_names"] = planet.weather.kind_names;
       nlohmann::json sky = PCG::WriteStage(planet.sky);
       sky["content_cover"] = planet.sky.content_cover;

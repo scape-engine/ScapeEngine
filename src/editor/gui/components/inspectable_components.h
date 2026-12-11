@@ -34,6 +34,8 @@ void DrawSpreadComponent(Entity entity, SpreadComponent& spread);
 void DrawSkyDiskComponent(Entity entity, SkyDiskComponent& disk);
 void DrawSpaceSkyComponent(Entity entity, SpaceSkyComponent& space);
 void DrawSunDarkeningComponent(Entity entity, SunDarkeningComponent& darkening);
+void DrawEventScheduleComponent(Entity entity,
+                                EventScheduleComponent& schedule);
 void DrawWeatherComponent(Entity entity, WeatherComponent& weather);
 void DrawSkyWeatherComponent(Entity entity, SkyWeatherComponent& sky);
 void DrawLookAtComponent(Entity entity, LookAtComponent& look);

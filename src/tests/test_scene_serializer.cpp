@@ -4,6 +4,7 @@
 
 #include <iostream>
 
+#include "engine/ecs/components/event_schedule_component.h"
 #include "engine/ecs/components/fade_component.h"
 #include "engine/ecs/components/procedural_instance_component.h"
 #include "engine/ecs/components/sky_weather_component.h"
@@ -30,6 +31,9 @@ void TestSceneSerializer() {
     // A link to an entity written after it
     auto [second, second_transform] = ecs.CreateEntity("Second");
     ecs.Add<WeatherComponent>(second).kinds_ = {"Storm"};
+    // A link to its own entity's schedule
+    ecs.Add<EventScheduleComponent>(second).seed_ = 7;
+    ecs.Get<WeatherComponent>(second).schedule_ = LinkTo(ecs, second);
     ecs.Add<SkyWeatherComponent>(child).weather_ = LinkTo(ecs, second);
   }
 
@@ -63,6 +67,9 @@ void TestSceneSerializer() {
           Resolve(loaded, loaded.Get<SkyWeatherComponent>(entity).weather_);
       assert(loaded.Get<TransformComponent>(linked).name_ == "Second" &&
              loaded.Get<WeatherComponent>(linked).kinds_.size() == 1);
+      assert(Resolve(loaded, loaded.Get<WeatherComponent>(linked).schedule_) ==
+                 linked &&
+             loaded.Get<EventScheduleComponent>(linked).seed_ == 7);
     }
   }
   assert(count == 3);

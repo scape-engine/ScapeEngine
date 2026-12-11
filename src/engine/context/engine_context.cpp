@@ -40,6 +40,8 @@
 #include "engine/ecs/world.h"
 #include "engine/fade/fade_system.h"
 #include "engine/transform/motion.h"
+#include "engine/time/event_schedule.h"
+#include "engine/weather/weather.h"
 #include "engine/pcg/pcg_engine.h"
 #include "engine/pcg/procworld/herd_movement.h"
 #include "engine/renderer/graphics_renderer.h"
@@ -141,6 +143,9 @@ void NextFrame() {
   FrameBudget::Begin();
   // Spins, orbits and what looks at a point, by the world clock
   Motion::Update(ECS::Main(), Time::World(), Time::Delta());
+  // Event schedules by the world clock, then the weather following them
+  EventSchedule::Update(ECS::Main(), Time::World());
+  Weather::Update(ECS::Main());
   // Creatures move, then skinned models' poses, before anything draws them
   ProcWorld::HerdMovement::Update(ECS::Main(), Time::Deltaf());
   Animation::Update(ECS::Main(), Time::Deltaf());

@@ -38,7 +38,9 @@
 #include "engine/renderer/texture/texture_registry.h"
 #include "engine/scene/model_entity_factory.h"
 #include "engine/scene/sky_json.h"
+#include "engine/scene/weather_json.h"
 #include "engine/pcg/generator_resource.h"
+#include "engine/time/event_schedule.h"
 #include "engine/time/time.h"
 
 #include "api/planet_grid.h"
@@ -166,27 +168,51 @@ glm::vec2 ShellBand(float altitude, float length, float scale) {
   return {altitude * scale, length * scale};
 }
 
-// The planet's Weather from its stage and the planet's edits: its kinds'
-// names; the event under way is the schedule's (Update)
+// The planet's Weather and its event schedule from its stage (the
+// content's schedule and kinds, or the stage's own) and the planet's edits;
+// one kind per option, named by the stage (past its names: Kind n). The
+// event under way is the schedule's (Weather::Update)
 static void _SetWeather(ECS& ecs, Entity entity, const WeatherStage& stage,
-                        size_t kinds, const nlohmann::json* overrides) {
+                        const Worldgen::WeatherEventSchedule& content,
+                        const Worldgen::WeatherEventRules::KindList& kinds,
+                        uint64_t seed, const nlohmann::json* overrides) {
+  EventScheduleComponent schedule = stage.schedule;
+  if (stage.content_schedule) {
+    schedule.enabled_ = !content.never;
+    schedule.min_length_ = content.min_length;
+    schedule.max_length_ = content.max_length;
+    schedule.interval_ = content.interval;
+    schedule.jitter_ = content.jitter;
+    schedule.warning_ = content.warning;
+    schedule.transition_ = content.transition;
+    schedule.options_.clear();
+    for (const Worldgen::WeatherEventKind& kind : kinds.kinds)
+      schedule.options_.push_back({.weight_ = kind.weight,
+                                   .intensity_min_ = kind.intensity_min,
+                                   .intensity_max_ = kind.intensity_max});
+    schedule.usable_ = kinds.usable;
+  }
+  schedule.seed_ = seed;
+  std::vector<std::string> names = stage.kind_names;
+  if (overrides) {
+    nlohmann::json settings = {{"schedule", schedule},
+                               {"weather", {{"kinds_", names}}}};
+    settings.merge_patch(*overrides);
+    schedule = settings["schedule"].get<EventScheduleComponent>();
+    names = settings["weather"]["kinds_"].get<std::vector<std::string>>();
+  }
+  schedule.enabled_ = schedule.enabled_ && stage.enabled;
+  const size_t count = schedule.options_.size();
+  for (size_t i = names.size(); i < count; ++i)
+    names.push_back("Kind " + std::to_string(i + 1));
+  names.resize(count);
+
+  auto& own = ecs.Get<EventScheduleComponent>(entity);
+  if (!(own == schedule))
+    own = std::move(schedule);
   WeatherComponent& weather = ecs.Get<WeatherComponent>(entity);
   weather.enabled_ = stage.enabled;
-  weather.kinds_.resize(kinds);
-  for (size_t i = 0; i < kinds; ++i)
-    weather.kinds_[i] = i < stage.kind_names.size()
-                            ? stage.kind_names[i]
-                            : "Kind " + std::to_string(i + 1);
-  if (overrides && overrides->contains("weather")) {
-    nlohmann::json settings = {{"weather", weather}};
-    settings.merge_patch(*overrides);
-    const int active = weather.active_;
-    const float intensity = weather.intensity_;
-    weather = settings["weather"].get<WeatherComponent>();
-    weather.kinds_.resize(kinds);
-    weather.active_ = active;
-    weather.intensity_ = intensity;
-  }
+  weather.kinds_ = std::move(names);
 }
 
 static void _SetSky(ECS& ecs, Entity sky, Entity weather,
@@ -650,12 +676,6 @@ void Subsystem::Update() {
       if (active) {
         Weather(planet, state, now);
         Water(planet, state, now);
-        // Its Weather follows the schedule
-        if (ecs.Reg().valid(state.weather)) {
-          auto& weather = ecs.Get<WeatherComponent>(state.weather);
-          weather.active_ = planet.weather_event_kind;
-          weather.intensity_ = planet.weather_event_strength;
-        }
       }
       if (active && state.content &&
           planet.queued_regions + planet.building_regions == 0)
@@ -670,59 +690,29 @@ void Subsystem::Update() {
   }
 }
 
-// The events list is rebuilt only once its last event has ended, or when the
-// clock is set back before it; the kind is picked once per event
+// Read from its Weather's event schedule, advanced to `now` here too, as
+// its settings may have changed this frame (Stream)
 void Subsystem::Weather(PlanetGenerator& generator, PlanetState& state,
                         double now) {
-  generator.weather_events = !state.weather_events.never;
-  generator.weather_event = generator.weather_event_warning = false;
+  auto& ecs = ECS::Main();
+  generator.weather_events = generator.weather_event =
+      generator.weather_event_warning = false;
   generator.weather_event_kind = -1;
   generator.weather_event_intensity = generator.weather_event_strength = 0.0f;
   generator.weather_event_change = -1.0;
-  if (state.weather_events.never)
+  if (!ecs.Reg().valid(state.weather))
     return;
-  const uint64_t time = static_cast<uint64_t>(now);
-  if (state.events.empty() || state.events.back().ends <= time ||
-      time < state.events.front().warning)
-    state.events = Worldgen::WeatherEvents(
-        state.weather_events, state.weather_seed, time, time);
-  for (const Worldgen::WeatherEvent& e : state.events) {
-    if (e.ends <= time)
-      continue;
-    if (time < e.warning) {
-      generator.weather_event_change = static_cast<double>(e.warning) - now;
-      return;
-    }
-    if (e.warning != state.picked_warning) {
-      state.picked_warning = e.warning;
-      Worldgen::PickWeatherEventKind(
-          state.weather_event_kinds.kinds, state.weather_event_kinds.usable,
-          e.warning, state.picked_kind, state.picked_intensity);
-    }
-    generator.weather_event = true;
-    generator.weather_event_warning = time < e.starts;
-    generator.weather_event_kind = state.picked_kind;
-    generator.weather_event_intensity = state.picked_intensity;
-    const double starts = static_cast<double>(e.starts),
-                 full = static_cast<double>(e.full),
-                 fades = static_cast<double>(e.fades),
-                 ends = static_cast<double>(e.ends);
-    double strength = 1.0;
-    if (now < starts)
-      strength = 0.0;
-    else if (now < full)
-      strength = (now - starts) / (full - starts);
-    else if (now >= fades)
-      strength = (ends - now) / (ends - fades);
-    generator.weather_event_strength =
-        static_cast<float>(std::clamp(strength, 0.0, 1.0));
-    for (const uint64_t stage : {e.starts, e.full, e.fades, e.ends})
-      if (time < stage) {
-        generator.weather_event_change = static_cast<double>(stage) - now;
-        break;
-      }
-    return;
-  }
+  const auto& schedule = ecs.Get<EventScheduleComponent>(state.weather);
+  auto& event =
+      ecs.Reg().get_or_emplace<EventScheduleStateComponent>(state.weather);
+  EventSchedule::Advance(schedule, event, now);
+  generator.weather_events = schedule.enabled_;
+  generator.weather_event = event.under_way;
+  generator.weather_event_warning = event.warning;
+  generator.weather_event_kind = event.option;
+  generator.weather_event_intensity = event.intensity;
+  generator.weather_event_strength = event.strength;
+  generator.weather_event_change = event.change;
 }
 
 // A new state blends in over the rules' blend time; a reload starts without
@@ -1476,8 +1466,6 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     state.weather_events = {.never = true};
     state.weather_event_kinds = {};
     state.weather_seed = generator.seed;
-    state.events.clear();
-    state.picked_warning = UINT64_MAX;
     generator.planet_tile_colours = 0;
     generator.planet_terrain = false;
     generator.planet_radius = 0.0f;
@@ -1567,12 +1555,13 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
         state.far_data.height_scale = HeightCubeScale(content->terrain);
         state.far_data.liquid_colour = generator.sea.water.look.colour;
       }
-      // Its weather, when it has a schedule: one kind per content kind
-      if (!state.weather_events.never) {
+      // Its weather, following an event schedule beside it (_SetWeather)
+      {
         auto [weather, weather_transform] =
             ecs.CreateEntity("Weather", volume);
         ecs.Add<ProceduralInstanceComponent>(weather, volume, "weather");
-        ecs.Add<WeatherComponent>(weather);
+        ecs.Add<EventScheduleComponent>(weather);
+        ecs.Add<WeatherComponent>(weather).schedule_ = LinkTo(ecs, weather);
         state.weather = weather;
       }
       // Its sky; the content's cloud cover when it has cloud ranges
@@ -1713,8 +1702,8 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       if (const auto it = state.edits->settings_.find("weather");
           it != state.edits->settings_.end())
         overrides = &it->second;
-    _SetWeather(ecs, state.weather, generator.weather,
-                state.weather_event_kinds.kinds.size(), overrides);
+    _SetWeather(ecs, state.weather, generator.weather, state.weather_events,
+                state.weather_event_kinds, state.weather_seed, overrides);
   }
   if (ecs.Reg().valid(state.sky)) {
     const nlohmann::json* overrides = nullptr;

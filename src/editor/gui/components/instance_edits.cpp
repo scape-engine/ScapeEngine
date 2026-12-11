@@ -26,6 +26,7 @@
 #include "engine/ecs/components/volume_component.h"
 #include "engine/ecs/components/volumetric_cloud_component.h"
 #include "engine/scene/sky_json.h"
+#include "engine/scene/weather_json.h"
 #include "engine/pcg/pcg_engine.h"
 #include "engine/pcg/procworld/generator_settings.h"
 #include "engine/ecs/components/procedural_instance_component.h"
@@ -425,8 +426,9 @@ std::optional<SettingsTarget> _SettingsTarget(Entity entity) {
                    ecs.Has<SkyAtmosphereComponent>(entity) &&
                    ecs.Has<VolumetricCloudComponent>(entity) &&
                    ecs.Has<HeightFogComponent>(entity);
-  const bool weather =
-      origin.stage == "weather" && ecs.Has<WeatherComponent>(entity);
+  const bool weather = origin.stage == "weather" &&
+                       ecs.Has<WeatherComponent>(entity) &&
+                       ecs.Has<EventScheduleComponent>(entity);
   if (origin.volume == entt::null || !(sky || weather))
     return std::nullopt;
   auto resource =
@@ -466,10 +468,12 @@ std::optional<nlohmann::json> Settings(Entity entity) {
   if (!target)
     return std::nullopt;
   auto& ecs = ECS::Main();
-  // Its kinds' names only: the event under way is the schedule's
+  // Its kinds' names and its schedule: the event under way is the
+  // schedule's
   if (target->stage == "weather")
     return nlohmann::json{
-        {"weather", {{"kinds_", ecs.Get<WeatherComponent>(entity).kinds_}}}};
+        {"weather", {{"kinds_", ecs.Get<WeatherComponent>(entity).kinds_}}},
+        {"schedule", ecs.Get<EventScheduleComponent>(entity)}};
   nlohmann::json settings = {
       {"atmosphere", ecs.Get<SkyAtmosphereComponent>(entity)},
       {"clouds", ecs.Get<VolumetricCloudComponent>(entity)},
@@ -530,6 +534,12 @@ void DrawSettingsOverrides(Entity entity) {
       if (edits.contains("weather") && edits["weather"].contains("kinds_"))
         planet->weather.kind_names =
             edits["weather"]["kinds_"].get<std::vector<std::string>>();
+      // An edited schedule becomes the stage's own, the content's no longer
+      if (edits.contains("schedule")) {
+        planet->weather.schedule =
+            ECS::Main().Get<EventScheduleComponent>(entity);
+        planet->weather.content_schedule = false;
+      }
       _ChangeSettings(*target, [](nlohmann::json& overrides) {
         overrides = nlohmann::json::object();
       });
