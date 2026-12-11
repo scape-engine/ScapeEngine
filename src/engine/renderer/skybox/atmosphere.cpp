@@ -6,6 +6,7 @@
 
 #include "engine/ecs/components/light_component.h"
 #include "engine/ecs/components/motion_component.h"
+#include "engine/ecs/components/weather_component.h"
 #include "engine/fade/fade_system.h"
 
 namespace Atmosphere {
@@ -182,6 +183,18 @@ AtmosphereView Gather(ECS& ecs, const glm::vec3& viewpoint) {
       planet = entity;
     }
   }
+  // A weather event under way moves its sky's graded colours toward its
+  // kind's
+  if (planet != entt::null)
+    if (const auto* weather = ecs.Reg().try_get<WeatherComponent>(planet);
+        weather && weather->enabled_ && weather->active_ >= 0 &&
+        weather->active_ < static_cast<int>(weather->kinds_.size())) {
+      const WeatherEventKind& kind = weather->kinds_[weather->active_];
+      if (kind.grades_sky_)
+        view.settings.grade_ =
+            Mix(view.settings.grade_, kind.sky_grade_,
+                glm::clamp(weather->intensity_, 0.0f, 1.0f));
+    }
   for (auto [entity, space] : ecs.View<SpaceSkyComponent>().each()) {
     if (space.enabled_ && FadeSystem::Visibility(ecs, entity) > 0.0f) {
       view.space = space;

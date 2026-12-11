@@ -42,4 +42,34 @@ struct SkyGrade {
   bool operator==(const SkyGrade&) const = default;
 };
 
+// `from` moved toward `to` by `t` (0 to 1), field by field
+inline SkyGrade Mix(const SkyGrade& from, const SkyGrade& to, float t) {
+  SkyGrade out;
+  out.air_depth = glm::mix(from.air_depth, to.air_depth, t);
+  out.march_steps = static_cast<int>(glm::round(glm::mix(
+      static_cast<float>(from.march_steps),
+      static_cast<float>(to.march_steps), t)));
+  out.fog_fade_height = glm::mix(from.fog_fade_height, to.fog_fade_height, t);
+  out.fog_fade_length = glm::mix(from.fog_fade_length, to.fog_fade_length, t);
+  out.scattering = glm::mix(from.scattering, to.scattering, t);
+  out.space_scattering = glm::mix(from.space_scattering, to.space_scattering, t);
+  out.space_far_density =
+      glm::mix(from.space_far_density, to.space_far_density, t);
+  out.sky_colour = glm::mix(from.sky_colour, to.sky_colour, t);
+  out.sky_upper_colour = glm::mix(from.sky_upper_colour, to.sky_upper_colour, t);
+  out.sky_upper_start = glm::mix(from.sky_upper_start, to.sky_upper_start, t);
+  out.sky_solar_colour = glm::mix(from.sky_solar_colour, to.sky_solar_colour, t);
+  out.sky_gradient_speed =
+      glm::mix(from.sky_gradient_speed, to.sky_gradient_speed, t);
+  out.horizon_colour = glm::mix(from.horizon_colour, to.horizon_colour, t);
+  out.sun_colour = glm::mix(from.sun_colour, to.sun_colour, t);
+  out.space_sun_colour = glm::mix(from.space_sun_colour, to.space_sun_colour, t);
+  out.sun_strength = glm::mix(from.sun_strength, to.sun_strength, t);
+  out.space_sun_strength =
+      glm::mix(from.space_sun_strength, to.space_sun_strength, t);
+  out.space_sun2_g = glm::mix(from.space_sun2_g, to.space_sun2_g, t);
+  out.space_sun3_g = glm::mix(from.space_sun3_g, to.space_sun3_g, t);
+  return out;
+}
+
 #endif  // SKY_GRADE_H

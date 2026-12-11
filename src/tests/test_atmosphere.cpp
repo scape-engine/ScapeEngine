@@ -9,6 +9,7 @@
 
 #include "engine/ecs/components/light_component.h"
 #include "engine/ecs/components/motion_component.h"
+#include "engine/ecs/components/weather_component.h"
 #include "engine/renderer/lighting/light.h"
 #include "engine/renderer/skybox/atmosphere.h"
 #include "engine/renderer/skybox/time_of_day.h"
@@ -67,6 +68,28 @@ void TestAtmosphere() {
   assert(Atmosphere::Gather(ecs, glm::vec3(9.9e5f, 0, 0)).settings == big);
   ecs.Get<SkyAtmosphereComponent>(far_entity).enabled_ = false;
   assert(Atmosphere::Gather(ecs, glm::vec3(9.9e5f, 0, 0)).settings == planet);
+
+  // A weather event moves the sky's graded colours toward its kind's by its
+  // intensity; none under way, or off: the sky's own
+  WeatherComponent& weather = ecs.Add<WeatherComponent>(near_entity);
+  WeatherEventKind storm;
+  storm.sky_grade_.sky_colour = glm::vec4(1.0f);
+  storm.sky_grade_.march_steps = 16;
+  weather.kinds_.push_back(storm);
+  assert(Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings == planet);
+  weather.active_ = 0;
+  weather.intensity_ = 0.5f;
+  const SkyGrade half = Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings.grade_;
+  assert(half.sky_colour ==
+         glm::mix(planet.grade_.sky_colour, glm::vec4(1.0f), 0.5f));
+  assert(half.march_steps == 12);
+  assert(half.air_depth == planet.grade_.air_depth);
+  weather.intensity_ = 1.0f;
+  assert(Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings.grade_ ==
+         storm.sky_grade_);
+  weather.enabled_ = false;
+  assert(Atmosphere::Gather(ecs, glm::vec3(10, 0, 0)).settings == planet);
+  ecs.Remove<WeatherComponent>(near_entity);
 
   // An unflagged light is the sun while none is flagged; it shines along +Z
   auto [first, first_transform] = ecs.CreateEntity("First");

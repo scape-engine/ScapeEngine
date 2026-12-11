@@ -187,6 +187,10 @@ void Create() {
       "Sun Darkening", InspectableComponents::DrawSunDarkeningComponent,
       std::nullopt, false);
 
+  RegisterComponent<WeatherComponent>(
+      "Weather", InspectableComponents::DrawWeatherComponent, std::nullopt,
+      false);
+
   RegisterComponent<SpreadComponent>(
       "Spread", InspectableComponents::DrawSpreadComponent, std::nullopt,
       false);

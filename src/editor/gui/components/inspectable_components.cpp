@@ -1631,6 +1631,68 @@ void DrawSunDarkeningComponent(Entity entity, SunDarkeningComponent& darkening) 
     _EcsRemove<SunDarkeningComponent>(entity);
 }
 
+void DrawWeatherComponent(Entity entity, WeatherComponent& weather) {
+  bool removed = false;
+
+  if (_BeginComponent("Weather", 0, &weather.enabled_, &removed)) {
+    IMComponents::BeginDisabledIf(!weather.enabled_,
+                                  "Turned off (its checkbox)");
+    if (!ECS::Main().Has<SkyAtmosphereComponent>(entity))
+      ImGui::TextWrapped("No Sky Atmosphere on this entity: its events "
+                         "change nothing");
+    std::vector<const char*> names = {"None"};
+    for (const WeatherEventKind& kind : weather.kinds_)
+      names.push_back(kind.name_.empty() ? "(unnamed)" : kind.name_.c_str());
+    int active = std::clamp(weather.active_ + 1, 0,
+                            static_cast<int>(weather.kinds_.size()));
+    if (IMComponents::Choice("Under Way", active, names.data(),
+                             static_cast<int>(names.size()),
+                             "The event kind under way"))
+      weather.active_ = active - 1;
+    IMComponents::BeginDisabledIf(weather.active_ < 0, "No event under way");
+    IMComponents::Slider("Intensity", weather.intensity_, 0.0f, 1.0f, "%.2f",
+                         "0 clear, 1 the kind's alone");
+    IMComponents::EndDisabledIf();
+
+    size_t gone = weather.kinds_.size();
+    for (size_t i = 0; i < weather.kinds_.size(); ++i) {
+      WeatherEventKind& kind = weather.kinds_[i];
+      ImGui::PushID(static_cast<int>(i));
+      ImGui::SeparatorText(("Kind " + std::to_string(i + 1)).c_str());
+      IMComponents::InputText("Name", kind.name_);
+      IMComponents::Input("Grades Sky", kind.grades_sky_,
+                          "The sky's graded colours move toward these by "
+                          "the intensity (its Graded share shows them)");
+      IMComponents::BeginDisabledIf(!kind.grades_sky_, "Grades Sky is off");
+      _DrawSkyGrade(kind.sky_grade_, false);
+      IMComponents::EndDisabledIf();
+      if (ImGui::Button("Remove Kind"))
+        gone = i;
+      ImGui::PopID();
+    }
+    if (gone < weather.kinds_.size()) {
+      weather.kinds_.erase(weather.kinds_.begin() + gone);
+      if (weather.active_ == static_cast<int>(gone))
+        weather.active_ = -1;
+      else if (weather.active_ > static_cast<int>(gone))
+        --weather.active_;
+    }
+    if (ImGui::Button("Add Kind")) {
+      WeatherEventKind kind;
+      // Starts from the sky's own colours, when there is one
+      if (const auto* sky =
+              ECS::Main().Reg().try_get<SkyAtmosphereComponent>(entity))
+        kind.sky_grade_ = sky->grade_;
+      weather.kinds_.push_back(kind);
+    }
+    IMComponents::EndDisabledIf();
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<WeatherComponent>(entity);
+}
+
 void DrawLookAtComponent(Entity entity, LookAtComponent& look) {
   bool removed = false;
 
