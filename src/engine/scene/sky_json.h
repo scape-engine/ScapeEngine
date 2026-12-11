@@ -5,6 +5,7 @@
 
 #include "engine/ecs/components/height_fog_component.h"
 #include "engine/ecs/components/sky_atmosphere_component.h"
+#include "engine/ecs/components/sky_weather_component.h"
 #include "engine/ecs/components/space_sky_component.h"
 #include "engine/ecs/components/volumetric_cloud_component.h"
 #include "engine/ecs/components/weather_component.h"
@@ -44,10 +45,11 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(DirectionalGradient, base_,
                                                 toward_, away_, power_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SpaceSkyComponent, enabled_,
                                                 gradient_, intensity_, stars_)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(WeatherEventKind, name_,
-                                                grades_sky_, sky_grade_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(WeatherComponent, enabled_,
                                                 kinds_, active_, intensity_)
+// Its link is written by what saves it (an entity's index in a scene)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SkyWeatherComponent, enabled_,
+                                                grades_)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(SunDarkeningComponent,
                                                 enabled_, distance_, extent_,
                                                 extent_scale_)

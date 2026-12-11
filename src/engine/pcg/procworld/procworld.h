@@ -202,6 +202,9 @@ private:
     // Its sky (SkyStage), on the sphere of sky_radius; the content's cloud
     // cover, < 0: none. Null entity: no sky
     Entity sky = entt::null;
+    // Its weather (WeatherComponent), driven by its weather event schedule;
+    // null: it has none
+    Entity weather = entt::null;
     float sky_radius = 0.0f;
     float sky_cover = -1.0f;
     // Its look from far, for its HLOD: its height cube (HeightCube), made on

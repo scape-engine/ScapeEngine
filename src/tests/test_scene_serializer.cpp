@@ -5,6 +5,8 @@
 #include <iostream>
 
 #include "engine/ecs/components/fade_component.h"
+#include "engine/ecs/components/sky_weather_component.h"
+#include "engine/ecs/components/weather_component.h"
 #include "engine/ecs/world.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_template.h"
@@ -24,7 +26,10 @@ void TestSceneSerializer() {
     auto& renderer = ecs.Add<MeshRendererComponent>(child);
     renderer.source_ = "models/tower.glb";
     renderer.mesh_index_ = 2;
-    ecs.CreateEntity("Second");
+    // A link to an entity written after it
+    auto [second, second_transform] = ecs.CreateEntity("Second");
+    ecs.Add<WeatherComponent>(second).kinds_ = {"Storm"};
+    ecs.Add<SkyWeatherComponent>(child).weather_ = second;
   }
 
   const nlohmann::json scene = SceneSerializer::Serialize(ecs, "/project");
@@ -53,6 +58,9 @@ void TestSceneSerializer() {
       const auto& renderer = loaded.Get<MeshRendererComponent>(entity);
       assert(renderer.source_ == "models/tower.glb");
       assert(renderer.mesh_index_ == 2 && renderer.mesh_ == nullptr);
+      const Entity linked = loaded.Get<SkyWeatherComponent>(entity).weather_;
+      assert(loaded.Get<TransformComponent>(linked).name_ == "Second" &&
+             loaded.Get<WeatherComponent>(linked).kinds_.size() == 1);
     }
   }
   assert(count == 3);

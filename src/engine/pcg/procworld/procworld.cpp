@@ -166,15 +166,15 @@ glm::vec2 ShellBand(float altitude, float length, float scale) {
   return {altitude * scale, length * scale};
 }
 
-static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
-                    float radius, float sea_level, float cover,
+static void _SetSky(ECS& ecs, Entity sky, Entity weather,
+                    const SkyStage& stage, float radius, float sea_level, float cover,
                     const Worldgen::CloudLayerHeights* layer,
                     const Worldgen::FogLayerHeights* space_fog,
                     const nlohmann::json* overrides) {
   auto& atmosphere = ecs.Get<SkyAtmosphereComponent>(sky);
   auto& clouds = ecs.Get<VolumetricCloudComponent>(sky);
   auto& fog = ecs.Get<HeightFogComponent>(sky);
-  WeatherComponent weather = stage.weather_settings;
+  SkyWeatherComponent sky_weather = stage.sky_weather_settings;
   atmosphere = stage.atmosphere;
   clouds = stage.clouds;
   if (stage.layer_follows_transition) {
@@ -200,18 +200,20 @@ static void _SetSky(ECS& ecs, Entity sky, const SkyStage& stage,
     nlohmann::json settings = {{"atmosphere", atmosphere},
                                {"clouds", clouds},
                                {"fog", fog},
-                               {"weather", weather}};
+                               {"sky_weather", sky_weather}};
     settings.merge_patch(*overrides);
     atmosphere = settings["atmosphere"].get<SkyAtmosphereComponent>();
     clouds = settings["clouds"].get<VolumetricCloudComponent>();
     fog = settings["fog"].get<HeightFogComponent>();
-    weather = settings["weather"].get<WeatherComponent>();
+    sky_weather = settings["sky_weather"].get<SkyWeatherComponent>();
   }
-  // The event under way is the schedule's, set after (Weather)
-  if (stage.weather)
-    ecs.Reg().emplace_or_replace<WeatherComponent>(sky, std::move(weather));
-  else
-    ecs.Reg().remove<WeatherComponent>(sky);
+  if (stage.sky_weather) {
+    sky_weather.weather_ = weather;
+    ecs.Reg().emplace_or_replace<SkyWeatherComponent>(sky,
+                                                      std::move(sky_weather));
+  } else {
+    ecs.Reg().remove<SkyWeatherComponent>(sky);
+  }
   fog.enabled_ = fog.enabled_ && stage.fog;
   fog.sea_level_ = sea_level;
   const float scale = CloudScale(clouds, radius, stage.cloud_reference_radius,
@@ -625,13 +627,12 @@ void Subsystem::Update() {
       if (active) {
         Weather(planet, state, now);
         Water(planet, state, now);
-        // The sky's weather events follow the schedule, where it has one
-        if (planet.weather_events && ecs.Reg().valid(state.sky))
-          if (auto* weather =
-                  ecs.Reg().try_get<WeatherComponent>(state.sky)) {
-            weather->active_ = planet.weather_event_kind;
-            weather->intensity_ = planet.weather_event_strength;
-          }
+        // Its Weather follows the schedule
+        if (ecs.Reg().valid(state.weather)) {
+          auto& weather = ecs.Get<WeatherComponent>(state.weather);
+          weather.active_ = planet.weather_event_kind;
+          weather.intensity_ = planet.weather_event_strength;
+        }
       }
       if (active && state.content &&
           planet.queued_regions + planet.building_regions == 0)
@@ -1427,6 +1428,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     state.water_waves = nullptr;
     state.sea = entt::null;  // destroyed by Clear
     state.sky = entt::null;
+    state.weather = entt::null;  // destroyed by Clear
     ReleaseFar(state);
     state.far_terrain = entt::null;  // destroyed by Clear
     ReleaseFarSky(state);
@@ -1541,6 +1543,16 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
         state.far_data.liquid_level = content->terrain.sea_level;
         state.far_data.height_scale = HeightCubeScale(content->terrain);
         state.far_data.liquid_colour = generator.sea.water.look.colour;
+      }
+      // Its weather, when it has a schedule: one kind per content kind
+      if (!state.weather_events.never) {
+        auto [weather, weather_transform] =
+            ecs.CreateEntity("Weather", volume);
+        ecs.Add<ProceduralInstanceComponent>(weather, volume, "weather");
+        WeatherComponent& kinds = ecs.Add<WeatherComponent>(weather);
+        for (size_t i = 0; i < state.weather_event_kinds.kinds.size(); ++i)
+          kinds.kinds_.push_back("Kind " + std::to_string(i + 1));
+        state.weather = weather;
       }
       // Its sky; the content's cloud cover when it has cloud ranges
       // Made inactive too, so it can be edited from anywhere; the renderer
@@ -1682,7 +1694,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
         overrides = &it->second;
     // The layer takes the cover the far shell does (the game's one cover,
     // stepped over time in FarSky), else the content's fixed one
-    _SetSky(ecs, state.sky, generator.sky, state.sky_radius,
+    _SetSky(ecs, state.sky, state.weather, generator.sky, state.sky_radius,
             state.far_data.liquid_level,
             state.clouds ? state.cloud_cover.cover : state.sky_cover,
             state.cloud_layer ? &*state.cloud_layer : nullptr,

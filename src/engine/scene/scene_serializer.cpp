@@ -219,6 +219,8 @@ static void _ReadVolume(VolumeComponent& volume, const nlohmann::json& in,
 /* ---------- serialize ---------- */
 nlohmann::json SceneSerializer::Serialize(ECS& world, const fs::path& root) {
   nlohmann::json entities = nlohmann::json::array();
+  // Each written entity's index, for the links between them
+  std::unordered_map<Entity, int> indices;
 
   // Depth-first, so a parent is always written before its children and
   // children keep their order
@@ -232,6 +234,7 @@ nlohmann::json SceneSerializer::Serialize(ECS& world, const fs::path& root) {
     }
     const TransformComponent& transform = world.Get<TransformComponent>(entity);
     const int index = static_cast<int>(entities.size());
+    indices[entity] = index;
 
     nlohmann::json out = {
         {"name", transform.name_},          {"parent", parent},
@@ -246,6 +249,7 @@ nlohmann::json SceneSerializer::Serialize(ECS& world, const fs::path& root) {
     _Write<SpaceSkyComponent>(world, entity, out, "space_sky");
     _Write<SunDarkeningComponent>(world, entity, out, "sun_darkening");
     _Write<WeatherComponent>(world, entity, out, "weather");
+    _Write<SkyWeatherComponent>(world, entity, out, "sky_weather");
     _Write<PointLightComponent>(world, entity, out, "point_light");
     _Write<SpotlightComponent>(world, entity, out, "spotlight");
     _Write<SkyDiskComponent>(world, entity, out, "sky_disk");
@@ -297,6 +301,12 @@ nlohmann::json SceneSerializer::Serialize(ECS& world, const fs::path& root) {
   for (auto it = roots.rbegin(); it != roots.rend(); ++it)
     write(*it, -1);
 
+  // Links, as the linked entity's index (none when it isn't written)
+  for (const auto& [entity, index] : indices)
+    if (const auto* sky = world.Reg().try_get<SkyWeatherComponent>(entity))
+      if (const auto it = indices.find(sky->weather_); it != indices.end())
+        entities[index]["sky_weather"]["weather"] = it->second;
+
   return {{"version", scene_version}, {"entities", std::move(entities)}};
 }
 
@@ -322,6 +332,7 @@ nlohmann::json SceneSerializer::ComponentDefaults(const std::string& key) {
       {"space_sky", SpaceSkyComponent{}},
       {"sun_darkening", SunDarkeningComponent{}},
       {"weather", WeatherComponent{}},
+      {"sky_weather", SkyWeatherComponent{}},
       {"point_light", PointLightComponent{}},
       {"spotlight", SpotlightComponent{}},
       {"sky_disk", SkyDiskComponent{}},
@@ -355,6 +366,7 @@ void SceneSerializer::ReadComponents(ECS& world, Entity entity,
   _Read<SpaceSkyComponent>(world, entity, in, "space_sky");
   _Read<SunDarkeningComponent>(world, entity, in, "sun_darkening");
   _Read<WeatherComponent>(world, entity, in, "weather");
+  _Read<SkyWeatherComponent>(world, entity, in, "sky_weather");
   _Read<PointLightComponent>(world, entity, in, "point_light");
   _Read<SpotlightComponent>(world, entity, in, "spotlight");
   _Read<SkyDiskComponent>(world, entity, in, "sky_disk");
@@ -401,6 +413,7 @@ bool SceneSerializer::Deserialize(ECS& world, const nlohmann::json& scene,
   world.Clear();
   try {
     std::vector<Entity> created;
+    std::vector<std::pair<Entity, int>> weather_links;
     for (const nlohmann::json& in : scene.at("entities")) {
       auto [entity, transform] =
           world.CreateEntity(in.value("name", std::string("Entity")));
@@ -415,9 +428,16 @@ bool SceneSerializer::Deserialize(ECS& world, const nlohmann::json& scene,
         world.SetParent(entity, created[parent]);
 
       ReadComponents(world, entity, in, root);
+      if (const auto it = in.find("sky_weather");
+          it != in.end() && it->contains("weather"))
+        weather_links.emplace_back(entity, it->at("weather").get<int>());
 
       created.push_back(entity);
     }
+    // Links, once every entity they may name is made
+    for (const auto& [entity, index] : weather_links)
+      if (index >= 0 && index < static_cast<int>(created.size()))
+        world.Get<SkyWeatherComponent>(entity).weather_ = created[index];
   } catch (const nlohmann::json::exception& e) {
     Logger::getInstance().Log(
         LogLevel::Error,

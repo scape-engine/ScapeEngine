@@ -1637,12 +1637,9 @@ void DrawWeatherComponent(Entity entity, WeatherComponent& weather) {
   if (_BeginComponent("Weather", 0, &weather.enabled_, &removed)) {
     IMComponents::BeginDisabledIf(!weather.enabled_,
                                   "Turned off (its checkbox)");
-    if (!ECS::Main().Has<SkyAtmosphereComponent>(entity))
-      ImGui::TextWrapped("No Sky Atmosphere on this entity: its events "
-                         "change nothing");
     std::vector<const char*> names = {"None"};
-    for (const WeatherEventKind& kind : weather.kinds_)
-      names.push_back(kind.name_.empty() ? "(unnamed)" : kind.name_.c_str());
+    for (const std::string& kind : weather.kinds_)
+      names.push_back(kind.empty() ? "(unnamed)" : kind.c_str());
     int active = std::clamp(weather.active_ + 1, 0,
                             static_cast<int>(weather.kinds_.size()));
     if (IMComponents::Choice("Under Way", active, names.data(),
@@ -1651,22 +1648,17 @@ void DrawWeatherComponent(Entity entity, WeatherComponent& weather) {
       weather.active_ = active - 1;
     IMComponents::BeginDisabledIf(weather.active_ < 0, "No event under way");
     IMComponents::Slider("Intensity", weather.intensity_, 0.0f, 1.0f, "%.2f",
-                         "0 clear, 1 the kind's alone");
+                         "0 clear, 1 the kind at full strength");
     IMComponents::EndDisabledIf();
 
+    _SpacingS();
+    _Headline("Kinds");
     size_t gone = weather.kinds_.size();
     for (size_t i = 0; i < weather.kinds_.size(); ++i) {
-      WeatherEventKind& kind = weather.kinds_[i];
       ImGui::PushID(static_cast<int>(i));
-      ImGui::SeparatorText(("Kind " + std::to_string(i + 1)).c_str());
-      IMComponents::InputText("Name", kind.name_);
-      IMComponents::Input("Grades Sky", kind.grades_sky_,
-                          "The sky's graded colours move toward these by "
-                          "the intensity (its Graded share shows them)");
-      IMComponents::BeginDisabledIf(!kind.grades_sky_, "Grades Sky is off");
-      _DrawSkyGrade(kind.sky_grade_, false);
-      IMComponents::EndDisabledIf();
-      if (ImGui::Button("Remove Kind"))
+      IMComponents::InputText(std::to_string(i + 1), weather.kinds_[i]);
+      ImGui::SameLine();
+      if (ImGui::SmallButton(ICON_FA_XMARK))
         gone = i;
       ImGui::PopID();
     }
@@ -1677,20 +1669,71 @@ void DrawWeatherComponent(Entity entity, WeatherComponent& weather) {
       else if (weather.active_ > static_cast<int>(gone))
         --weather.active_;
     }
-    if (ImGui::Button("Add Kind")) {
-      WeatherEventKind kind;
-      // Starts from the sky's own colours, when there is one
-      if (const auto* sky =
-              ECS::Main().Reg().try_get<SkyAtmosphereComponent>(entity))
-        kind.sky_grade_ = sky->grade_;
-      weather.kinds_.push_back(kind);
-    }
+    if (ImGui::Button("Add Kind"))
+      weather.kinds_.push_back("Kind " +
+                               std::to_string(weather.kinds_.size() + 1));
     IMComponents::EndDisabledIf();
     _EndComponent();
   }
 
   if (removed)
     _EcsRemove<WeatherComponent>(entity);
+}
+
+void DrawSkyWeatherComponent(Entity entity, SkyWeatherComponent& sky) {
+  bool removed = false;
+  auto& ecs = ECS::Main();
+
+  if (_BeginComponent("Sky Weather", 0, &sky.enabled_, &removed)) {
+    IMComponents::BeginDisabledIf(!sky.enabled_, "Turned off (its checkbox)");
+    if (!ecs.Has<SkyAtmosphereComponent>(entity))
+      ImGui::TextWrapped("No Sky Atmosphere on this entity: nothing to "
+                         "colour");
+    // A pick among the entities with a Weather
+    std::vector<Entity> weathers = {entt::null};
+    std::vector<std::string> labels = {"None"};
+    for (auto [other, weather] : ecs.View<WeatherComponent>().each()) {
+      weathers.push_back(other);
+      labels.push_back(ecs.Get<TransformComponent>(other).name_);
+    }
+    std::vector<const char*> names;
+    for (const std::string& label : labels)
+      names.push_back(label.c_str());
+    int pick = 0;
+    for (size_t i = 1; i < weathers.size(); ++i)
+      if (weathers[i] == sky.weather_)
+        pick = static_cast<int>(i);
+    if (IMComponents::Choice("Weather", pick, names.data(),
+                             static_cast<int>(names.size()),
+                             "The entity whose Weather this sky follows"))
+      sky.weather_ = weathers[pick];
+
+    // One set of colours per kind of the linked Weather, by index; new ones
+    // start from the sky's own
+    const auto* weather = ecs.Reg().valid(sky.weather_)
+                              ? ecs.Reg().try_get<WeatherComponent>(sky.weather_)
+                              : nullptr;
+    if (!weather) {
+      ImGui::TextDisabled("Pick a Weather to colour its kinds");
+    } else {
+      const auto* own = ecs.Reg().try_get<SkyAtmosphereComponent>(entity);
+      while (sky.grades_.size() < weather->kinds_.size())
+        sky.grades_.push_back(own ? own->grade_ : SkyGrade{});
+      for (size_t i = 0; i < weather->kinds_.size(); ++i) {
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::SeparatorText(weather->kinds_[i].empty()
+                                 ? "(unnamed)"
+                                 : weather->kinds_[i].c_str());
+        _DrawSkyGrade(sky.grades_[i], false);
+        ImGui::PopID();
+      }
+    }
+    IMComponents::EndDisabledIf();
+    _EndComponent();
+  }
+
+  if (removed)
+    _EcsRemove<SkyWeatherComponent>(entity);
 }
 
 void DrawLookAtComponent(Entity entity, LookAtComponent& look) {
