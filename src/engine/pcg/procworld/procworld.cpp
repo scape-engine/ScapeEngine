@@ -168,6 +168,19 @@ glm::vec2 ShellBand(float altitude, float length, float scale) {
   return {altitude * scale, length * scale};
 }
 
+bool ContentKind(const EventScheduleComponent& schedule,
+                 const std::vector<Worldgen::WeatherEventKind>& kinds,
+                 int index) {
+  if (index < 0 || index >= static_cast<int>(schedule.options_.size()) ||
+      index >= static_cast<int>(kinds.size()))
+    return false;
+  const EventOption& option = schedule.options_[index];
+  const Worldgen::WeatherEventKind& kind = kinds[index];
+  return option.weight_ == kind.weight &&
+         option.intensity_min_ == kind.intensity_min &&
+         option.intensity_max_ == kind.intensity_max;
+}
+
 // The planet's Weather and its event schedule from its stage (the
 // content's schedule and kinds, or the stage's own) and the planet's edits;
 // one kind per option, named by the stage (past its names: Kind n). The
@@ -1100,6 +1113,7 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
           stage.night_rules);
     }
     // The weather's colours: extreme, and the event's kind's by its strength
+    // (where the kind under way is still the content's kind at its index)
     const Worldgen::SkyColourModifiers* extreme = nullptr;
     const Worldgen::SkyColourModifiers* event = nullptr;
     if (stage.weather_colours) {
@@ -1108,7 +1122,9 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
       const auto& kinds = state.weather_event_kinds.kinds;
       const int kind = generator.weather_event_kind;
       if (kind >= 0 && kind < static_cast<int>(kinds.size()) &&
-          kinds[kind].colours)
+          kinds[kind].colours && ecs.Reg().valid(state.weather) &&
+          ContentKind(ecs.Get<EventScheduleComponent>(state.weather), kinds,
+                      kind))
         event = &*kinds[kind].colours;
     }
     Worldgen::SkyColours colours = Worldgen::BlendSkyColours(

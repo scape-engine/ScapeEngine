@@ -20,6 +20,7 @@
 #include "engine/renderer/model/mesh_pool.h"
 #include "world/planet_clouds.h"
 #include "world/planet_sky.h"
+#include "world/planet_weather_events.h"
 
 namespace ProcWorld {
 
@@ -312,6 +313,14 @@ struct SkyStage : PCG::Stage {
   bool sky_weather = true;
   SkyWeatherComponent sky_weather_settings;
 };
+
+// Whether option `index` of a planet's weather schedule is still the
+// content's kind at that index (the same weight and intensities), so the
+// content's colours for that kind apply to it; kinds added, removed or
+// edited per planet no longer match
+bool ContentKind(const EventScheduleComponent& schedule,
+                 const std::vector<Worldgen::WeatherEventKind>& kinds,
+                 int index);
 
 // What ScaledClouds scales `clouds` by on a planet of `radius`: radius /
 // reference, or up to keep min_gap under the bottom; 1 for reference 0

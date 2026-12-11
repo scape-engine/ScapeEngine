@@ -191,6 +191,28 @@ void TestSkyShell() {
   assert(params.shape[3] == -0.8f);
   assert(Worldgen::CloudShell(clouds, state.cover, -1.0f, false).layers[3] ==
          -1.0f);
+
+  // The content's colours follow a kind only while it is still the
+  // content's at its index
+  {
+    const std::vector<Worldgen::WeatherEventKind> kinds = {
+        {.weight = 1.0f, .intensity_max = 0.5f},
+        {.weight = 3.0f, .intensity_min = 0.2f, .intensity_max = 0.9f}};
+    EventScheduleComponent schedule;
+    schedule.options_ = {{.weight_ = 1.0f, .intensity_max_ = 0.5f},
+                         {.weight_ = 3.0f, .intensity_min_ = 0.2f,
+                          .intensity_max_ = 0.9f}};
+    assert(ProcWorld::ContentKind(schedule, kinds, 0) &&
+           ProcWorld::ContentKind(schedule, kinds, 1));
+    schedule.options_.erase(schedule.options_.begin());  // the first removed
+    assert(!ProcWorld::ContentKind(schedule, kinds, 0) &&
+           !ProcWorld::ContentKind(schedule, kinds, 1));
+    schedule.options_.insert(schedule.options_.begin(), {.weight_ = 1.0f});
+    assert(!ProcWorld::ContentKind(schedule, kinds, 0) &&
+           ProcWorld::ContentKind(schedule, kinds, 1));
+    schedule.options_.push_back({});  // one added past the content's
+    assert(!ProcWorld::ContentKind(schedule, kinds, 2));
+  }
   std::cout << "Sky shell: passed\n";
 }
 
