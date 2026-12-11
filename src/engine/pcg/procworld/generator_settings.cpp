@@ -330,6 +330,9 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
   f.height_fade_rules =
       far_sky.value("height_fade_rules", f.height_fade_rules);
   f.system_light = far_sky.value("system_light", f.system_light);
+  planet.weather.kind_names =
+      read("weather", planet.weather)
+          .value("kind_names", planet.weather.kind_names);
   const nlohmann::json sky = read("sky", planet.sky);
   planet.sky.content_cover =
       sky.value("content_cover", planet.sky.content_cover);
@@ -408,6 +411,8 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       herds["creatures"] = _WriteCreatures(planet.herds.creatures);
       nlohmann::json sea = PCG::WriteStage(planet.sea);
       sea["water"] = _WriteWater(planet.sea.water);
+      nlohmann::json weather = PCG::WriteStage(planet.weather);
+      weather["kind_names"] = planet.weather.kind_names;
       nlohmann::json sky = PCG::WriteStage(planet.sky);
       sky["content_cover"] = planet.sky.content_cover;
       sky["content_cloud_layer"] = planet.sky.content_cloud_layer;
@@ -477,6 +482,7 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
                 {"objects", objects},
                 {"herds", herds},
                 {"sea", sea},
+                {"weather", weather},
                 {"sky", sky},
                 {"far_terrain", far_terrain},
                 {"far_sky", far_sky}}},

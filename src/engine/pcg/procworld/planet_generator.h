@@ -191,6 +191,14 @@ struct FarSkyStage : PCG::Stage {
   Worldgen::Colour system_light{1, 1, 1, 1};
 };
 
+// The planet's weather: a Weather entity on planets with a weather event
+// schedule, one kind per content kind, the kind under way and its intensity
+// the schedule's. Off: its Weather is turned off
+struct WeatherStage : PCG::Stage {
+  // The kinds' names, by index; past the end: "Kind n"
+  std::vector<std::string> kind_names;
+};
+
 // The planet's sky: a Sky Atmosphere and a Volumetric Cloud layer round its
 // centre, on an entity of their own. The planet sets their ground radius and,
 // when its content has any and content_cover is on, the cloud cover (and
@@ -348,6 +356,8 @@ public:
       return &herds;
     if (name == "sea")
       return &sea;
+    if (name == "weather")
+      return &weather;
     if (name == "sky")
       return &sky;
     if (name == "far_terrain")
@@ -367,6 +377,7 @@ public:
   // The game's herd level: 1
   HerdStage herds{{PCG::StageType::EntitySpawner, "Creatures", true, 1}};
   SeaStage sea{{PCG::StageType::Surface, "Sea"}};
+  WeatherStage weather{{PCG::StageType::EntitySpawner, "Weather"}};
   SkyStage sky{{PCG::StageType::EntitySpawner, "Sky"}};
   // The planet whole, as the reference game draws it from space: a sphere
   // 1 m under its radius (FarTerrainMaterial: tile 1 and the height cube's

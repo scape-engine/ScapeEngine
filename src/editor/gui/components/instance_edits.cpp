@@ -421,10 +421,13 @@ std::optional<SettingsTarget> _SettingsTarget(Entity entity) {
   const InspectableComponents::GeneratedOrigin origin =
       InspectableComponents::FindOrigin(entity);
   // The stages whose entity takes overrides
-  if (origin.volume == entt::null || origin.stage != "sky" ||
-      !ecs.Has<SkyAtmosphereComponent>(entity) ||
-      !ecs.Has<VolumetricCloudComponent>(entity) ||
-      !ecs.Has<HeightFogComponent>(entity))
+  const bool sky = origin.stage == "sky" &&
+                   ecs.Has<SkyAtmosphereComponent>(entity) &&
+                   ecs.Has<VolumetricCloudComponent>(entity) &&
+                   ecs.Has<HeightFogComponent>(entity);
+  const bool weather =
+      origin.stage == "weather" && ecs.Has<WeatherComponent>(entity);
+  if (origin.volume == entt::null || !(sky || weather))
     return std::nullopt;
   auto resource =
       EngineContext::resourceManager().GetResourceAs<PCG::GeneratorResource>(
@@ -459,9 +462,14 @@ void _ChangeSettings(const SettingsTarget& target,
 }  // namespace
 
 std::optional<nlohmann::json> Settings(Entity entity) {
-  if (!_SettingsTarget(entity))
+  const auto target = _SettingsTarget(entity);
+  if (!target)
     return std::nullopt;
   auto& ecs = ECS::Main();
+  // Its kinds' names only: the event under way is the schedule's
+  if (target->stage == "weather")
+    return nlohmann::json{
+        {"weather", {{"kinds_", ecs.Get<WeatherComponent>(entity).kinds_}}}};
   nlohmann::json settings = {
       {"atmosphere", ecs.Get<SkyAtmosphereComponent>(entity)},
       {"clouds", ecs.Get<VolumetricCloudComponent>(entity)},
@@ -498,7 +506,7 @@ void DrawSettingsOverrides(Entity entity) {
   ImGui::PushTextWrapPos(0.0f);
   ImGui::TextDisabled(
       "Edit its components: the edits are this planet's only, kept in its "
-      "generator's edits, over the defaults its Sky stage gives every planet");
+      "generator's edits, over the defaults its stage gives every planet");
   ImGui::PopTextWrapPos();
   IMComponents::KeyValue("Overrides", std::to_string(count));
   if (count == 0)
@@ -515,8 +523,19 @@ void DrawSettingsOverrides(Entity entity) {
           : nullptr;
   if (planet && IMComponents::ButtonBig(
                     "Make Defaults",
-                    "These edits become the Sky stage's defaults, for every "
+                    "These edits become the stage's defaults, for every "
                     "planet of its generator (its profile's, when saved)")) {
+    if (target->stage == "weather") {
+      const nlohmann::json& edits = layer->settings_.at(target->stage);
+      if (edits.contains("weather") && edits["weather"].contains("kinds_"))
+        planet->weather.kind_names =
+            edits["weather"]["kinds_"].get<std::vector<std::string>>();
+      _ChangeSettings(*target, [](nlohmann::json& overrides) {
+        overrides = nlohmann::json::object();
+      });
+      Runtime::Project().MarkSceneDirty();
+      return;
+    }
     nlohmann::json settings = {{"atmosphere", planet->sky.atmosphere},
                                {"clouds", planet->sky.clouds},
                                {"fog", planet->sky.fog_settings},

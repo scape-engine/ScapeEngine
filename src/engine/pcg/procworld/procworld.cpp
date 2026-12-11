@@ -166,6 +166,29 @@ glm::vec2 ShellBand(float altitude, float length, float scale) {
   return {altitude * scale, length * scale};
 }
 
+// The planet's Weather from its stage and the planet's edits: its kinds'
+// names; the event under way is the schedule's (Update)
+static void _SetWeather(ECS& ecs, Entity entity, const WeatherStage& stage,
+                        size_t kinds, const nlohmann::json* overrides) {
+  WeatherComponent& weather = ecs.Get<WeatherComponent>(entity);
+  weather.enabled_ = stage.enabled;
+  weather.kinds_.resize(kinds);
+  for (size_t i = 0; i < kinds; ++i)
+    weather.kinds_[i] = i < stage.kind_names.size()
+                            ? stage.kind_names[i]
+                            : "Kind " + std::to_string(i + 1);
+  if (overrides && overrides->contains("weather")) {
+    nlohmann::json settings = {{"weather", weather}};
+    settings.merge_patch(*overrides);
+    const int active = weather.active_;
+    const float intensity = weather.intensity_;
+    weather = settings["weather"].get<WeatherComponent>();
+    weather.kinds_.resize(kinds);
+    weather.active_ = active;
+    weather.intensity_ = intensity;
+  }
+}
+
 static void _SetSky(ECS& ecs, Entity sky, Entity weather,
                     const SkyStage& stage, float radius, float sea_level, float cover,
                     const Worldgen::CloudLayerHeights* layer,
@@ -1549,9 +1572,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
         auto [weather, weather_transform] =
             ecs.CreateEntity("Weather", volume);
         ecs.Add<ProceduralInstanceComponent>(weather, volume, "weather");
-        WeatherComponent& kinds = ecs.Add<WeatherComponent>(weather);
-        for (size_t i = 0; i < state.weather_event_kinds.kinds.size(); ++i)
-          kinds.kinds_.push_back("Kind " + std::to_string(i + 1));
+        ecs.Add<WeatherComponent>(weather);
         state.weather = weather;
       }
       // Its sky; the content's cloud cover when it has cloud ranges
@@ -1686,6 +1707,15 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
              fade);
   _ShowStage(ecs, state.atmosphere_shell,
              generator.far_sky.enabled && generator.far_sky.atmosphere, fade);
+  if (ecs.Reg().valid(state.weather)) {
+    const nlohmann::json* overrides = nullptr;
+    if (state.edits)
+      if (const auto it = state.edits->settings_.find("weather");
+          it != state.edits->settings_.end())
+        overrides = &it->second;
+    _SetWeather(ecs, state.weather, generator.weather,
+                state.weather_event_kinds.kinds.size(), overrides);
+  }
   if (ecs.Reg().valid(state.sky)) {
     const nlohmann::json* overrides = nullptr;
     if (state.edits)

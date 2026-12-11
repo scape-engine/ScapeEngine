@@ -488,6 +488,43 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                        "%)");
   }
 
+  if (_BeginStage(planet.weather, "weather", only, titled, nullptr, 0, 0,
+                  nullptr, false, changed)) {
+    // Applied as they are edited
+    ProcWorld::WeatherStage& weather = planet.weather;
+    IMComponents::Label(
+        "A Weather entity on planets with a weather event schedule, which "
+        "drives it; other systems link to it (the sky's Sky Weather)",
+        EditorColor::text_dim);
+    IMComponents::Label("Kind names, by the content's kinds' order; past "
+                        "the end: Kind n",
+                        EditorColor::text_dim);
+    size_t gone = weather.kind_names.size();
+    for (size_t i = 0; i < weather.kind_names.size(); ++i) {
+      ImGui::PushID(static_cast<int>(i));
+      IMComponents::InputText("Kind " + std::to_string(i + 1),
+                              weather.kind_names[i]);
+      ImGui::SameLine();
+      if (ImGui::SmallButton(ICON_FA_XMARK))
+        gone = i;
+      ImGui::PopID();
+    }
+    if (gone < weather.kind_names.size())
+      weather.kind_names.erase(weather.kind_names.begin() + gone);
+    if (ImGui::Button("Add Name"))
+      weather.kind_names.push_back(
+          "Kind " + std::to_string(weather.kind_names.size() + 1));
+    const Entity weather_entity = _StageEntity(planet, "weather");
+    IMComponents::BeginDisabledIf(weather_entity == entt::null,
+                                  "The planet has no Weather (no weather "
+                                  "schedule, or still loading)");
+    if (IMComponents::ButtonBig("Edit Weather",
+                                "Selects the planet's Weather entity: its "
+                                "kinds' names for this planet only"))
+      Runtime::State().SelectEntity(weather_entity);
+    IMComponents::EndDisabledIf();
+  }
+
   if (_BeginStage(planet.sky, "sky", only, titled, nullptr, 0, 0, nullptr,
                   false, changed)) {
     // How the stage makes each planet's sky; the sky's own settings are its
