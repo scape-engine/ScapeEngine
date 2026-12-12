@@ -1,5 +1,7 @@
 #include "image_loader.h"
 
+#include <unordered_map>
+
 #include <bimg/decode.h>
 #include <bx/allocator.h>
 #include <bx/math.h>
@@ -90,7 +92,19 @@ ImageData FromContainer(const std::string& file) {
 
 }  // namespace
 
+static std::unordered_map<std::string, ImageLoader::Maker>& _Makers() {
+  static std::unordered_map<std::string, ImageLoader::Maker> makers;
+  return makers;
+}
+
+void ImageLoader::SetMaker(const std::string& extension, Maker maker) {
+  _Makers()[extension] = std::move(maker);
+}
+
 ImageData ImageLoader::LoadFile(const std::filesystem::path& path, bool hdr) {
+  if (const auto it = _Makers().find(path.extension().string());
+      it != _Makers().end())
+    return it->second(path);
   int width{}, height{}, channels{};
   const std::string file = path.string();
 

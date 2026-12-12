@@ -3,6 +3,8 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
+#include <string>
 
 #include "engine/content/image_data.h"
 
@@ -20,6 +22,12 @@ public:
 
   // Encoded image in memory, e.g. embedded in a .glb
   static ImageData LoadMemory(const void* data, size_t size);
+
+  // Makes the images of files with `extension` (".texture") in place of
+  // decoding them: files that describe an image rather than hold one (the
+  // PCG's texture graphs). Set at start up, before any load
+  using Maker = std::function<ImageData(const std::filesystem::path&)>;
+  static void SetMaker(const std::string& extension, Maker maker);
 };
 
 }  // namespace Content

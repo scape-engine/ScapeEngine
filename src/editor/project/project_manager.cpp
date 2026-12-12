@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "editor/events.h"
+#include "engine/pcg/texture/texture_graph.h"
 #include "engine/content/io/json.h"
 #include "engine/context/engine_context.h"
 #include "engine/core/logger.h"
@@ -83,6 +84,7 @@ bool ProjectManager::Load(const std::filesystem::path& directory) {
   project_.path_ = directory;
   EngineContext::PCG().GetProcWorld().SetRoot(directory);
   EngineContext::PCG().GetProcModel().SetRoot(directory);
+  PCG::TextureGraph::SetRoot(directory);
 
   // Ensure project configuration is valid
   if (!EnsureConfig()) {

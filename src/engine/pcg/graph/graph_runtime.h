@@ -2,6 +2,7 @@
 #define GRAPH_RUNTIME_H
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <span>
 #include <utility>
@@ -95,6 +96,8 @@ public:
     unsigned int node_id;
     uint32_t type_id = 0;  // which Sample field it fills
     int layer = 0;         // Output Weight's
+    // Where its input's lanes are (a colour's four; a float's first)
+    std::array<uint16_t, 4> lanes{};
   };
 
   // Contains the data the program will modify while it runs
@@ -144,6 +147,22 @@ public:
   // Each position's sample, in batches of the state's buffer size
   void GenerateSet(State& state, std::span<const glm::vec2> positions,
                    std::span<Sample> out_samples) const;
+
+  // Runs over `positions` in batches of the state's buffer size, handing
+  // each batch to `take(first, count)` to read its outputs (OutputLane)
+  void Run(State& state, std::span<const glm::vec2> positions,
+           const std::function<void(size_t first, uint32_t count)>& take)
+      const;
+  unsigned int OutputCount() const { return program_.outputs_count; }
+  // Output `o`'s node type (what it outputs)
+  uint32_t OutputType(unsigned int o) const {
+    return program_.outputs[o].type_id;
+  }
+  // The batch's values of output `o`'s lane (a colour's 0 to 3)
+  const float* OutputLane(const State& state, unsigned int o,
+                          int lane) const {
+    return state.buffers_[program_.outputs[o].lanes[lane]].data;
+  }
 
   struct HeapResource {
     void* ptr;

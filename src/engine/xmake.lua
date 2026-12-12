@@ -69,6 +69,7 @@ add_files(
 	"pcg/constraints/constraint_system.cpp",
 	"pcg/terrain/*.cpp",
 	"pcg/graph/*.cpp",
+	"pcg/texture/*.cpp",
 	"pcg/procmodel/*.cpp",
 	"pcg/procmodel/descriptor/*.cpp",
 	"pcg/procmodel/model_graph/*.cpp",

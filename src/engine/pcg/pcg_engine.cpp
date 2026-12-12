@@ -1,5 +1,8 @@
 #include "pcg_engine.h"
 
+#include "engine/content/loaders/image_loader.h"
+#include "engine/pcg/texture/texture_graph.h"
+
 #include "engine/content/loaders/mesh_loader.h"
 #include "engine/context/engine_context.h"
 #include "engine/ecs/components/mesh_renderer_component.h"
@@ -15,6 +18,8 @@ void PCGEngine::Create() {
   // Initialize ProcGen systems
   procmodel_.Init();
   procworld_.Init();
+  // .texture assets load wherever images do
+  Content::ImageLoader::SetMaker(".texture", PCG::TextureGraph::LoadFile);
 
   // TODO:
   // procterrain_.Init();

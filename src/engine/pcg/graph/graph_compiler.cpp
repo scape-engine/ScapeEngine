@@ -97,8 +97,11 @@ bool IsNodeEquivalent(
     }
 
     if (input1.connections.empty()) {
+      const NodeType& type = NodeTypeDB::Instance().Get(node1.type_id);
       if (node1.default_inputs[input_index] !=
-          node2.default_inputs[input_index]) {
+              node2.default_inputs[input_index] ||
+          InputColour(node1, type, input_index) !=
+              InputColour(node2, type, input_index)) {
         return false;
       }
     } else {
@@ -318,6 +321,12 @@ CompilationResult ReduceConstants(ProgramGraph& graph,
         continue;
       }
 
+      // Skip nodes with colours (EvaluateSingleNode runs floats only)
+      if (node_type.input_lanes != node_type.inputs.size() ||
+          node_type.output_lanes != node_type.outputs.size()) {
+        continue;
+      }
+
       const CompilationResult eval_result =
           EvaluateSingleNode(node, node_type, output_values);
       if (!eval_result.success) {
@@ -335,6 +344,19 @@ CompilationResult ReduceConstants(ProgramGraph& graph,
         for (const ProgramGraph::PortLocation& dst_loc : output.connections) {
           ProgramGraph::Node& dst_node = graph.GetNode(dst_loc.node_id);
           dst_node.default_inputs[dst_loc.port_index] = value;
+          // Into a colour: grey, opaque
+          const NodeType& dst_type = type_db.Get(dst_node.type_id);
+          if (dst_type.inputs[dst_loc.port_index].type ==
+              NodeType::PortType::Colour) {
+            if (dst_node.default_colours.size() <= dst_loc.port_index) {
+              const size_t had = dst_node.default_colours.size();
+              dst_node.default_colours.resize(dst_type.inputs.size());
+              for (size_t i = had; i < dst_type.inputs.size(); ++i)
+                dst_node.default_colours[i] = dst_type.inputs[i].default_colour;
+            }
+            dst_node.default_colours[dst_loc.port_index] =
+                glm::vec4(value, value, value, 1.0f);
+          }
         }
       }
 

@@ -11,11 +11,14 @@
 #include <vector>
 
 #include "engine/math/curve.h"
+#include "engine/math/gradient.h"
 
 namespace PCG {
 
 // A node parameter's value (NodeType::Param::Type)
-using ParamValue = std::variant<float, int, bool, std::string, Math::Curve>;
+// (Enum, Text and File params hold a string; Colour a vec4)
+using ParamValue = std::variant<float, int, bool, std::string, Math::Curve,
+                                glm::vec4, Math::Gradient>;
 
 // Core data structure
 class ProgramGraph {
@@ -55,6 +58,9 @@ public:
     std::vector<Port> outputs;
     std::vector<ParamValue> params;
     std::vector<float> default_inputs;
+    // Colour inputs' values while unlinked, by input (InputColour); none
+    // past the end: the type's
+    std::vector<glm::vec4> default_colours;
     bool autoconnect_default_inputs = false;
 
     // ! not implemented

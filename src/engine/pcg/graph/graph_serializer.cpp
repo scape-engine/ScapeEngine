@@ -31,8 +31,15 @@ nlohmann::json GraphSerializer::ToJson(const ProgramGraph& graph) {
       const auto& param_def = type.params[i];
       const auto& param_val = node.params[i];
 
-      std::visit([&](auto&& val) { params_json[param_def.name] = val; },
-                 param_val);
+      std::visit(
+          [&](auto&& val) {
+            using T = std::decay_t<decltype(val)>;
+            if constexpr (std::is_same_v<T, glm::vec4>)
+              params_json[param_def.name] = {val.r, val.g, val.b, val.a};
+            else
+              params_json[param_def.name] = val;
+          },
+          param_val);
     }
     if (!params_json.empty()) {
       node_json["params"] = params_json;
@@ -49,6 +56,16 @@ nlohmann::json GraphSerializer::ToJson(const ProgramGraph& graph) {
     if (!defaults_json.empty()) {
       node_json["default_inputs"] = defaults_json;
     }
+    nlohmann::json colours_json = nlohmann::json::object();
+    for (size_t i = 0; i < type.inputs.size(); ++i) {
+      const glm::vec4 colour = InputColour(node, type, i);
+      if (type.inputs[i].type == NodeType::PortType::Colour &&
+          colour != type.inputs[i].default_colour)
+        colours_json[type.inputs[i].name] = {colour.r, colour.g, colour.b,
+                                             colour.a};
+    }
+    if (!colours_json.empty())
+      node_json["default_colours"] = colours_json;
 
     nodes_json[std::to_string(node.id)] = node_json;
   });
@@ -101,8 +118,10 @@ bool GraphSerializer::FromJson(const nlohmann::json& j,
       node->params.resize(type.params.size());
 
       // Initialize defaults
+      node->default_colours.resize(type.inputs.size());
       for (size_t i = 0; i < type.inputs.size(); ++i) {
         node->default_inputs[i] = type.inputs[i].default_value;
+        node->default_colours[i] = type.inputs[i].default_colour;
       }
       for (size_t i = 0; i < type.params.size(); ++i) {
         node->params[i] = type.params[i].default_value;
@@ -142,15 +161,36 @@ bool GraphSerializer::FromJson(const nlohmann::json& j,
                 node->params[i] = val.get<bool>();
                 break;
               case NodeType::Param::Type::Enum:
+              case NodeType::Param::Type::Text:
+              case NodeType::Param::Type::File:
                 node->params[i] = val.get<std::string>();
                 break;
               case NodeType::Param::Type::Curve:
                 node->params[i] = val.get<Math::Curve>();
                 break;
+              case NodeType::Param::Type::Colour:
+                node->params[i] = glm::vec4(val.at(0).get<float>(),
+                                            val.at(1).get<float>(),
+                                            val.at(2).get<float>(),
+                                            val.at(3).get<float>());
+                break;
+              case NodeType::Param::Type::Gradient:
+                node->params[i] = val.get<Math::Gradient>();
+                break;
             }
           }
         }
       }
+
+      if (node_json.contains("default_colours"))
+        for (size_t i = 0; i < type.inputs.size(); ++i)
+          if (const auto& c = node_json["default_colours"];
+              c.contains(type.inputs[i].name)) {
+            const auto& v = c[type.inputs[i].name];
+            node->default_colours[i] =
+                glm::vec4(v.at(0).get<float>(), v.at(1).get<float>(),
+                          v.at(2).get<float>(), v.at(3).get<float>());
+          }
 
       // Load default inputs
       if (node_json.contains("default_inputs")) {

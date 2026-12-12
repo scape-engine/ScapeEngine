@@ -9,6 +9,7 @@
 #include "nodes/noise.h"
 #include "nodes/outputs.h"
 #include "nodes/sdf.h"
+#include "nodes/texture.h"
 
 /*******************************************************************************
  * NODE TYPES
@@ -75,6 +76,10 @@ void NodeTypeDB::BuildLookupIndices() {
     for (uint32_t input_idx = 0; input_idx < t.inputs.size(); ++input_idx) {
       t.input_name_to_index[t.inputs[input_idx].name] = input_idx;
     }
+    for (const NodeType::Port& port : t.inputs)
+      t.input_lanes += port.Lanes();
+    for (const NodeType::Port& port : t.outputs)
+      t.output_lanes += port.Lanes();
   }
 }
 
@@ -137,6 +142,7 @@ void NodeTypeDB::RegisterAllNodes() {
   RegisterFilterNodes(types);
   RegisterCurveNodes(types);
   RegisterErosionNodes(types);
+  RegisterTextureNodes(types);
   // RegisterSdfNodes();
 }
 

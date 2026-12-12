@@ -163,6 +163,16 @@ CompilationResult GraphRuntime::Compile(const ProgramGraph& graph,
         assert(!node.params.empty());
         float value = std::get<float>(node.params[0]);
         addr = mem.AddConstant(value);
+      } else if (node.type_id ==
+                 static_cast<uint32_t>(NodeTypeID::ValueInput)) {
+        // Its value, set by whoever fills the graph's inputs
+        addr = mem.AddConstant(std::get<float>(node.params.at(1)));
+      } else if (node.type_id ==
+                 static_cast<uint32_t>(NodeTypeID::ColourInput)) {
+        const glm::vec4 colour = std::get<glm::vec4>(node.params.at(1));
+        addr = mem.AddConstant(colour.r);
+        for (int lane = 1; lane < 4; ++lane)
+          mem.AddConstant(colour[lane]);
       } else {
         // Check if there is a binding for this input type
         auto it = input_type_to_address.find(node.type_id);
@@ -179,42 +189,80 @@ CompilationResult GraphRuntime::Compile(const ProgramGraph& graph,
       continue;
     }
 
+    // Each input's lane addresses: linked, converted, or its default
+    std::vector<uint16_t> input_addresses;
+    for (size_t i = 0; i < node.inputs.size(); ++i) {
+      const ProgramGraph::Port& input = node.inputs[i];
+      const NodeType::PortType want = type.inputs[i].type;
+      if (input.connections.empty()) {
+        if (want == NodeType::PortType::Colour) {
+          const glm::vec4 colour = InputColour(node, type, i);
+          for (int lane = 0; lane < 4; ++lane)
+            input_addresses.push_back(mem.AddConstant(colour[lane]));
+        } else {
+          input_addresses.push_back(mem.AddConstant(node.default_inputs[i]));
+        }
+        continue;
+      }
+      const ProgramGraph::PortLocation& src = input.connections[0];
+      const auto it = port_to_address.find(MakePortKey(src.node_id, src.port_index));
+      assert(it != port_to_address.end());
+      const uint16_t from = it->second;
+      const ProgramGraph::Node& src_node = expanded_graph.GetNode(src.node_id);
+      const NodeType& src_type =
+          type_db.Get(static_cast<NodeTypeID>(src_node.type_id));
+      // An input node's port, else an output's
+      const NodeType::PortType have =
+          src.port_index < src_type.outputs.size()
+              ? src_type.outputs[src.port_index].type
+              : NodeType::PortType::Float;
+      if (want == have) {
+        for (uint32_t lane = 0; lane < type.inputs[i].Lanes(); ++lane)
+          input_addresses.push_back(static_cast<uint16_t>(from + lane));
+      } else if (want == NodeType::PortType::Colour) {
+        // Grey, opaque
+        input_addresses.insert(input_addresses.end(), {from, from, from});
+        input_addresses.push_back(mem.AddConstant(1.0f));
+      } else {
+        // Its luminance, worked out first
+        const uint16_t value = mem.AddVar();
+        ExecutionMap::OperationInfo convert;
+        convert.address = static_cast<uint16_t>(program_.operations.size());
+        program_.default_execution_map.operations.push_back(convert);
+        program_.operations.push_back(
+            static_cast<uint16_t>(NodeTypeID::ColourToValue));
+        for (uint16_t lane = 0; lane < 4; ++lane) {
+          program_.operations.push_back(static_cast<uint16_t>(from + lane));
+          program_.buffer_specs[from + lane].users_count++;
+        }
+        program_.operations.push_back(value);
+        program_.operations.push_back(0);  // no params
+        input_addresses.push_back(value);
+      }
+    }
+
     // Build operation entry
     ExecutionMap::OperationInfo op_info;
     op_info.address = static_cast<uint16_t>(program_.operations.size());
     program_.default_execution_map.operations.push_back(op_info);
 
-    // Encode: [type_id, input_count, input_addrs..., output_count,
-    // output_addrs...]
+    // Encode: [type_id, input lanes..., output lanes..., params]
     program_.operations.push_back(static_cast<uint16_t>(node.type_id));
-
-    // Encode input addresses
     const size_t inputs_at = program_.operations.size();
-    for (size_t i = 0; i < node.inputs.size(); ++i) {
-      const ProgramGraph::Port& input = node.inputs[i];
-      uint16_t addr;
-
-      if (input.connections.empty()) {
-        // Use default value as constant
-        addr = mem.AddConstant(node.default_inputs[i]);
-      } else {
-        // Connected: lookup source address
-        const ProgramGraph::PortLocation& src = input.connections[0];
-        uint64_t key = MakePortKey(src.node_id, src.port_index);
-        auto it = port_to_address.find(key);
-        assert(it != port_to_address.end());
-        addr = it->second;
-      }
-
+    for (const uint16_t addr : input_addresses) {
       program_.operations.push_back(addr);
       program_.buffer_specs[addr].users_count++;
     }
 
-    // Allocate and encode output addresses
+    // Allocate and encode output lanes, each port's side by side
     for (size_t i = 0; i < node.outputs.size(); ++i) {
+      const uint32_t lanes =
+          i < type.outputs.size() ? type.outputs[i].Lanes() : 1;
       uint16_t addr = mem.AddVar();
       port_to_address[MakePortKey(node_id, static_cast<uint32_t>(i))] = addr;
       program_.operations.push_back(addr);
+      for (uint32_t lane = 1; lane < lanes; ++lane)
+        program_.operations.push_back(mem.AddVar());
     }
 
     // Compile params into operations array
@@ -250,6 +298,8 @@ CompilationResult GraphRuntime::Compile(const ProgramGraph& graph,
       // Output reads its first input: linked, or its default value
       assert(!node.inputs.empty());
       out_info.buffer_address = program_.operations[inputs_at];
+      for (uint32_t lane = 0; lane < type.inputs[0].Lanes(); ++lane)
+        out_info.lanes[lane] = program_.operations[inputs_at + lane];
       program_.outputs_count++;
       // It has no outputs of its own: its port 0 is what it outputs
       port_to_address[MakePortKey(node_id, 0)] = out_info.buffer_address;
@@ -353,39 +403,7 @@ void GraphRuntime::GenerateSingle(State& state, glm::vec2 position,
 void GraphRuntime::GenerateSet(State& state,
                                std::span<const glm::vec2> positions,
                                std::span<Sample> out_samples) const {
-  const NodeTypeDB& type_db = NodeTypeDB::Instance();
-  const std::span<const uint16_t> operations(program_.operations);
-  const size_t batch = std::max(state.buffer_size_, 1u);
-  for (size_t first = 0; first < positions.size(); first += batch) {
-    const uint32_t count =
-        static_cast<uint32_t>(std::min(batch, positions.size() - first));
-
-    // Set input bindings by what they hold
-    for (const InputInfo& input : program_.inputs) {
-      const bool y =
-          input.type_id == static_cast<uint32_t>(NodeTypeID::InputY);
-      float* data = state.buffers_[input.buffer_address].data;
-      for (uint32_t s = 0; s < count; ++s)
-        data[s] = y ? positions[first + s].y : positions[first + s].x;
-    }
-
-    // Each operation over the batch: [type, inputs..., outputs..., params]
-    for (const auto& op_info : program_.default_execution_map.operations) {
-      unsigned int pc = op_info.address;
-      const NodeType& type =
-          type_db.Get(static_cast<NodeTypeID>(operations[pc++]));
-      const auto inputs = operations.subspan(pc, type.inputs.size());
-      pc += static_cast<unsigned int>(type.inputs.size());
-      const auto outputs = operations.subspan(pc, type.outputs.size());
-      pc += static_cast<unsigned int>(type.outputs.size());
-      const std::span<const uint8_t> params = ReadParams(operations, pc);
-      if (type.process_buffer_func != nullptr) {
-        ProcessContext ctx(inputs, outputs, params, state.buffers_,
-                           state.resources, count);
-        type.process_buffer_func(ctx);
-      }
-    }
-
+  Run(state, positions, [&](size_t first, uint32_t count) {
     // Each output into its field of the samples
     for (unsigned int o = 0; o < program_.outputs_count; ++o) {
       const OutputInfo& output = program_.outputs[o];
@@ -403,6 +421,47 @@ void GraphRuntime::GenerateSet(State& state,
           sample.weights[output.layer] = data[s];
       }
     }
+  });
+}
+
+void GraphRuntime::Run(
+    State& state, std::span<const glm::vec2> positions,
+    const std::function<void(size_t first, uint32_t count)>& take) const {
+  const NodeTypeDB& type_db = NodeTypeDB::Instance();
+  const std::span<const uint16_t> operations(program_.operations);
+  const size_t batch = std::max(state.buffer_size_, 1u);
+  for (size_t first = 0; first < positions.size(); first += batch) {
+    const uint32_t count =
+        static_cast<uint32_t>(std::min(batch, positions.size() - first));
+
+    // Set input bindings by what they hold
+    for (const InputInfo& input : program_.inputs) {
+      const bool y =
+          input.type_id == static_cast<uint32_t>(NodeTypeID::InputY);
+      float* data = state.buffers_[input.buffer_address].data;
+      for (uint32_t s = 0; s < count; ++s)
+        data[s] = y ? positions[first + s].y : positions[first + s].x;
+    }
+
+    // Each operation over the batch: [type, input lanes..., output
+    // lanes..., params]
+    for (const auto& op_info : program_.default_execution_map.operations) {
+      unsigned int pc = op_info.address;
+      const NodeType& type =
+          type_db.Get(static_cast<NodeTypeID>(operations[pc++]));
+      const auto inputs = operations.subspan(pc, type.input_lanes);
+      pc += type.input_lanes;
+      const auto outputs = operations.subspan(pc, type.output_lanes);
+      pc += type.output_lanes;
+      const std::span<const uint8_t> params = ReadParams(operations, pc);
+      if (type.process_buffer_func != nullptr) {
+        ProcessContext ctx(inputs, outputs, params, state.buffers_,
+                           state.resources, count);
+        type.process_buffer_func(ctx);
+      }
+    }
+
+    take(first, count);
   }
 }
 

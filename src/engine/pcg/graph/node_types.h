@@ -24,23 +24,39 @@ enum class Category {
   NOISE,
   FILTER,
   EROSION,
+  TEXTURE,  // colours, patterns and images: a texture graph's (TextureGraph)
   UTILITY,
   COUNT  // ! check if this should be here
 };
 
 struct NodeType {
+  // What a port carries: one float, or a colour as four (r, g, b, a). The
+  // runtime keeps a colour as four float lanes, side by side. A float into
+  // a colour gives grey (alpha 1), a colour into a float its luminance
+  enum class PortType { Float, Colour };
   struct Port {
     std::string name;
     float default_value = 0.0f;
+    PortType type = PortType::Float;
+    glm::vec4 default_colour{0.0f, 0.0f, 0.0f, 1.0f};
 
     // For auto-connecting unconnected inputs to X/Y/Z
     // TODO: AutoConnect auto_connect = AutoConnect::None;
     Port(std::string p_name, float p_default = 0.0f)
         : name(std::move(p_name)), default_value(p_default) {}
+    Port(std::string p_name, glm::vec4 p_colour)
+        : name(std::move(p_name)),
+          type(PortType::Colour),
+          default_colour(p_colour) {}
+
+    uint32_t Lanes() const { return type == PortType::Colour ? 4 : 1; }
   };
 
   struct Param {
-    enum class Type { Float, Int, Enum, Bool, Curve };
+    // Text: free text; File: a path, project-relative in the asset (made
+    // absolute before a texture graph compiles, TextureGraph)
+    enum class Type { Float, Int, Enum, Bool, Curve, Colour, Gradient, Text,
+                      File };
     std::string name;
     Type type;
     ParamValue default_value;
@@ -58,6 +74,9 @@ struct NodeType {
   std::vector<Param> params;
 
   // Lookup maps - populated by NodeTypeDB after registration
+  // The float lanes of all its inputs and outputs (a colour's four)
+  uint32_t input_lanes = 0;
+  uint32_t output_lanes = 0;
   std::unordered_map<std::string, uint32_t> param_name_to_index;
   std::unordered_map<std::string, uint32_t> input_name_to_index;
 
@@ -138,6 +157,26 @@ enum class NodeTypeID : uint32_t {
   Preview,  // SDF preview node
   Comment,
 
+  // Texture: a texture graph's (TextureGraph), X and Y its UV
+  OutputColour,
+  ValueInput,   // an exposed value, by name (TextureGraph's inputs)
+  ColourInput,  // an exposed colour, by name
+  RGB,
+  SeparateColour,
+  CombineColour,
+  ColourRamp,
+  MixColour,
+  HSV,
+  InvertColour,
+  UVTransform,
+  Checker,
+  Brick,
+  GradientTexture,
+  Wave,
+  ImageSample,
+  LayeredTexture,  // worldgen's layered procedural texture
+  ColourToValue,   // a colour's luminance (also where one links to a float)
+
   COUNT
 };
 
@@ -176,6 +215,13 @@ private:
   std::array<NodeType, static_cast<size_t>(NodeTypeID::COUNT)> _types;
   std::unordered_map<std::string, NodeTypeID> _name_to_id;
 };
+
+// Input `i`'s colour while unlinked: the node's, else its type's
+inline glm::vec4 InputColour(const ProgramGraph::Node& node,
+                             const NodeType& type, size_t i) {
+  return i < node.default_colours.size() ? node.default_colours[i]
+                                         : type.inputs[i].default_colour;
+}
 
 }  // namespace PCG
 

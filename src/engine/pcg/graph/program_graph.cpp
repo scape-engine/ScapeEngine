@@ -191,6 +191,7 @@ void ProgramGraph::CopyFrom(const ProgramGraph& other) {
     dst_node->gui_size = src_node->gui_size;
     dst_node->params = src_node->params;
     dst_node->default_inputs = src_node->default_inputs;
+    dst_node->default_colours = src_node->default_colours;
     dst_node->autoconnect_default_inputs = src_node->autoconnect_default_inputs;
 
     // Copy port structure without connections
