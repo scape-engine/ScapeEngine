@@ -530,6 +530,7 @@ void TestTextureGraph();
 void TestShaderGraph();
 void TestSuperFormula();
 void TestTileSolver();
+void TestPartGrammar();
 void TestVolumetricClouds();
 void TestDrawSettings();
 void TestJobs();
@@ -568,6 +569,7 @@ int main(int argc, char** argv) {
   Tests::TestShaderGraph();
   Tests::TestSuperFormula();
   Tests::TestTileSolver();
+  Tests::TestPartGrammar();
   Tests::TestVolumetricClouds();
   Tests::TestDrawSettings();
   Tests::TestSkyShell();

@@ -4,6 +4,7 @@
 
 #include "engine/pcg/graph/generator_graph.h"
 #include "engine/pcg/points/spawner_generator.h"
+#include "engine/pcg/points/part_grammar_source.h"
 #include "engine/pcg/points/tile_solver_source.h"
 #include "engine/pcg/procworld/fleet_source.h"
 #include "engine/pcg/procworld/planet_generator.h"
@@ -700,6 +701,8 @@ std::unique_ptr<PCG::PointSource> CreatePointSource(const nlohmann::json& in) {
     source = std::make_unique<FleetSource>();
   else if (type == "TileSolver")
     source = std::make_unique<PCG::TileSolverSource>();
+  else if (type == "PartGrammar")
+    source = std::make_unique<PCG::PartGrammarSource>();
   else
     return nullptr;
   source->Read(in);

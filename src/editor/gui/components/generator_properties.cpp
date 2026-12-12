@@ -32,6 +32,7 @@
 #include "engine/pcg/generator_resource.h"
 #include "engine/pcg/graph/generator_graph.h"
 #include "engine/pcg/points/spawner_generator.h"
+#include "engine/pcg/points/part_grammar_source.h"
 #include "engine/pcg/points/tile_solver_source.h"
 #include "engine/pcg/procworld/generator_settings.h"
 #include "engine/pcg/procworld/fleet_source.h"
@@ -1504,9 +1505,9 @@ void DrawStage(ResourceID id, const std::string& stage) {
 
 static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
   static const char* const types[] = {"Grid", "StarSystem", "Fleet",
-                                      "TileSolver"};
+                                      "TileSolver", "PartGrammar"};
   static const char* const names[] = {"Grid", "Star System", "Fleet",
-                                      "Tile Solver"};
+                                      "Tile Solver", "Part Grammar"};
   int type = static_cast<int>(
       std::find(std::begin(types), std::end(types), spawner.source->Type()) -
       std::begin(types));
@@ -1515,9 +1516,9 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
   if (IMComponents::Choice("Source", type, names, IM_ARRAYSIZE(types),
                            "Where the points come from")) {
     spawner.source = ProcWorld::CreatePointSource({{"type", types[type]}});
-    // A fleet's and a tile solver's points name their models: instanced by
-    // them, unless a model is chosen already
-    if ((type == 2 || type == 3) && spawner.model_attribute.empty()) {
+    // A fleet's, a tile solver's and a part grammar's points name their
+    // models: instanced by them, unless a model is chosen already
+    if (type >= 2 && spawner.model_attribute.empty()) {
       spawner.output = PCG::SpawnOutput::Instances;
       spawner.model.clear();
       spawner.model_attribute = "model";
@@ -1657,6 +1658,32 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
     changed |= IMComponents::Slider(
         "Attempts", tiles->attempts, 1, 100,
         "Fresh starts after a dead end before giving up");
+  } else if (auto* parts = dynamic_cast<PCG::PartGrammarSource*>(
+                 spawner.source.get())) {
+    static const IMComponents::AssetKind kGrammar = {
+        "Part Grammar", ICON_FA_SITEMAP, {".partgrammar"}};
+    changed |= _Path("Part Grammar", parts->grammar,
+                     "The parts and the rules they grow by (.partgrammar)",
+                     kGrammar);
+    if (parts->grammar.empty()) {
+      if (IMComponents::HelpBox("Choose a part grammar, or make a new one",
+                                IMComponents::Message::Info,
+                                "New Part Grammar")) {
+        parts->grammar = AssetTemplates::Create(
+            *AssetTemplates::Find("Part Grammar"),
+            Runtime::Project().AbsolutePath("grammars"));
+        if (!parts->grammar.empty()) {
+          changed = true;
+          EditorEvents::open_part_grammar(parts->grammar);
+        }
+      }
+    } else if (ImGui::Button(ICON_FA_PEN " Edit Part Grammar")) {
+      EditorEvents::open_part_grammar(parts->grammar);
+    }
+    changed |= _Seed(parts->seed);
+    changed |= IMComponents::Slider(
+        "Attempts", parts->attempts, 1, 100,
+        "Fresh starts when a build falls short of an At Least count");
   } else if (auto* fleet = dynamic_cast<ProcWorld::FleetSource*>(
                  spawner.source.get())) {
     changed |= _Path("Content", fleet->content_path,
