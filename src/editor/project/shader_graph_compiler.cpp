@@ -27,7 +27,7 @@ std::string _Read(const fs::path& file) {
 
 }  // namespace
 
-bool Compile(const std::string& fragment,
+bool Compile(const PCG::ShaderGraph::Code& code,
              std::map<std::string, std::vector<uint8_t>>& shaders,
              std::string& error) {
   shaders.clear();
@@ -51,17 +51,22 @@ bool Compile(const std::string& fragment,
   const fs::path folder = fs::temp_directory_path(ec) / "scape_shader_graph" /
                           std::to_string(++jobs);
   fs::create_directories(folder, ec);
-  const fs::path source = folder / "fs_graph.sc";
-  std::ofstream(source, std::ios::binary) << fragment;
-
   bool made = true;
+  for (const PCG::ShaderGraph::Stage& stage : PCG::ShaderGraph::kStages)
   for (const PCG::ShaderGraph::Backend& backend : PCG::ShaderGraph::kBackends) {
 #ifndef _WIN32
     if (std::string_view(backend.platform) == "windows")
       continue;
 #endif
-    const fs::path out = folder / (std::string(backend.folder) + ".bin");
-    const fs::path log = folder / (std::string(backend.folder) + ".log");
+    if (!made)
+      break;
+    const fs::path source = folder / ("fs_graph" + std::string(stage.suffix) +
+                                      ".sc");
+    if (!fs::exists(source))
+      std::ofstream(source, std::ios::binary) << code.*stage.source;
+    const std::string key = std::string(backend.folder) + stage.suffix;
+    const fs::path out = folder / (key + ".bin");
+    const fs::path log = folder / (key + ".log");
     fs::remove(out, ec);
     std::string command =
         _Quote(shaderc) + " --platform " + backend.platform +
@@ -70,7 +75,7 @@ bool Compile(const std::string& fragment,
         _Quote(include / "bgfx_utils" / "src") + " -i " +
         _Quote(include / "shaders" / "materials") + " -f " + _Quote(source) +
         " -o " + _Quote(out) + " --varyingdef " +
-        _Quote(include / "shaders" / "varying_materials.def.sc") + " > " +
+        _Quote(include / "shaders" / stage.varying) + " > " +
         _Quote(log) + " 2>&1";
 #ifdef _WIN32
     // cmd drops the outer quotes of a command that starts with one
@@ -83,11 +88,11 @@ bool Compile(const std::string& fragment,
       std::string words = _Read(log);
       if (words.size() > 1500)
         words = "..." + words.substr(words.size() - 1500);
-      error = std::string(backend.folder) + ": " + words;
+      error = key + ": " + words;
       made = false;
       break;
     }
-    shaders[backend.folder] = std::vector<uint8_t>(bytes.begin(), bytes.end());
+    shaders[key] = std::vector<uint8_t>(bytes.begin(), bytes.end());
   }
   fs::remove_all(folder, ec);
   if (!made)

@@ -196,5 +196,9 @@ uint32_t MaterialAsset::GetIcon() const {
 std::vector<PreviewMesh> MaterialAsset::PreviewMeshes() {
   if (!sphere_)
     sphere_ = std::make_unique<Mesh>(Shapes::SphereData());
-  return {{sphere_.get(), glm::mat4(1.0f), data_.base_color}};
+  // Drawn as the asset, as saved (each edit saves once it ends)
+  return {{sphere_.get(), glm::mat4(1.0f), data_.base_color,
+           BGFX_INVALID_HANDLE,
+           MaterialLibrary::Instance().Get(_Root(),
+                                           GetPath().generic_string())}};
 }

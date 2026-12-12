@@ -651,6 +651,15 @@ Content::MaterialBlend DrawList::BlendOf(MaterialHandle material) {
   return found ? found->blend : Content::MaterialBlend::Opaque;
 }
 
+bool DrawList::DrawsDepth(MaterialHandle material, bool shadow) {
+  const Material* found = MaterialRegistry::Instance().Get(material);
+  if (!found || found->blend == Content::MaterialBlend::Opaque)
+    return true;
+  return found->blend == Content::MaterialBlend::Mask &&
+         bgfx::isValid(shadow ? found->shadow_program
+                              : found->pre_pass_program);
+}
+
 bool DrawList::Mirrored(const glm::mat4& model) {
   return glm::determinant(glm::mat3(model)) < 0.0f;
 }

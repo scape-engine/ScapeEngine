@@ -895,7 +895,7 @@ void SceneViewPipeline::RenderShadowNode(const Node::Context& context) {
   // Render all meshes to shadow map: write depth, cull back faces
   const uint64_t state = BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_LESS;
   for (const DrawList::Batch& batch : shadow_draws_.batches) {
-    if (DrawList::BlendOf(batch.material) != Content::MaterialBlend::Opaque)
+    if (!DrawList::DrawsDepth(batch.material, true))
       continue;
     DrawList::Bind(batch);
     bgfx::setState(state | DrawList::Cull(batch.material, batch.mirrored));

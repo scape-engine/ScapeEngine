@@ -19,6 +19,7 @@
 #include "editor/project/shader_graph_compiler.h"
 #include "engine/pcg/graph/graph_serializer.h"
 #include "engine/pcg/texture/shader_graph.h"
+#include "engine/renderer/material/shader_graph_material.h"
 #include "engine/pcg/texture/texture_graph.h"
 #include "engine/renderer/material/material_library.h"
 #include "engine/renderer/model/mesh.h"
@@ -83,7 +84,7 @@ public:
       mesh = std::make_unique<Mesh>(shape_ == Shape::Sphere ? Shapes::SphereData()
                                     : shape_ == Shape::Cube ? Shapes::CubeData()
                                                             : Shapes::PlaneData());
-    return {{mesh.get(), glm::mat4(1.0f), glm::vec4(1.0f), texture}};
+    return {{mesh.get(), glm::mat4(1.0f), glm::vec4(1.0f), texture, material}};
   }
 
   void RenderPreviewButtons(AssetPreview& preview) override {
@@ -96,6 +97,7 @@ public:
   }
 
   bgfx::TextureHandle texture = BGFX_INVALID_HANDLE;
+  MaterialHandle material = INVALID_MATERIAL;  // drawn with, when valid
 
 private:
   Shape shape_ = Shape::Sphere;
@@ -158,6 +160,7 @@ void TextureEditor::Open(const std::string& texture) {
   }
   path_ = texture;
   shader_ = shader;
+  shape_material_stale_ = true;
   checked_version_ = UINT64_MAX;
   shaders_error_.clear();
   width_ = asset.width;
@@ -198,7 +201,7 @@ bool TextureEditor::Save() {
     PCG::ShaderGraph::Code code;
     std::string why;
     if (PCG::ShaderGraph::Generate(view_.Graph(), code, why))
-      MakeShaders(path_, code.fragment);
+      MakeShaders(path_, code);
     else
       shaders_error_ = "Saved without shaders: " + why;
     return true;
@@ -224,16 +227,16 @@ bool TextureEditor::Save() {
 }
 
 void TextureEditor::MakeShaders(const std::string& path,
-                                const std::string& fragment) {
+                                const PCG::ShaderGraph::Code& code) {
   if (making_.valid()) {
     waiting_path_ = path;
-    waiting_fragment_ = fragment;
+    waiting_code_ = code;
     return;
   }
-  making_ = std::async(std::launch::async, [path, fragment] {
+  making_ = std::async(std::launch::async, [path, code] {
     Shaders shaders;
     shaders.path = path;
-    ShaderGraphCompiler::Compile(fragment, shaders.made, shaders.error);
+    ShaderGraphCompiler::Compile(code, shaders.made, shaders.error);
     return shaders;
   });
 }
@@ -246,7 +249,7 @@ void TextureEditor::PollShaders() {
   if (!waiting_path_.empty()) {
     // Saved again meanwhile: these are old
     MakeShaders(std::exchange(waiting_path_, {}),
-                std::exchange(waiting_fragment_, {}));
+                std::exchange(waiting_code_, {}));
     return;
   }
   const bool open = shaders.path == path_;
@@ -269,6 +272,23 @@ void TextureEditor::PollShaders() {
   if (!Content::WriteJsonFile(file.string(), PCG::ShaderGraph::Write(asset)))
     return;
   MaterialLibrary::Instance().ReloadAll(Runtime::Project().AbsolutePath(""));
+  shape_material_stale_ = true;
+}
+
+MaterialHandle TextureEditor::ShapeMaterial() {
+  if (!shader_)
+    return INVALID_MATERIAL;
+  if (std::exchange(shape_material_stale_, false)) {
+    MaterialRegistry& registry = MaterialRegistry::Instance();
+    registry.Unregister(shape_material_);
+    shape_material_ = INVALID_MATERIAL;
+    Content::MaterialData data;
+    data.name = path_;
+    data.shader_graph = Runtime::Project().AbsolutePath(path_).string();
+    if (std::optional<Material> material = ShaderGraphMaterial::Build(data))
+      shape_material_ = registry.Register(std::move(*material));
+  }
+  return shape_material_;
 }
 
 void TextureEditor::RenderProperties() {
@@ -454,7 +474,9 @@ void TextureEditor::DrawPreview() {
     ImGui::Image(preview_.Id(),
                  ImVec2(side, side * float(height_) / float(width_)));
   } else {
+    // The real shader once saved and made, the baked base colour till then
     item_->texture = shape_texture_.Handle();
+    item_->material = ShapeMaterial();
     shape_view_.RenderView(*item_,
                            ImVec2(side, side + ImGui::GetFrameHeight() * 2.0f));
   }

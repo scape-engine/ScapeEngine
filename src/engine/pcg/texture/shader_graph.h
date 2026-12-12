@@ -32,6 +32,9 @@ struct Sampler {
   bool repeat = true;
   bool linear = true;  // filtered, else the nearest texel
   bool srgb = true;
+  // No file: OpenSimplex2S's table for `seed` (Table2D), made by the material
+  bool table = false;
+  int seed = 0;
 };
 
 // An exposed input: uniform u_graphInput<k>, its value in x (Value Input)
@@ -44,6 +47,10 @@ struct Input {
 
 struct Code {
   std::string fragment;  // the .sc source, beside fs_lit.sc's includes
+  // A masked material's depth passes, cut out by its alpha (with
+  // vs_pre_pass_masked_instanced and vs_shadow_masked_instanced)
+  std::string pre_pass;
+  std::string shadow;
   std::vector<Sampler> samplers;
   std::vector<Input> inputs;  // in uniform order
 };
@@ -65,13 +72,26 @@ inline constexpr Backend kBackends[] = {{"dx11", "windows", "s_5_0"},
                                         {"spirv", "linux", "spirv"},
                                         {"metal", "osx", "metal"}};
 
+// The shaders a graph makes: their key's suffix after the folder, their
+// varyings file (beside fs_lit.sc's) and their source
+struct Stage {
+  const char* suffix;
+  const char* varying;
+  std::string Code::* source;
+};
+inline const Stage kStages[] = {
+    {"", "varying_materials.def.sc", &Code::fragment},
+    {".pre_pass", "varying_pre_pass.def.sc", &Code::pre_pass},
+    {".shadow", "varying_shadow.def.sc", &Code::shadow}};
+
 // A .shadergraph file: {"version": 1, "graph": the graph (GraphSerializer's
-// JSON), "shaders": {folder: shaderc's output, base64}}. The shaders are
+// JSON), "shaders": {folder + stage suffix: shaderc's output, base64}}. The shaders are
 // made on save in the editor, which has shaderc; whatever draws it only
 // reads them
 struct Asset {
   nlohmann::json graph;
-  std::map<std::string, std::vector<uint8_t>> shaders;  // by folder
+  // By folder and stage ("dx11", "dx11.pre_pass", ...)
+  std::map<std::string, std::vector<uint8_t>> shaders;
 };
 nlohmann::json Write(const Asset& asset);
 // False when it isn't a shader graph's

@@ -8,6 +8,7 @@
 #include "engine/content/io/json.h"
 #include "engine/context/engine_context.h"
 #include "engine/core/logger.h"
+#include "engine/math/noise/OpenSimplex2S.hpp"
 #include "engine/pcg/graph/graph_serializer.h"
 #include "engine/pcg/texture/shader_graph.h"
 #include "engine/pcg/texture/texture_graph.h"
@@ -20,11 +21,16 @@ namespace {
 // A file's programs, made again when its shader's bytes change; the
 // fragment shader shared by the three, the vertex shaders ShaderManager's
 struct Programs {
-  std::vector<uint8_t> bytes;
+  std::vector<uint8_t> bytes, pre_pass_bytes, shadow_bytes;
   bgfx::ShaderHandle fragment = BGFX_INVALID_HANDLE;
+  bgfx::ShaderHandle pre_pass_fragment = BGFX_INVALID_HANDLE;
+  bgfx::ShaderHandle shadow_fragment = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle plain = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle instanced = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle skinned = BGFX_INVALID_HANDLE;
+  // A masked material's cut-outs (invalid: none in the file)
+  bgfx::ProgramHandle pre_pass = BGFX_INVALID_HANDLE;
+  bgfx::ProgramHandle shadow = BGFX_INVALID_HANDLE;
 };
 
 std::unordered_map<std::string, Programs>& _Cache() {
@@ -33,34 +39,68 @@ std::unordered_map<std::string, Programs>& _Cache() {
 }
 
 void _Destroy(Programs& p) {
-  for (bgfx::ProgramHandle* program : {&p.plain, &p.instanced, &p.skinned})
+  for (bgfx::ProgramHandle* program :
+       {&p.plain, &p.instanced, &p.skinned, &p.pre_pass, &p.shadow})
     if (bgfx::isValid(*program))
       bgfx::destroy(*program);
-  if (bgfx::isValid(p.fragment))
-    bgfx::destroy(p.fragment);
+  for (bgfx::ShaderHandle* shader :
+       {&p.fragment, &p.pre_pass_fragment, &p.shadow_fragment})
+    if (bgfx::isValid(*shader))
+      bgfx::destroy(*shader);
   p = {};
 }
 
+// `bytes` as a shader; invalid when empty
+bgfx::ShaderHandle _Shader(const std::vector<uint8_t>& bytes) {
+  return bytes.empty() ? bgfx::ShaderHandle BGFX_INVALID_HANDLE
+                       : bgfx::createShader(bgfx::copy(
+                             bytes.data(), static_cast<uint32_t>(bytes.size())));
+}
+
+bgfx::ProgramHandle _Program(const char* vertex, bgfx::ShaderHandle fragment) {
+  const bgfx::ShaderHandle vs = ShaderManager::LoadShader(vertex);
+  return bgfx::isValid(vs) && bgfx::isValid(fragment)
+             ? bgfx::createProgram(vs, fragment, false)
+             : bgfx::ProgramHandle BGFX_INVALID_HANDLE;
+}
+
 const Programs& _Make(const std::string& file,
-                      const std::vector<uint8_t>& bytes) {
+                      const std::vector<uint8_t>& bytes,
+                      const std::vector<uint8_t>& pre_pass,
+                      const std::vector<uint8_t>& shadow) {
   Programs& p = _Cache()[file];
-  if (p.bytes == bytes && bgfx::isValid(p.fragment))
+  if (p.bytes == bytes && p.pre_pass_bytes == pre_pass &&
+      p.shadow_bytes == shadow && bgfx::isValid(p.fragment))
     return p;
   _Destroy(p);
   p.bytes = bytes;
-  p.fragment = bgfx::createShader(
-      bgfx::copy(bytes.data(), static_cast<uint32_t>(bytes.size())));
-  if (!bgfx::isValid(p.fragment))
-    return p;
-  const auto program = [&](const char* vertex) {
-    const bgfx::ShaderHandle vs = ShaderManager::LoadShader(vertex);
-    return bgfx::isValid(vs) ? bgfx::createProgram(vs, p.fragment, false)
-                             : bgfx::ProgramHandle BGFX_INVALID_HANDLE;
-  };
-  p.plain = program("vs_lit.bin");
-  p.instanced = program("vs_lit_instanced.bin");
-  p.skinned = program("vs_lit_skinned.bin");
+  p.pre_pass_bytes = pre_pass;
+  p.shadow_bytes = shadow;
+  p.fragment = _Shader(bytes);
+  p.plain = _Program("vs_lit.bin", p.fragment);
+  p.instanced = _Program("vs_lit_instanced.bin", p.fragment);
+  p.skinned = _Program("vs_lit_skinned.bin", p.fragment);
+  p.pre_pass_fragment = _Shader(pre_pass);
+  p.pre_pass = _Program("vs_pre_pass_masked_instanced.bin", p.pre_pass_fragment);
+  p.shadow_fragment = _Shader(shadow);
+  p.shadow = _Program("vs_shadow_masked_instanced.bin", p.shadow_fragment);
   return p;
+}
+
+// OpenSimplex2S's tables for a seed (Table2D), one texture per seed
+// for every graph that reads it
+bgfx::TextureHandle _SimplexTable(int seed) {
+  static std::unordered_map<int, bgfx::TextureHandle> tables;
+  bgfx::TextureHandle& table = tables[seed];
+  if (!bgfx::isValid(table)) {
+    std::vector<float> rgba(2048 * 4);
+    OpenSimplex2S(seed).Table2D(rgba.data());
+    table = bgfx::createTexture2D(
+        2048, 1, false, 1, bgfx::TextureFormat::RGBA32F,
+        BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP,
+        bgfx::copy(rgba.data(), static_cast<uint32_t>(rgba.size() * 4)));
+  }
+  return table;
 }
 
 }  // namespace
@@ -91,7 +131,12 @@ std::optional<Material> ShaderGraphMaterial::Build(
   const auto shader = asset.shaders.find(folder);
   if (shader == asset.shaders.end() || shader->second.empty())
     return fail("no " + folder + " shader (save it in the editor)");
-  const Programs& programs = _Make(data.shader_graph, shader->second);
+  const auto stage = [&](const char* suffix) {
+    const auto it = asset.shaders.find(folder + suffix);
+    return it != asset.shaders.end() ? it->second : std::vector<uint8_t>();
+  };
+  const Programs& programs = _Make(data.shader_graph, shader->second,
+                                   stage(".pre_pass"), stage(".shadow"));
   if (!bgfx::isValid(programs.plain))
     return fail("its shader doesn't load");
 
@@ -128,6 +173,15 @@ std::optional<Material> ShaderGraphMaterial::Build(
   auto& registry = TextureRegistry::Instance();
   for (size_t k = 0; k < code.samplers.size(); ++k) {
     const SG::Sampler& s = code.samplers[k];
+    const bgfx::UniformHandle uniform = graphics.CreateUniform(
+        ("s_graph" + std::to_string(k)).c_str(), bgfx::UniformType::Sampler);
+    if (s.table) {
+      material.textures.push_back(MaterialTexture{
+          uniform, static_cast<uint8_t>(k), INVALID_TEXTURE,
+          _SimplexTable(s.seed),
+          BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP});
+      continue;
+    }
     std::filesystem::path file(s.file);
     if (file.is_relative())
       file = PCG::TextureGraph::Root() / file;
@@ -135,9 +189,7 @@ std::optional<Material> ShaderGraphMaterial::Build(
         (s.repeat ? 0u : BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP) |
         (s.linear ? 0u : BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT);
     material.textures.push_back(MaterialTexture{
-        graphics.CreateUniform(("s_graph" + std::to_string(k)).c_str(),
-                               bgfx::UniformType::Sampler),
-        static_cast<uint8_t>(k),
+        uniform, static_cast<uint8_t>(k),
         registry.Acquire(file.string(),
                          s.srgb ? TextureType::ALBEDO : TextureType::IMAGE),
         graphics.GetWhiteTexture(), flags});
@@ -145,5 +197,10 @@ std::optional<Material> ShaderGraphMaterial::Build(
 
   material.blend = data.blend;
   material.double_sided = data.double_sided;
+  // Masked: the depth passes cut it out by the graph's alpha
+  if (data.blend == Content::MaterialBlend::Mask) {
+    material.pre_pass_program = programs.pre_pass;
+    material.shadow_program = programs.shadow;
+  }
   return material;
 }

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <unordered_set>
 
+#include "engine/math/curve.h"
 #include "engine/pcg/graph/node_types.h"
 
 namespace PCG::ShaderGraph {
@@ -136,6 +137,272 @@ vec3 graphNormal(vec3 N, vec3 T, vec3 B, vec4 map)
     vec3 t = map.xyz * 2.0 - 1.0;
     return normalize(normalize(T) * t.x - normalize(B) * t.y + N * t.z);
 }
+
+// FastNoise2's 2D generators at their defaults (Generators/*.inl, scalar
+// path; ints wrap as its do): primes, hash and gradients from Utils.inl
+#define GRAPH_PRIME_X -141048377
+#define GRAPH_PRIME_Y 1812335753
+#define GRAPH_HASH_A -1210014219
+
+int graphFnHash(int seed, int x, int y)
+{
+    int h = (seed ^ x ^ y) * GRAPH_HASH_A;
+    return (h >> 15) ^ h;
+}
+
+float graphFnGradient(int h, float x, float y)
+{
+    if ((h & 1) != 0) x = -x;
+    if ((h & 2) != 0) y = -y;
+    return (h & 4) != 0 ? 2.414213562373095 * y + x : 2.414213562373095 * x + y;
+}
+
+float graphFnSimplex(int seed, float x, float y)
+{
+    float skew = 0.36602540378443865 * (x + y);
+    float xs = x + skew;
+    float ys = y + skew;
+    float xb = floor(xs);
+    float yb = floor(ys);
+    float dxs = xs - xb;
+    float dys = ys - yb;
+    int xp = int(xb) * GRAPH_PRIME_X;
+    int yp = int(yb) * GRAPH_PRIME_Y;
+    bool xFirst = dxs >= dys;
+    float unskew = -0.21132486540518713 * (dxs + dys);
+    float dx0 = dxs + unskew;
+    float dy0 = dys + unskew;
+    float dx1 = (xFirst ? dx0 : dx0 + 1.0) - 0.7886751345948129;
+    float dy1 = (xFirst ? dy0 + 1.0 : dy0) - 0.7886751345948129;
+    float dx2 = dx0 - 0.5773502691896257;
+    float dy2 = dy0 - 0.5773502691896257;
+    float f0 = 0.5 - dx0 * dx0 - dy0 * dy0;
+    float f1 = 0.5 - dx1 * dx1 - dy1 * dy1;
+    float f2 = f0 + unskew * -3.154700538379252 - 2.0 / 3.0;
+    f0 = max(f0, 0.0); f0 *= f0; f0 *= f0;
+    f1 = max(f1, 0.0); f1 *= f1; f1 *= f1;
+    f2 = max(f2, 0.0); f2 *= f2; f2 *= f2;
+    float g0 = graphFnGradient(graphFnHash(seed, xp, yp), dx0, dy0);
+    float g1 = graphFnGradient(
+        graphFnHash(seed, xFirst ? xp + GRAPH_PRIME_X : xp,
+                    xFirst ? yp : yp + GRAPH_PRIME_Y), dx1, dy1);
+    float g2 = graphFnGradient(
+        graphFnHash(seed, xp + GRAPH_PRIME_X, yp + GRAPH_PRIME_Y), dx2, dy2);
+    return (g0 * f0 + g1 * f1 + g2 * f2) / 0.0261208079755306243896484375;
+}
+
+float graphFnPerlin(int seed, float x, float y)
+{
+    float xb = floor(x);
+    float yb = floor(y);
+    int x0 = int(xb) * GRAPH_PRIME_X;
+    int y0 = int(yb) * GRAPH_PRIME_Y;
+    int x1 = x0 + GRAPH_PRIME_X;
+    int y1 = y0 + GRAPH_PRIME_Y;
+    float xf0 = x - xb;
+    float yf0 = y - yb;
+    float xf1 = xf0 - 1.0;
+    float yf1 = yf0 - 1.0;
+    float xs = xf0 * xf0 * xf0 * (xf0 * (xf0 * 6.0 - 15.0) + 10.0);
+    float ys = yf0 * yf0 * yf0 * (yf0 * (yf0 * 6.0 - 15.0) + 10.0);
+    float value = mix(
+        mix(graphFnGradient(graphFnHash(seed, x0, y0), xf0, yf0),
+            graphFnGradient(graphFnHash(seed, x1, y0), xf1, yf0), xs),
+        mix(graphFnGradient(graphFnHash(seed, x0, y1), xf0, yf1),
+            graphFnGradient(graphFnHash(seed, x1, y1), xf1, yf1), xs), ys);
+    return value / 1.726796627044677734375;
+}
+
+float graphFnValueAt(int seed, int x, int y)
+{
+    int h = seed ^ x ^ y;
+    h *= h * GRAPH_HASH_A;
+    return float(h);
+}
+
+float graphFnValue(int seed, float x, float y)
+{
+    float xb = floor(x);
+    float yb = floor(y);
+    int x0 = int(xb) * GRAPH_PRIME_X;
+    int y0 = int(yb) * GRAPH_PRIME_Y;
+    int x1 = x0 + GRAPH_PRIME_X;
+    int y1 = y0 + GRAPH_PRIME_Y;
+    float xs = x - xb;
+    float ys = y - yb;
+    xs = xs * xs * (3.0 - 2.0 * xs);
+    ys = ys * ys * (3.0 - 2.0 * ys);
+    return mix(mix(graphFnValueAt(seed, x0, y0), graphFnValueAt(seed, x1, y0), xs),
+               mix(graphFnValueAt(seed, x0, y1), graphFnValueAt(seed, x1, y1), xs),
+               ys) / 2147483648.0;
+}
+
+// CellularDistance: distance 0 Euclidean squared, 1 Euclidean, 2 Manhattan,
+// 3 Hybrid; kind as the node's returns (Nearest, Second, Sum, Difference,
+// Product, Ratio)
+float graphFnCellular(int seed, float x, float y, int distance, int kind,
+                      float jitter)
+{
+    float reach = 0.437016 * jitter;
+    // Rounded to the nearest, as FS::Convert
+    int xc = int(floor(x + 0.5)) - 1;
+    int ycBase = int(floor(y + 0.5)) - 1;
+    float xcf = float(xc);
+    float ycfBase = float(ycBase);
+    xc *= GRAPH_PRIME_X;
+    ycBase *= GRAPH_PRIME_Y;
+    float d0 = 1e30;
+    float d1 = 1e30;
+    for (int i = 0; i < 3; ++i)
+    {
+        float xOffset = xcf - x;
+        float ycf = ycfBase;
+        int yc = ycBase;
+        for (int j = 0; j < 3; ++j)
+        {
+            int h = (seed ^ xc ^ yc) * GRAPH_HASH_A;
+            float xd = float(h & 2047) - 1023.5;
+            float yd = float((h >> 21) & 2047) - 1023.5;
+            float scale = reach * inversesqrt(xd * xd + yd * yd);
+            xd = xd * scale + xOffset;
+            yd = yd * scale + (ycf - y);
+            float d = distance == 2 ? abs(xd) + abs(yd)
+                    : distance == 3 ? xd * xd + abs(xd) + yd * yd + abs(yd)
+                    : xd * xd + yd * yd;
+            d1 = max(min(d1, d), d0);
+            d0 = min(d0, d);
+            ycf += 1.0;
+            yc += GRAPH_PRIME_Y;
+        }
+        xcf += 1.0;
+        xc += GRAPH_PRIME_X;
+    }
+    if (distance == 1) { d0 = sqrt(d0); d1 = sqrt(d1); }
+    float most = 2.0650149842560004;  // (1 + kJitter2D)^2
+    if (kind == 1) return d1 * 2.0 / most - 1.0;
+    if (kind == 2) return (d0 + d1) / most - 1.0;
+    if (kind == 3) return abs(d1 - d0) * 2.0 / most - 1.0;
+    if (kind == 4) return d0 * d1 * 2.0 / (most * most) - 1.0;
+    if (kind == 5) return d0 / d1 * 2.0 / most - 1.0;
+    return d0 * 2.0 / most - 1.0;
+}
+
+// Ridge::Blend
+float graphRidge(float v, float sharpness)
+{
+    return sharpness < 0.0 ? (1.0 - abs(v)) * -sharpness + v * (1.0 + sharpness)
+                           : v * (1.0 - sharpness) + abs(v) * sharpness;
+}
+
+// Math::CurveSampler's span between (ax, ay) and (bx, by), its tangents
+float graphHermite(float x, float ax, float ay, float bx, float by, float ta,
+                   float tb)
+{
+    float h = bx - ax;
+    float t = (x - ax) / h;
+    float t2 = t * t;
+    float t3 = t2 * t;
+    return (2.0 * t3 - 3.0 * t2 + 1.0) * ay + (t3 - 2.0 * t2 + t) * h * ta +
+           (-2.0 * t3 + 3.0 * t2) * by + (t3 - t2) * h * tb;
+}
+)";
+
+// OpenSimplex2S's 2D noise with its derivatives (value, dx, dy), reading
+// a seed's table (OpenSimplex2S::Table2D: r perm, gb permGrad2) on sampler
+// $S; $K names the copy. And Uber FBM (operators/fbm.cpp, its defaults
+// past the node's params) over it
+constexpr const char* kSimplex = R"(vec3 graphSimplexPoint$K(int xsb, int ysb, float xi, float yi, int xsv, int ysv)
+{
+    float ssv = float(xsv + ysv) * -0.211324865405187;
+    float dx = xi - float(xsv) - ssv;
+    float dy = yi - float(ysv) - ssv;
+    float attn = 2.0 / 3.0 - dx * dx - dy * dy;
+    if (attn <= 0.0) return vec3_splat(0.0);
+    int p = int(texelFetch($S, ivec2((xsb + xsv) & 2047, 0), 0).r);
+    vec2 g = texelFetch($S, ivec2(p ^ ((ysb + ysv) & 2047), 0), 0).gb;
+    float gd = g.x * dx + g.y * dy;
+    float attn2 = attn * attn;
+    float attn4 = attn2 * attn2;
+    return vec3(attn4 * gd, attn4 * g - 8.0 * attn2 * attn * vec2(dx, dy) * gd);
+}
+
+vec3 graphSimplex$K(float x, float y)
+{
+    float s = 0.366025403784439 * (x + y);
+    float xs = x + s;
+    float ys = y + s;
+    int xsb = int(floor(xs));
+    int ysb = int(floor(ys));
+    float xsi = xs - float(xsb);
+    float ysi = ys - float(ysb);
+    int a = int(xsi + ysi);
+    int b = int(xsi - ysi / 2.0 + 1.0 - float(a) / 2.0);
+    int c = int(ysi - xsi / 2.0 + 1.0 - float(a) / 2.0);
+    float ssi = (xsi + ysi) * -0.211324865405187;
+    float xi = xsi + ssi;
+    float yi = ysi + ssi;
+    vec3 r = graphSimplexPoint$K(xsb, ysb, xi, yi, 0, 0) +
+             graphSimplexPoint$K(xsb, ysb, xi, yi, 1, 1);
+    if (a == 0)
+        r += graphSimplexPoint$K(xsb, ysb, xi, yi, b != 0 ? 1 : -1, 0) +
+             graphSimplexPoint$K(xsb, ysb, xi, yi, 0, c != 0 ? 1 : -1);
+    else
+        r += graphSimplexPoint$K(xsb, ysb, xi, yi, b != 0 ? 2 : 0, 1) +
+             graphSimplexPoint$K(xsb, ysb, xi, yi, 1, c != 0 ? 2 : 0);
+    return r;
+}
+
+vec3 graphUber$K(float x, float y, int octaves, float lacunarity, float gain,
+                 float sharpness, float slopeErosion, float ridgeErosion,
+                 float altitudeErosion, float perturb)
+{
+    // The second warp, strength 0.3
+    float qx = graphSimplex$K(x, y).x;
+    float qy = graphSimplex$K(x + 5.2, y + 1.3).x;
+    float rx = graphSimplex$K(x + 4.0 * qx + 1.7, y + 4.0 * qy + 9.2).x;
+    float ry = graphSimplex$K(x + 4.0 * qx + 8.3, y + 4.0 * qy + 2.8).x;
+    vec2 base = vec2(x, y) + vec2(rx, ry) * (0.3 * 0.2);
+
+    vec3 result = vec3_splat(0.0);
+    float frequency = 1.0;
+    float amplitude = 1.0;
+    vec2 offset = vec2_splat(0.0);
+    vec2 slopeSum = vec2_splat(0.0);
+    vec2 ridgeAccum = vec2_splat(0.0);
+    for (int i = 0; i < 12; ++i)
+    {
+        if (i >= octaves) break;
+        vec3 n = graphSimplex$K((base.x + offset.x) * frequency,
+                                (base.y + offset.y) * frequency);
+        vec2 deriv = n.yz * frequency;
+        float value = graphRidge(n.x, sharpness);
+        ridgeAccum += deriv * ridgeErosion * 0.02;
+        if (ridgeErosion > 0.0 && i > 0)
+            value = mix(value, 1.0 - abs(value), clamp(length(ridgeAccum), 0.0, 1.0));
+        if (perturb > 0.0 && i < 3)
+            offset = clamp(offset + deriv * (perturb * 0.05 / (1.0 + float(i) * 0.5)),
+                           -2.0, 2.0);
+        slopeSum += deriv * slopeErosion * 0.02 / (1.0 + float(i) * 0.3);
+        float attenuation = 1.0;
+        if (slopeErosion > 0.0)
+            attenuation = 1.0 / (1.0 + clamp(length(slopeSum), 0.0, 10.0) * 0.1);
+        float weight = i == 0 ? 0.8 : i == 1 ? 1.0 : i == 2 ? 1.3 : i == 3 ? 1.0
+                     : i == 4 ? 0.7 : i == 5 ? 0.5 : i == 6 ? 0.3 : i == 7 ? 0.15
+                     : 1.0;
+        result.x += amplitude * weight * value * attenuation;
+        result.yz += deriv * amplitude * weight;
+        float factor = 1.0;
+        if (altitudeErosion > 0.0)
+        {
+            float h = clamp(result.x * 0.5 + 0.5, 0.0, 1.0);
+            factor = 1.0 - altitudeErosion + h * h * (3.0 - 2.0 * h) * altitudeErosion;
+        }
+        amplitude *= gain * factor;
+        frequency *= lacunarity;
+    }
+    return result;
+}
+
 )";
 
 std::string F(float v) {
@@ -243,7 +510,8 @@ private:
     for (size_t k = 0; k < code_.samplers.size(); ++k) {
       const Sampler& s = code_.samplers[k];
       if (s.file == sampler.file && s.repeat == sampler.repeat &&
-          s.linear == sampler.linear && s.srgb == sampler.srgb)
+          s.linear == sampler.linear && s.srgb == sampler.srgb &&
+          s.table == sampler.table && s.seed == sampler.seed)
         return static_cast<int>(k);
     }
     if (code_.samplers.size() == kMaxSamplers)
@@ -282,6 +550,47 @@ private:
       }
       f += "    return " + V4(stops.back().colour) + ";\n}\n\n";
     }
+    functions_ += f;
+    return name;
+  }
+
+  // The OpenSimplex2S functions for `seed` (kSimplex), their suffix; empty
+  // when no sampler is left for its table
+  std::string Simplex(int seed) {
+    Sampler table;
+    table.table = true;
+    table.seed = seed;
+    table.repeat = table.linear = table.srgb = false;
+    const int stage = Stage(table);
+    if (stage < 0)
+      return {};
+    const std::string k = std::to_string(stage);
+    if (simplex_.insert(stage).second) {
+      std::string f = kSimplex;
+      for (const auto& [token, value] :
+           {std::pair<std::string, std::string>{"$K", k}, {"$S", "s_graph" + k}})
+        for (size_t at = f.find(token); at != std::string::npos;
+             at = f.find(token, at + value.size()))
+          f.replace(at, token.size(), value);
+      functions_ += f;
+    }
+    return k;
+  }
+
+  // Curve's sampler as a function of x (Math::CurveSampler::Sample: level
+  // past its ends, a cubic Hermite in the span holding x)
+  std::string Curve(uint32_t id, const Math::CurveSampler& sampler) {
+    const auto& p = sampler.Points();
+    const auto& t = sampler.Tangents();
+    const std::string name = "graphCurve" + std::to_string(id);
+    std::string f = "float " + name + "(float x)\n{\n    if (x <= " +
+                    F(p.front().x) + ") return " + F(p.front().y) + ";\n";
+    for (size_t i = 0; i + 1 < p.size(); ++i)
+      if (p[i + 1].x > p[i].x)
+        f += "    if (x < " + F(p[i + 1].x) + ") return graphHermite(x, " +
+             F(p[i].x) + ", " + F(p[i].y) + ", " + F(p[i + 1].x) + ", " +
+             F(p[i + 1].y) + ", " + F(t[i]) + ", " + F(t[i + 1]) + ");\n";
+    f += "    return " + F(p.back().y) + ";\n}\n\n";
     functions_ += f;
     return name;
   }
@@ -498,6 +807,144 @@ private:
         break;
       }
 
+      // FastNoise2's: the node's frequency, then the generator's own (0.01)
+      case Id::FN2_Simplex2D:
+      case Id::FN2_Perlin2D:
+      case Id::FN2_Value2D:
+      case Id::FN2_Cellular2D: {
+        const std::string seed = std::to_string(std::get<int>(param(0)));
+        const std::string f = F(std::get<float>(param(1)));
+        const std::string x = "(" + in[0] + " * " + f + ") * 0.01",
+                          y = "(" + in[1] + " * " + f + ") * 0.01";
+        const Id kind = static_cast<Id>(node.type_id);
+        if (kind == Id::FN2_Cellular2D)
+          line(0, FL,
+               call("graphFnCellular",
+                    {seed, x, y, std::to_string(EnumIndex(node, 2)),
+                     std::to_string(EnumIndex(node, 3)),
+                     F(std::get<float>(param(4)))}));
+        else
+          line(0, FL,
+               call(kind == Id::FN2_Simplex2D  ? "graphFnSimplex"
+                    : kind == Id::FN2_Perlin2D ? "graphFnPerlin"
+                                               : "graphFnValue",
+                    {seed, x, y}));
+        break;
+      }
+      // OpenSimplex2S's, from its seed's table
+      case Id::OpenSimplex2:
+      case Id::OpenSimplex2_Deriv:
+      case Id::DomainWarp:
+      case Id::UberFBM: {
+        const Id kind = static_cast<Id>(node.type_id);
+        const std::string k = Simplex(std::get<int>(param(0)));
+        if (k.empty())
+          return Fail(node, "a shader reads " + std::to_string(kMaxSamplers) +
+                                " images and noise seeds at most");
+        const std::string f =
+            F(std::get<float>(param(kind == Id::UberFBM ? 2 : 1)));
+        const std::string x = "(" + in[0] + " * " + f + ")",
+                          y = "(" + in[1] + " * " + f + ")";
+        const std::string n = "n" + std::to_string(id) + "_n";
+        if (kind == Id::DomainWarp) {
+          const std::string a = F(std::get<float>(param(2)));
+          line(0, FL, "(" + in[0] + " + " + a + " * graphSimplex" + k + "(" +
+                          x + ", " + y + ").x)");
+          line(1, FL, "(" + in[1] + " + " + a + " * graphSimplex" + k + "(" +
+                          x + " + 5.2, " + y + " + 1.3).x)");
+          break;
+        }
+        if (kind == Id::UberFBM)
+          body_ += "    vec3 " + n + " = graphUber" + k + "(" + x + ", " + y +
+                   ", " + std::to_string(std::get<int>(param(1))) + ", " +
+                   F(std::get<float>(param(3))) + ", " +
+                   F(std::get<float>(param(4))) + ", " +
+                   F(std::get<float>(param(5))) + ", " +
+                   F(std::get<float>(param(6))) + ", " +
+                   F(std::get<float>(param(7))) + ", " +
+                   F(std::get<float>(param(8))) + ", " +
+                   F(std::get<float>(param(9))) + ");\n";
+        else
+          body_ += "    vec3 " + n + " = graphSimplex" + k + "(" + x + ", " +
+                   y + ");\n";
+        line(0, FL, n + ".x");
+        if (kind != Id::OpenSimplex2) {
+          line(1, FL, n + ".y");
+          line(2, FL, n + ".z");
+        }
+        break;
+      }
+
+      case Id::Ridge:
+        line(0, FL, call("graphRidge", {in[0], F(std::get<float>(param(0)))}));
+        break;
+      case Id::Terrace: {
+        const float step = std::get<float>(param(0));
+        if (step <= 0.0f)
+          return Fail(node, "step must be above 0");
+        const std::string fl = "n" + std::to_string(id) + "_floor",
+                          t = "n" + std::to_string(id) + "_t";
+        body_ += "    float " + fl + " = floor(" + in[0] + " / " + F(step) +
+                 ") * " + F(step) + ";\n";
+        body_ += "    float " + t + " = (" + in[0] + " - " + fl + ") / " +
+                 F(step) + ";\n";
+        line(0, FL, "(" + fl + " + " + F(step * std::get<float>(param(1))) +
+                        " * " + t + " * " + t + " * (3.0 - 2.0 * " + t + "))");
+        break;
+      }
+      case Id::Plateau: {
+        const float h = std::get<float>(param(0)), s = std::get<float>(param(1));
+        if (s < 0.0f)
+          return Fail(node, "smoothness can't be negative");
+        if (s == 0.0f) {
+          line(0, FL, "min(" + in[0] + ", " + F(h) + ")");
+          break;
+        }
+        const std::string t = "n" + std::to_string(id) + "_t";
+        body_ += "    float " + t + " = clamp((" + in[0] + " - " + F(h - s) +
+                 ") / " + F(2.0f * s) + ", 0.0, 1.0);\n";
+        line(0, FL, "(" + in[0] + " >= " + F(h + s) + " ? " + F(h) + " : " +
+                        in[0] + " + (" + F(h) + " - " + in[0] + ") * " + t +
+                        " * " + t + " * (3.0 - 2.0 * " + t + "))");
+        break;
+      }
+
+      case Id::SlopeErosion:
+        line(0, FL, "(" + in[0] + " / (1.0 + length(vec2(" + in[1] + ", " +
+                        in[2] + ")) * " + F(std::get<float>(param(0))) + "))");
+        break;
+      case Id::RidgeErosion: {
+        const std::string t = "n" + std::to_string(id) + "_t";
+        body_ += "    float " + t + " = min(length(vec2(" + in[1] + ", " +
+                 in[2] + ")) * " + F(std::get<float>(param(0))) + ", 1.0);\n";
+        line(0, FL, "(" + in[0] + " + ((1.0 - abs(" + in[0] + ")) - " + in[0] +
+                        ") * " + t + ")");
+        break;
+      }
+      case Id::AltitudeErosion: {
+        const float strength = std::get<float>(param(0)),
+                    lo = std::get<float>(param(1)),
+                    hi = std::get<float>(param(2));
+        if (lo == hi)
+          return Fail(node, "min and max can't be equal");
+        const std::string s = "n" + std::to_string(id) + "_s";
+        body_ += "    float " + s + " = clamp((" + in[0] + " - " + F(lo) +
+                 ") / " + F(hi - lo) + ", 0.0, 1.0);\n";
+        line(0, FL, "(" + in[0] + " + " + in[1] + " * (" + F(1.0f - strength) +
+                        " + " + s + " * " + s + " * (3.0 - 2.0 * " + s +
+                        ") * " + F(strength) + "))");
+        break;
+      }
+
+      case Id::Curve: {
+        const auto* curve = std::get_if<Math::Curve>(&param(0));
+        if (!curve || curve->points.empty())
+          return Fail(node, "The curve has no points");
+        line(0, FL, call(Curve(id, Math::CurveSampler(*curve)).c_str(),
+                         {in[0]}));
+        break;
+      }
+
       default:
         return Fail(node, "it can't run in a shader; bake it into a .texture "
                           "and read that with Image Texture");
@@ -516,6 +963,7 @@ private:
   std::string error_;
   std::unordered_set<uint32_t> done_;
   std::unordered_set<uint32_t> visiting_;
+  std::unordered_set<int> simplex_;  // stages whose functions are written
 };
 
 }  // namespace
@@ -593,6 +1041,34 @@ bool Generate(const ProgramGraph& graph, Code& out, std::string& error) {
        "alpha\n"
        "    gl_FragColor = vec4(toGamma(result), baseColor.a);\n}\n";
   out.fragment = std::move(s);
+
+  // The depth passes' cut-outs: the alpha alone, its nodes written again
+  // (their uniforms and samplers as the surface's: the same material binds
+  // them)
+  Writer depth(graph, out);
+  const std::string alpha = depth.In(*output, 5);
+  std::string declarations =
+      "#include \"../common/common.sh\"\n"
+      "#include \"../includes/dither.sh\"\n\n"
+      "// Made from a shader graph (PCG::ShaderGraph): cut out where its "
+      "alpha\n// is under the cutoff, for a masked material\n\n"
+      "uniform vec4 u_materialParams;  // z = alpha cutoff\n";
+  for (size_t k = 0; k < out.inputs.size(); ++k)
+    declarations += "uniform vec4 u_graphInput" + std::to_string(k) + ";\n";
+  for (size_t k = 0; k < out.samplers.size(); ++k)
+    declarations += "SAMPLER2D(s_graph" + std::to_string(k) + ", " +
+                    std::to_string(k) + ");\n";
+  declarations += "\n" + std::string(kHelpers) + "\n" + depth.Functions();
+  const std::string cut = "    DitherDiscard(v_fade, gl_FragCoord.xy);\n" +
+                          depth.Body() + "    if (" + alpha +
+                          " < u_materialParams.z) discard;\n";
+  out.pre_pass =
+      "$input v_viewNormal, v_viewDepth, v_fade, v_texcoord0\n\n" +
+      declarations + "void main()\n{\n" + cut +
+      "    gl_FragData[0] = vec4(normalize(v_viewNormal), 1.0);\n"
+      "    gl_FragData[1] = vec4(v_viewDepth, 0.0, 0.0, 1.0);\n}\n";
+  out.shadow = "$input v_depth, v_fade, v_texcoord0\n\n" + declarations +
+               "void main()\n{\n" + cut + "}\n";
   return true;
 }
 

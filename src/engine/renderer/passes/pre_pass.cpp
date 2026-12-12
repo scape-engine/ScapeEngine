@@ -64,7 +64,7 @@ void PrePass::Render(const DrawList& draws, const glm::mat4& view,
   const uint64_t state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A |
                          BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_GREATER;
   for (const DrawList::Batch& batch : draws.batches) {
-    if (DrawList::BlendOf(batch.material) != Content::MaterialBlend::Opaque)
+    if (!DrawList::DrawsDepth(batch.material, false))
       continue;
     DrawList::Bind(batch);
     bgfx::setState(state | DrawList::Cull(batch.material, batch.mirrored));

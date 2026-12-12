@@ -136,6 +136,11 @@ void TestShaderGraph() {
       std::filesystem::temp_directory_path() / "shader_graph_test";
   std::filesystem::create_directories(folder);
   std::ofstream(folder / "fs_graph.sc") << code.fragment;
+  // Masked depth passes: the alpha alone, cut out
+  assert(code.pre_pass.find("discard") != std::string::npos);
+  assert(code.shadow.find("discard") != std::string::npos);
+  std::ofstream(folder / "fs_graph.pre_pass.sc") << code.pre_pass;
+  std::ofstream(folder / "fs_graph.shadow.sc") << code.shadow;
 
   // The asset keeps its shaders' bytes
   {
@@ -170,15 +175,72 @@ void TestShaderGraph() {
     assert(red.pixels[0] == 255 && red.pixels[1] == 0 && red.pixels[3] == 255);
   }
 
-  // Refused: noise, a second output, none
+  // Noise, filters, erosion and Curve: two OpenSimplex2 seeds, two tables
   {
     ProgramGraph n;
-    auto& noise = _AddNode(n, NodeTypeID::FN2_Simplex2D);
+    auto& nx = _AddNode(n, NodeTypeID::InputX);
+    auto& ny = _AddNode(n, NodeTypeID::InputY);
     auto& to = _AddNode(n, NodeTypeID::MaterialOutput);
-    n.Connect({noise.id, 0}, {to.id, 2});
+    const auto link = [&](const ProgramGraph::Node& a, uint32_t o,
+                          const ProgramGraph::Node& b, uint32_t i) {
+      n.Connect({a.id, o}, {b.id, i});
+    };
+    auto& warp = _AddNode(n, NodeTypeID::DomainWarp);
+    link(nx, 0, warp, 0), link(ny, 0, warp, 1);
+    auto& uber = _AddNode(n, NodeTypeID::UberFBM);
+    uber.params[0] = 7;
+    link(warp, 0, uber, 0), link(warp, 1, uber, 1);
+    const ProgramGraph::Node* sum = &uber;
+    for (NodeTypeID id :
+         {NodeTypeID::FN2_Simplex2D, NodeTypeID::FN2_Perlin2D,
+          NodeTypeID::FN2_Value2D, NodeTypeID::FN2_Cellular2D,
+          NodeTypeID::OpenSimplex2}) {
+      auto& noise = _AddNode(n, id);
+      if (id == NodeTypeID::FN2_Cellular2D)
+        noise.params[3] = std::string("Ratio");
+      link(nx, 0, noise, 0), link(ny, 0, noise, 1);
+      auto& add = _AddNode(n, NodeTypeID::Add);
+      link(*sum, 0, add, 0), link(noise, 0, add, 1);
+      sum = &add;
+    }
+    auto& deriv = _AddNode(n, NodeTypeID::OpenSimplex2_Deriv);
+    link(nx, 0, deriv, 0), link(ny, 0, deriv, 1);
+    auto& slope = _AddNode(n, NodeTypeID::SlopeErosion);
+    link(*sum, 0, slope, 0), link(deriv, 1, slope, 1), link(deriv, 2, slope, 2);
+    auto& ridged = _AddNode(n, NodeTypeID::RidgeErosion);
+    link(slope, 0, ridged, 0), link(uber, 1, ridged, 1), link(uber, 2, ridged, 2);
+    auto& altitude = _AddNode(n, NodeTypeID::AltitudeErosion);
+    link(ridged, 0, altitude, 0), link(deriv, 0, altitude, 1);
+    const ProgramGraph::Node* last = &altitude;
+    for (NodeTypeID id : {NodeTypeID::Ridge, NodeTypeID::Terrace,
+                          NodeTypeID::Plateau, NodeTypeID::Curve}) {
+      auto& f = _AddNode(n, id);
+      if (id == NodeTypeID::Curve)
+        f.params[0] = Math::Curve{{{0.0f, 0.0f}, {0.5f, 0.8f}, {1.0f, 1.0f}}};
+      link(*last, 0, f, 0);
+      last = &f;
+    }
+    link(*last, 0, to, 2);
+    const bool noise_made = SG::Generate(n, code, error);
+    if (!noise_made)
+      std::cerr << "ShaderGraph noise: " << error << std::endl;
+    assert(noise_made);
+    assert(code.samplers.size() == 2 && code.samplers[0].table &&
+           code.samplers[0].seed == 12345 && code.samplers[1].seed == 7);
+    assert(code.fragment.find("graphUber1(") != std::string::npos);
+    assert(code.fragment.find("graphCurve") != std::string::npos);
+    std::ofstream(folder / "fs_graph_noise.sc") << code.fragment;
+  }
+
+  // Refused: a node with no shader copy, a second output, none
+  {
+    ProgramGraph n;
+    auto& z = _AddNode(n, NodeTypeID::LayeredTexture);
+    auto& to = _AddNode(n, NodeTypeID::MaterialOutput);
+    n.Connect({z.id, 0}, {to.id, 2});
     assert(!SG::Generate(n, code, error));
     assert(error.find("bake it") != std::string::npos);
-    n.RemoveNode(noise.id);
+    n.RemoveNode(z.id);
     assert(SG::Generate(n, code, error) && code.samplers.empty());
     _AddNode(n, NodeTypeID::MaterialOutput);
     assert(!SG::Generate(n, code, error));

@@ -15,7 +15,9 @@
 #include "editor/gui/components/image_texture.h"
 #include "editor/gui/graph/field_graph_view.h"
 #include "editor/gui/window_base.h"
+#include "engine/pcg/texture/shader_graph.h"
 #include "engine/pcg/texture/texture_graph.h"
+#include "engine/renderer/material/material_registry.h"
 
 class Mesh;
 
@@ -54,9 +56,13 @@ private:
 
   void DrawInputs();
   void DrawPreview();
+  // The open shader graph as saved, as a material (invalid: a texture, or
+  // no shaders made yet)
+  MaterialHandle ShapeMaterial();
   // Writes the open shader graph's shaders once they're made
   void PollShaders();
-  void MakeShaders(const std::string& path, const std::string& fragment);
+  void MakeShaders(const std::string& path,
+                   const PCG::ShaderGraph::Code& code);
   // Once a frame, from whichever side draws first
   void DrawClosePrompt();
 
@@ -80,7 +86,8 @@ private:
     std::string error;
   };
   std::future<Shaders> making_;
-  std::string waiting_path_, waiting_fragment_;
+  std::string waiting_path_;
+  PCG::ShaderGraph::Code waiting_code_;
   std::string shaders_error_;  // shaderc's, for the last save
 
   ImageTexture preview_;
@@ -89,6 +96,8 @@ private:
   std::string bake_error_;
   bool flat_ = true;  // the preview flat, else on a shape
   std::unique_ptr<PreviewItem> item_;
+  MaterialHandle shape_material_ = INVALID_MATERIAL;
+  bool shape_material_stale_ = true;  // opened or its shaders written since
   AssetPreview shape_view_;
 
   bool close_asked_ = false;

@@ -8,6 +8,7 @@
 #include "engine/core/view_ids.h"
 #include "engine/math/transformation.h"
 #include "engine/memory/resource_manager.h"
+#include "engine/renderer/graphics_renderer.h"
 #include "engine/renderer/lighting/light.h"
 #include "engine/renderer/model/model.h"
 
@@ -147,7 +148,8 @@ void PreviewPipeline::Render() {
       // One matte, lit draw
       const auto submit = [&](const Mesh& mesh, const glm::mat4& transform,
                               const glm::vec4& color,
-                              bgfx::TextureHandle texture) {
+                              bgfx::TextureHandle texture,
+                              MaterialHandle material = INVALID_MATERIAL) {
         bgfx::setTransform(glm::value_ptr(transform));
         bgfx::setUniform(u_mesh_color_, glm::value_ptr(color));
         Light::SetDirectionalLight(
@@ -160,20 +162,35 @@ void PreviewPipeline::Render() {
         Light::ApplyUniforms();
         mesh.Bind();
         auto* graphics = static_cast<GraphicsRenderer*>(Runtime::Renderer());
-        bgfx::setTexture(0, graphics->GetAlbedoSamplerUniform(),
-                         bgfx::isValid(texture) ? texture
-                                                : graphics->GetWhiteTexture());
+        bgfx::ProgramHandle program = preview_program_;
+        if (material != INVALID_MATERIAL) {
+          // Its shader under the preview's one light: no sky light or
+          // ambient occlusion here
+          const glm::vec4 eye(instruction->camera_transform.position_, 1.0f);
+          const glm::vec4 off(0.0f);
+          bgfx::setUniform(graphics->GetViewPosUniform(), glm::value_ptr(eye));
+          bgfx::setUniform(graphics->GetSkyLightUniform(), glm::value_ptr(off));
+          bgfx::setUniform(graphics->GetAmbientOcclusionUniform(),
+                           glm::value_ptr(off));
+          program = MaterialRegistry::Instance().Bind(material);
+        } else {
+          bgfx::setTexture(0, graphics->GetAlbedoSamplerUniform(),
+                           bgfx::isValid(texture)
+                               ? texture
+                               : graphics->GetWhiteTexture());
+        }
         bgfx::setState((BGFX_STATE_DEFAULT & ~(BGFX_STATE_CULL_MASK |
                                                BGFX_STATE_DEPTH_TEST_MASK)) |
                        BGFX_STATE_DEPTH_TEST_GREATER |
                        (glm::determinant(glm::mat3(transform)) < 0.0f
                             ? BGFX_STATE_CULL_CCW
                             : BGFX_STATE_CULL_CW));
-        bgfx::submit(view_id, preview_program_);
+        bgfx::submit(view_id, program);
       };
       for (const PreviewMesh& loose : instruction->meshes)
         if (loose.mesh)
-          submit(*loose.mesh, loose.transform, loose.color, loose.texture);
+          submit(*loose.mesh, loose.transform, loose.color, loose.texture,
+                 loose.material);
 
       const uint32_t mesh_count =
           instruction->model ? instruction->model->NLoadedMeshes() : 0;

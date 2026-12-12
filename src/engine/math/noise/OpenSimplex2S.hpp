@@ -160,6 +160,17 @@ public:
   void noise2_deriv(double x, double y, double& out_value, double& out_dx,
                     double& out_dy);
 
+  // The 2D noise's tables as PSIZE RGBA texels: r perm, g and b permGrad2
+  // (a shader's copy of noise2, PCG::ShaderGraph)
+  void Table2D(float* rgba) const {
+    for (int i = 0; i < PSIZE; ++i) {
+      rgba[i * 4 + 0] = static_cast<float>(perm[i]);
+      rgba[i * 4 + 1] = static_cast<float>(permGrad2[i].dx);
+      rgba[i * 4 + 2] = static_cast<float>(permGrad2[i].dy);
+      rgba[i * 4 + 3] = 0.0f;
+    }
+  }
+
   /**
    * 3D Re-oriented 8-point BCC noise, classic orientation
    * Proper substitute for what 3D SuperSimplex would be,

@@ -67,6 +67,14 @@ Material StandardMaterial::Build(const Content::MaterialData& data) {
 
   material.blend = data.blend;
   material.double_sided = data.double_sided;
+  // Masked: the depth passes cut it out alike
+  if (data.blend == Content::MaterialBlend::Mask) {
+    material.pre_pass_program = EngineContext::Shader().LoadProgram(
+        "pre_pass", "vs_pre_pass_masked_instanced.bin",
+        "fs_pre_pass_masked.bin");
+    material.shadow_program = EngineContext::Shader().LoadProgram(
+        "shadow", "vs_shadow_masked_instanced.bin", "fs_shadow_masked.bin");
+  }
 
   // TODO: normal scale, occlusion strength, KHR_texture_transform, UV sets
   return material;

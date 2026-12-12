@@ -1,6 +1,8 @@
 vec3 a_position  : POSITION;
+vec2 a_texcoord0 : TEXCOORD0;
 float v_depth    : TEXCOORD0;
 float v_fade     : TEXCOORD1 = 1.0;
+vec2 v_texcoord0 : TEXCOORD2 = vec2(0.0, 0.0);  // masked draws
 
 // four bones and their weights (skinned draws)
 vec4 a_indices : BLENDINDICES;

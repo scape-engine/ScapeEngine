@@ -25,6 +25,10 @@ public:
 
   float Sample(float x) const;
 
+  // Its points in order of x, and dy/dx at each (for a copy on the GPU)
+  const std::vector<glm::vec2>& Points() const { return points_; }
+  const std::vector<float>& Tangents() const { return tangents_; }
+
 private:
   std::vector<glm::vec2> points_;
   std::vector<float> tangents_;  // dy/dx at each point

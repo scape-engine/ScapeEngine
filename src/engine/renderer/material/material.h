@@ -44,14 +44,14 @@ struct Material {
   // meshes draw in their bind pose
   bgfx::ProgramHandle skinned_program = BGFX_INVALID_HANDLE;
   // Its own instanced programs for the depth passes (pre-pass, shadows), e.g.
-  // to cut out by alpha; invalid: the pass's own
+  // to cut out by alpha; invalid: the pass's own. A Mask material draws in
+  // them only with its own (DrawList::DrawsDepth)
   bgfx::ProgramHandle pre_pass_program = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle shadow_program = BGFX_INVALID_HANDLE;
   std::vector<MaterialTexture> textures;  // stages below MATERIAL_STAGE_COUNT
   std::vector<MaterialParam> params;
-  // Only Opaque draws in the depth passes (pre-pass, shadows); Blend and
+  // Opaque and Mask draw in the depth passes (pre-pass, shadows); Blend and
   // Additive draw after the opaque scene, without writing depth
-  // TODO: masked depth and shadows (the depth programs sample no alpha)
   Content::MaterialBlend blend = Content::MaterialBlend::Opaque;
   // Blended draws go lowest order first (equal: as gathered)
   int order = 0;

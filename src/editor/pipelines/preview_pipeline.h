@@ -6,17 +6,20 @@
 #include <vector>
 
 #include "engine/ecs/ecs_collection.h"
+#include "engine/renderer/material/material_registry.h"
 
 class Mesh;
 class Model;
 
 // A mesh to preview, its transform in the preview's space, its tint and
-// the image on it (its UVs'; invalid: none)
+// the image on it (its UVs'; invalid: none), or drawn as `material` with
+// its own shader
 struct PreviewMesh {
   const Mesh* mesh;
   glm::mat4 transform;
   glm::vec4 color{1.0f};
   bgfx::TextureHandle texture = BGFX_INVALID_HANDLE;
+  MaterialHandle material = INVALID_MATERIAL;
 };
 
 struct PreviewOutput {
