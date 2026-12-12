@@ -108,9 +108,9 @@ Imposter::Imposter(std::vector<Variant> variants, int resolution, int views)
   ::Material material;
   material.instanced_program = EngineContext::Shader().LoadProgram(
       "imposter", "vs_imposter.bin", "fs_imposter.bin");
-  material.pre_pass_program = EngineContext::Shader().LoadProgram(
+  material.pre_pass_programs.instanced = EngineContext::Shader().LoadProgram(
       "imposter", "vs_imposter.bin", "fs_imposter_depth.bin");
-  material.shadow_program = EngineContext::Shader().LoadProgram(
+  material.shadow_programs.instanced = EngineContext::Shader().LoadProgram(
       "imposter", "vs_imposter.bin", "fs_imposter_shadow.bin");
   material.params = {
       {graphics.CreateUniform("u_imposter", bgfx::UniformType::Vec4),

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "engine/pcg/texture/shader_graph.h"
@@ -16,10 +17,11 @@ namespace ShaderGraphCompiler {
 
 // `code`'s shaders compiled, keyed by folder and stage (the .shadergraph
 // asset's keys); false and `error` (shaderc's words) when one can't be.
-// Blocks for a few seconds: run it off the frame
+// `only`: that folder's surface shader alone (a preview's). Blocks for a
+// few seconds (one shader: about one): run it off the frame
 bool Compile(const PCG::ShaderGraph::Code& code,
              std::map<std::string, std::vector<uint8_t>>& shaders,
-             std::string& error);
+             std::string& error, std::string_view only = {});
 
 }  // namespace ShaderGraphCompiler
 

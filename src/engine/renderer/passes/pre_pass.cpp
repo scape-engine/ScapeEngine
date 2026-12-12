@@ -64,29 +64,39 @@ void PrePass::Render(const DrawList& draws, const glm::mat4& view,
   const uint64_t state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A |
                          BGFX_STATE_WRITE_Z | BGFX_STATE_DEPTH_TEST_GREATER;
   for (const DrawList::Batch& batch : draws.batches) {
-    if (!DrawList::DrawsDepth(batch.material, false))
+    bgfx::ProgramHandle own;
+    if (!DrawList::DepthProgram(batch.material, false,
+                                DrawList::DepthDraw::Instanced, own))
       continue;
     DrawList::Bind(batch);
     bgfx::setState(state | DrawList::Cull(batch.material, batch.mirrored));
-    const Material* material = MaterialRegistry::Instance().Get(batch.material);
-    if (material && bgfx::isValid(material->pre_pass_program)) {
+    if (bgfx::isValid(own)) {
       MaterialRegistry::Instance().Bind(batch.material, true);
-      DrawList::Submit(ViewID::PRE_PASS, material->pre_pass_program, &batch);
+      DrawList::Submit(ViewID::PRE_PASS, own, &batch);
       continue;
     }
     DrawList::Submit(ViewID::PRE_PASS, instanced_program_, &batch);
   }
   for (const DrawList::Single& single : draws.singles) {
-    if (DrawList::BlendOf(single.material) != Content::MaterialBlend::Opaque)
+    const bool skinned = bgfx::isValid(skinned_program_) &&
+                         DrawList::SetBones(*single.mesh, single.pose,
+                                              single.pose_count);
+    bgfx::ProgramHandle own;
+    if (!DrawList::DepthProgram(single.material, false,
+                                skinned ? DrawList::DepthDraw::Skinned
+                                        : DrawList::DepthDraw::Plain,
+                                own))
       continue;
     bgfx::setTransform(glm::value_ptr(*single.model));
     DrawList::SetFade(single.fade);
     single.mesh->Bind();
     bgfx::setState(state | DrawList::Cull(single.material,
                                           DrawList::Mirrored(*single.model)));
-    const bool skinned = bgfx::isValid(skinned_program_) &&
-                         DrawList::SetBones(*single.mesh, single.pose,
-                                              single.pose_count);
+    if (bgfx::isValid(own)) {
+      MaterialRegistry::Instance().Bind(single.material, false, skinned);
+      bgfx::submit(ViewID::PRE_PASS, own);
+      continue;
+    }
     bgfx::submit(ViewID::PRE_PASS, skinned ? skinned_program_ : program_);
   }
 }

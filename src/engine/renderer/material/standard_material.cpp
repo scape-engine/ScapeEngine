@@ -1,11 +1,13 @@
 #include "standard_material.h"
 
 #include <optional>
+#include <string>
 #include <utility>
 
 #include "engine/context/engine_context.h"
 #include "engine/renderer/graphics_renderer.h"
 #include "engine/renderer/material/shader_graph_material.h"
+#include "engine/renderer/shaders/shader_manager.h"
 
 Material StandardMaterial::Build(const Content::MaterialData& data) {
   // A shader graph's, else (it can't be made) the standard one's
@@ -69,11 +71,18 @@ Material StandardMaterial::Build(const Content::MaterialData& data) {
   material.double_sided = data.double_sided;
   // Masked: the depth passes cut it out alike
   if (data.blend == Content::MaterialBlend::Mask) {
-    material.pre_pass_program = EngineContext::Shader().LoadProgram(
-        "pre_pass", "vs_pre_pass_masked_instanced.bin",
-        "fs_pre_pass_masked.bin");
-    material.shadow_program = EngineContext::Shader().LoadProgram(
-        "shadow", "vs_shadow_masked_instanced.bin", "fs_shadow_masked.bin");
+    const auto depth = [](const char* folder, const std::string& vertex,
+                          const char* fragment) {
+      ShaderManager& shaders = EngineContext::Shader();
+      return DepthPrograms{
+          shaders.LoadProgram(folder, vertex + "_instanced.bin", fragment),
+          shaders.LoadProgram(folder, vertex + ".bin", fragment),
+          shaders.LoadProgram(folder, vertex + "_skinned.bin", fragment)};
+    };
+    material.pre_pass_programs =
+        depth("pre_pass", "vs_pre_pass_masked", "fs_pre_pass_masked.bin");
+    material.shadow_programs =
+        depth("shadow", "vs_shadow_masked", "fs_shadow_masked.bin");
   }
 
   // TODO: normal scale, occlusion strength, KHR_texture_transform, UV sets

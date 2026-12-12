@@ -29,7 +29,7 @@ std::string _Read(const fs::path& file) {
 
 bool Compile(const PCG::ShaderGraph::Code& code,
              std::map<std::string, std::vector<uint8_t>>& shaders,
-             std::string& error) {
+             std::string& error, std::string_view only) {
   shaders.clear();
   const fs::path tools = fs::path(Platform::GetExecutableDir()) / "tools" /
                          "shaderc";
@@ -60,6 +60,9 @@ bool Compile(const PCG::ShaderGraph::Code& code,
 #endif
     if (!made)
       break;
+    if (!only.empty() &&
+        (backend.folder != only || *stage.suffix != '\0'))
+      continue;
     const fs::path source = folder / ("fs_graph" + std::string(stage.suffix) +
                                       ".sc");
     if (!fs::exists(source))

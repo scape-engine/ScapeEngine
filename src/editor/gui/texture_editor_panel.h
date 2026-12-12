@@ -5,6 +5,7 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -56,9 +57,11 @@ private:
 
   void DrawInputs();
   void DrawPreview();
-  // The open shader graph as saved, as a material (invalid: a texture, or
-  // no shaders made yet)
+  // The open shader graph as it is now, as a material for the shape preview
+  // (invalid: a texture, or not made yet): its surface shader made after
+  // each edit for this renderer alone, one at a time, the last edit next
   MaterialHandle ShapeMaterial();
+  void MakeShapeShader(const PCG::ShaderGraph::Code& code);
   // Writes the open shader graph's shaders once they're made
   void PollShaders();
   void MakeShaders(const std::string& path,
@@ -82,6 +85,7 @@ private:
   // waits for them, then makes its own
   struct Shaders {
     std::string path;  // project-relative
+    PCG::ShaderGraph::Code code;  // made from
     std::map<std::string, std::vector<uint8_t>> made;
     std::string error;
   };
@@ -97,7 +101,9 @@ private:
   bool flat_ = true;  // the preview flat, else on a shape
   std::unique_ptr<PreviewItem> item_;
   MaterialHandle shape_material_ = INVALID_MATERIAL;
-  bool shape_material_stale_ = true;  // opened or its shaders written since
+  std::future<Shaders> shape_making_;
+  std::optional<PCG::ShaderGraph::Code> shape_waiting_;
+  std::string shape_error_;  // shaderc's, for the shape's shader
   AssetPreview shape_view_;
 
   bool close_asked_ = false;

@@ -160,7 +160,10 @@ void TextureEditor::Open(const std::string& texture) {
   }
   path_ = texture;
   shader_ = shader;
-  shape_material_stale_ = true;
+  MaterialRegistry::Instance().Unregister(
+      std::exchange(shape_material_, INVALID_MATERIAL));
+  shape_waiting_.reset();
+  shape_error_.clear();
   checked_version_ = UINT64_MAX;
   shaders_error_.clear();
   width_ = asset.width;
@@ -272,21 +275,51 @@ void TextureEditor::PollShaders() {
   if (!Content::WriteJsonFile(file.string(), PCG::ShaderGraph::Write(asset)))
     return;
   MaterialLibrary::Instance().ReloadAll(Runtime::Project().AbsolutePath(""));
-  shape_material_stale_ = true;
+}
+
+void TextureEditor::MakeShapeShader(const PCG::ShaderGraph::Code& code) {
+  if (shape_making_.valid()) {
+    shape_waiting_ = code;
+    return;
+  }
+  shape_making_ =
+      std::async(std::launch::async,
+                 [path = path_, code, folder = ShaderGraphMaterial::Folder()] {
+                   Shaders shaders;
+                   shaders.path = path;
+                   shaders.code = code;
+                   ShaderGraphCompiler::Compile(code, shaders.made,
+                                                shaders.error, folder);
+                   return shaders;
+                 });
 }
 
 MaterialHandle TextureEditor::ShapeMaterial() {
   if (!shader_)
     return INVALID_MATERIAL;
-  if (std::exchange(shape_material_stale_, false)) {
+  if (!shape_making_.valid() ||
+      shape_making_.wait_for(std::chrono::seconds(0)) !=
+          std::future_status::ready)
+    return shape_material_;
+  Shaders shaders = shape_making_.get();
+  if (shape_waiting_) {
+    // Edited again meanwhile: these are old
+    MakeShapeShader(*std::exchange(shape_waiting_, std::nullopt));
+    return shape_material_;
+  }
+  if (shaders.path != path_)
+    return shape_material_;
+  shape_error_ = shaders.error;
+  if (!shaders.error.empty())
+    return shape_material_;
+  Content::MaterialData data;
+  data.name = path_;
+  data.shader_graph = Runtime::Project().AbsolutePath(path_).string();
+  if (std::optional<Material> material = ShaderGraphMaterial::Build(
+          data, shaders.code, shaders.made, data.shader_graph + " (preview)")) {
     MaterialRegistry& registry = MaterialRegistry::Instance();
     registry.Unregister(shape_material_);
-    shape_material_ = INVALID_MATERIAL;
-    Content::MaterialData data;
-    data.name = path_;
-    data.shader_graph = Runtime::Project().AbsolutePath(path_).string();
-    if (std::optional<Material> material = ShaderGraphMaterial::Build(data))
-      shape_material_ = registry.Register(std::move(*material));
+    shape_material_ = registry.Register(std::move(*material));
   }
   return shape_material_;
 }
@@ -439,7 +472,8 @@ void TextureEditor::DrawPreview() {
     checked_version_ = view_.Version();
     PCG::ShaderGraph::Code code;
     shader_error_.clear();
-    PCG::ShaderGraph::Generate(view_.Graph(), code, shader_error_);
+    if (PCG::ShaderGraph::Generate(view_.Graph(), code, shader_error_))
+      MakeShapeShader(code);
   }
   if (shader_ && !shader_error_.empty())
     IMComponents::HelpBox("Not a shader yet: " + shader_error_,
@@ -474,9 +508,13 @@ void TextureEditor::DrawPreview() {
     ImGui::Image(preview_.Id(),
                  ImVec2(side, side * float(height_) / float(width_)));
   } else {
-    // The real shader once saved and made, the baked base colour till then
+    // The real shader once made (a second or so after an edit), the baked
+    // base colour till then
     item_->texture = shape_texture_.Handle();
     item_->material = ShapeMaterial();
+    if (!shape_error_.empty())
+      IMComponents::HelpBox("The shape's shader: " + shape_error_,
+                            IMComponents::Message::Warning);
     shape_view_.RenderView(*item_,
                            ImVec2(side, side + ImGui::GetFrameHeight() * 2.0f));
   }

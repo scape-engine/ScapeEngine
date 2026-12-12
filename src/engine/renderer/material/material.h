@@ -25,6 +25,13 @@ struct MaterialTexture {
   uint32_t flags = UINT32_MAX;
 };
 
+// A material's programs for a depth pass, one per way a mesh draws
+struct DepthPrograms {
+  bgfx::ProgramHandle instanced = BGFX_INVALID_HANDLE;
+  bgfx::ProgramHandle plain = BGFX_INVALID_HANDLE;
+  bgfx::ProgramHandle skinned = BGFX_INVALID_HANDLE;
+};
+
 // A vec4 uniform value of a material
 struct MaterialParam {
   bgfx::UniformHandle uniform = BGFX_INVALID_HANDLE;
@@ -43,11 +50,11 @@ struct Material {
   // The same shading skinned by u_bones (DrawList::SetBones); invalid: skinned
   // meshes draw in their bind pose
   bgfx::ProgramHandle skinned_program = BGFX_INVALID_HANDLE;
-  // Its own instanced programs for the depth passes (pre-pass, shadows), e.g.
-  // to cut out by alpha; invalid: the pass's own. A Mask material draws in
-  // them only with its own (DrawList::DrawsDepth)
-  bgfx::ProgramHandle pre_pass_program = BGFX_INVALID_HANDLE;
-  bgfx::ProgramHandle shadow_program = BGFX_INVALID_HANDLE;
+  // Its own programs for the depth passes (pre-pass, shadows), e.g. to cut
+  // out by alpha; invalid: the pass's own. A Mask material draws in them
+  // only with its own (DrawList::DepthProgram)
+  DepthPrograms pre_pass_programs;
+  DepthPrograms shadow_programs;
   std::vector<MaterialTexture> textures;  // stages below MATERIAL_STAGE_COUNT
   std::vector<MaterialParam> params;
   // Opaque and Mask draw in the depth passes (pre-pass, shadows); Blend and

@@ -29,8 +29,8 @@ struct Programs {
   bgfx::ProgramHandle instanced = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle skinned = BGFX_INVALID_HANDLE;
   // A masked material's cut-outs (invalid: none in the file)
-  bgfx::ProgramHandle pre_pass = BGFX_INVALID_HANDLE;
-  bgfx::ProgramHandle shadow = BGFX_INVALID_HANDLE;
+  DepthPrograms pre_pass;
+  DepthPrograms shadow;
 };
 
 std::unordered_map<std::string, Programs>& _Cache() {
@@ -40,7 +40,9 @@ std::unordered_map<std::string, Programs>& _Cache() {
 
 void _Destroy(Programs& p) {
   for (bgfx::ProgramHandle* program :
-       {&p.plain, &p.instanced, &p.skinned, &p.pre_pass, &p.shadow})
+       {&p.plain, &p.instanced, &p.skinned, &p.pre_pass.instanced,
+        &p.pre_pass.plain, &p.pre_pass.skinned, &p.shadow.instanced,
+        &p.shadow.plain, &p.shadow.skinned})
     if (bgfx::isValid(*program))
       bgfx::destroy(*program);
   for (bgfx::ShaderHandle* shader :
@@ -81,9 +83,14 @@ const Programs& _Make(const std::string& file,
   p.instanced = _Program("vs_lit_instanced.bin", p.fragment);
   p.skinned = _Program("vs_lit_skinned.bin", p.fragment);
   p.pre_pass_fragment = _Shader(pre_pass);
-  p.pre_pass = _Program("vs_pre_pass_masked_instanced.bin", p.pre_pass_fragment);
+  p.pre_pass = {
+      _Program("vs_pre_pass_masked_instanced.bin", p.pre_pass_fragment),
+      _Program("vs_pre_pass_masked.bin", p.pre_pass_fragment),
+      _Program("vs_pre_pass_masked_skinned.bin", p.pre_pass_fragment)};
   p.shadow_fragment = _Shader(shadow);
-  p.shadow = _Program("vs_shadow_masked_instanced.bin", p.shadow_fragment);
+  p.shadow = {_Program("vs_shadow_masked_instanced.bin", p.shadow_fragment),
+              _Program("vs_shadow_masked.bin", p.shadow_fragment),
+              _Program("vs_shadow_masked_skinned.bin", p.shadow_fragment)};
   return p;
 }
 
@@ -105,8 +112,35 @@ bgfx::TextureHandle _SimplexTable(int seed) {
 
 }  // namespace
 
+std::string ShaderGraphMaterial::Folder() {
+  const std::string folder = GetShaderFolder(bgfx::getRendererType());
+  return folder == "dx12" ? "dx11" : folder;
+}
+
 std::optional<Material> ShaderGraphMaterial::Build(
     const Content::MaterialData& data) {
+  namespace SG = PCG::ShaderGraph;
+  const auto json = Content::ReadJsonFile(data.shader_graph);
+  SG::Asset asset;
+  PCG::ProgramGraph graph;
+  // Its samplers and inputs, as its shader was made
+  SG::Code code;
+  std::string error = "not a shader graph";
+  if (!json || !SG::Read(*json, asset) ||
+      !PCG::GraphSerializer::FromJson(asset.graph, graph) ||
+      !SG::Generate(graph, code, error)) {
+    Logger::getInstance().Log(LogLevel::Warning, "[ShaderGraphMaterial] " +
+                                                     data.shader_graph + ": " +
+                                                     error);
+    return std::nullopt;
+  }
+  return Build(data, code, asset.shaders, data.shader_graph);
+}
+
+std::optional<Material> ShaderGraphMaterial::Build(
+    const Content::MaterialData& data, const PCG::ShaderGraph::Code& code,
+    const std::map<std::string, std::vector<uint8_t>>& shaders,
+    const std::string& key) {
   namespace SG = PCG::ShaderGraph;
   const auto fail = [&](const std::string& why) -> std::optional<Material> {
     Logger::getInstance().Log(LogLevel::Warning, "[ShaderGraphMaterial] " +
@@ -114,29 +148,16 @@ std::optional<Material> ShaderGraphMaterial::Build(
                                                      why);
     return std::nullopt;
   };
-  const auto json = Content::ReadJsonFile(data.shader_graph);
-  SG::Asset asset;
-  PCG::ProgramGraph graph;
-  if (!json || !SG::Read(*json, asset) ||
-      !PCG::GraphSerializer::FromJson(asset.graph, graph))
-    return fail("not a shader graph");
-  // Its samplers and inputs, as its shader was made
-  SG::Code code;
-  std::string error;
-  if (!SG::Generate(graph, code, error))
-    return fail(error);
-  std::string folder = GetShaderFolder(bgfx::getRendererType());
-  if (folder == "dx12")
-    folder = "dx11";
-  const auto shader = asset.shaders.find(folder);
-  if (shader == asset.shaders.end() || shader->second.empty())
+  const std::string folder = Folder();
+  const auto shader = shaders.find(folder);
+  if (shader == shaders.end() || shader->second.empty())
     return fail("no " + folder + " shader (save it in the editor)");
   const auto stage = [&](const char* suffix) {
-    const auto it = asset.shaders.find(folder + suffix);
-    return it != asset.shaders.end() ? it->second : std::vector<uint8_t>();
+    const auto it = shaders.find(folder + suffix);
+    return it != shaders.end() ? it->second : std::vector<uint8_t>();
   };
-  const Programs& programs = _Make(data.shader_graph, shader->second,
-                                   stage(".pre_pass"), stage(".shadow"));
+  const Programs& programs =
+      _Make(key, shader->second, stage(".pre_pass"), stage(".shadow"));
   if (!bgfx::isValid(programs.plain))
     return fail("its shader doesn't load");
 
@@ -199,8 +220,8 @@ std::optional<Material> ShaderGraphMaterial::Build(
   material.double_sided = data.double_sided;
   // Masked: the depth passes cut it out by the graph's alpha
   if (data.blend == Content::MaterialBlend::Mask) {
-    material.pre_pass_program = programs.pre_pass;
-    material.shadow_program = programs.shadow;
+    material.pre_pass_programs = programs.pre_pass;
+    material.shadow_programs = programs.shadow;
   }
   return material;
 }

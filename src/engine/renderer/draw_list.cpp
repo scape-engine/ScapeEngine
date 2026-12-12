@@ -651,13 +651,19 @@ Content::MaterialBlend DrawList::BlendOf(MaterialHandle material) {
   return found ? found->blend : Content::MaterialBlend::Opaque;
 }
 
-bool DrawList::DrawsDepth(MaterialHandle material, bool shadow) {
+bool DrawList::DepthProgram(MaterialHandle material, bool shadow,
+                            DepthDraw draw, bgfx::ProgramHandle& own) {
+  own = BGFX_INVALID_HANDLE;
   const Material* found = MaterialRegistry::Instance().Get(material);
-  if (!found || found->blend == Content::MaterialBlend::Opaque)
+  if (!found)
     return true;
-  return found->blend == Content::MaterialBlend::Mask &&
-         bgfx::isValid(shadow ? found->shadow_program
-                              : found->pre_pass_program);
+  const DepthPrograms& programs =
+      shadow ? found->shadow_programs : found->pre_pass_programs;
+  own = draw == DepthDraw::Instanced ? programs.instanced
+        : draw == DepthDraw::Skinned ? programs.skinned
+                                     : programs.plain;
+  return found->blend == Content::MaterialBlend::Opaque ||
+         (found->blend == Content::MaterialBlend::Mask && bgfx::isValid(own));
 }
 
 bool DrawList::Mirrored(const glm::mat4& model) {

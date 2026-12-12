@@ -104,13 +104,16 @@ struct DrawList {
   static void SetFade(const Fade& fade);
 
   // The material's blend mode (Opaque for a missing one): depth passes draw
-  // Opaque and cut-out Mask (DrawsDepth), the scene draws Blend and
+  // Opaque and cut-out Mask (DepthProgram), the scene draws Blend and
   // Additive after the rest
   static Content::MaterialBlend BlendOf(MaterialHandle material);
-  // Whether an instanced batch of `material` draws in a depth pass (the
-  // shadows' or the pre-pass's): Opaque, or Mask with its own program for
-  // it, which cuts it out
-  static bool DrawsDepth(MaterialHandle material, bool shadow);
+  // How a mesh draws: its depth program (Material::DepthPrograms)
+  enum class DepthDraw { Instanced, Plain, Skinned };
+  // Whether a draw of `material` goes in a depth pass (the shadows' or the
+  // pre-pass's), and `own`, the material's program for it (invalid: the
+  // pass's): Opaque always, Mask only with its own, which cuts it out
+  static bool DepthProgram(MaterialHandle material, bool shadow,
+                           DepthDraw draw, bgfx::ProgramHandle& own);
 
   // Whether a matrix mirrors (turns triangles over: a negative determinant)
   static bool Mirrored(const glm::mat4& model);
