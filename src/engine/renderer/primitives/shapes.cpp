@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <sstream>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -203,6 +205,78 @@ MeshData PyramidData() {
   mesh.indices.insert(mesh.indices.end(), {first, first + 1, first + 2,
                                            first, first + 2, first + 3});
   return mesh;
+}
+
+MeshData SuperShapeData(const Math::SuperFormula& longitude,
+                        const Math::SuperFormula& latitude,
+                        uint32_t segments) {
+  segments = std::max(segments, 8u);
+  const uint32_t rings = segments / 2;
+  const auto point = [&](float lon, float lat) {
+    return Math::SuperPoint(longitude, latitude, lon, lat);
+  };
+  MeshData mesh;
+  mesh.material_index = 0;
+  // Rows top to bottom, each round the axis as Revolve's, so the winding
+  // matches; normals across the surface's own slopes
+  const float e = 1e-3f;
+  for (uint32_t j = 0; j <= rings; ++j) {
+    const float v = float(j) / rings;
+    const float lat = kPi * 0.5f - v * kPi;
+    for (uint32_t i = 0; i <= segments; ++i) {
+      const float u = float(i) / segments;
+      const float lon = -kPi + u * 2.0f * kPi;
+      const glm::vec3 p = point(lon, lat);
+      const glm::vec3 along = point(lon + e, lat) - point(lon - e, lat);
+      const glm::vec3 down = point(lon, lat - e) - point(lon, lat + e);
+      glm::vec3 normal = glm::cross(along, down);
+      if (glm::dot(normal, normal) < 1e-12f)
+        normal = glm::vec3(0.0f, lat > 0.0f ? 1.0f : -1.0f, 0.0f);
+      normal = glm::normalize(normal);
+      glm::vec3 tangent = glm::dot(along, along) > 1e-12f
+                              ? glm::normalize(along)
+                              : glm::vec3(-std::sin(lon), 0.0f, std::cos(lon));
+      mesh.vertices.emplace_back(p, normal, glm::vec2(u, v), tangent,
+                                 glm::cross(normal, tangent));
+    }
+  }
+  for (uint32_t j = 0; j < rings; ++j)
+    for (uint32_t i = 0; i < segments; ++i) {
+      const uint32_t a = j * (segments + 1) + i, b = a + 1;
+      const uint32_t c = a + segments + 1, d = c + 1;
+      mesh.indices.insert(mesh.indices.end(), {a, b, c, b, d, c});
+    }
+  return mesh;
+}
+
+std::string SuperShapeName(const Math::SuperFormula& longitude,
+                           const Math::SuperFormula& latitude) {
+  std::string name = "supershape:";
+  char buffer[32];
+  bool first = true;
+  for (const Math::SuperFormula* f : {&longitude, &latitude})
+    for (float v : {f->m, f->n1, f->n2, f->n3, f->a, f->b}) {
+      std::snprintf(buffer, sizeof(buffer), "%s%g", first ? "" : ",", v);
+      name += buffer;
+      first = false;
+    }
+  return name;
+}
+
+bool ParseSuperShape(const std::string& name, Math::SuperFormula& longitude,
+                     Math::SuperFormula& latitude) {
+  constexpr const char* kPrefix = "supershape:";
+  if (name.rfind(kPrefix, 0) != 0)
+    return false;
+  std::istringstream in(name.substr(std::char_traits<char>::length(kPrefix)));
+  float v[12];
+  char comma;
+  for (int k = 0; k < 12; ++k)
+    if (!(in >> v[k]) || (k < 11 && !(in >> comma && comma == ',')))
+      return false;
+  longitude = {v[0], v[1], v[2], v[3], v[4], v[5]};
+  latitude = {v[6], v[7], v[8], v[9], v[10], v[11]};
+  return true;
 }
 
 Mesh* CreatePlane() { return new Mesh(PlaneData()); }

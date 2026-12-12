@@ -25,6 +25,7 @@ enum class Category {
   FILTER,
   EROSION,
   TEXTURE,  // colours, patterns and images: a texture graph's (TextureGraph)
+  SHAPE,    // shapes as distance fields, any graph's
   UTILITY,
   COUNT  // ! check if this should be here
 };
@@ -179,6 +180,8 @@ enum class NodeTypeID : uint32_t {
   LayeredTexture,  // worldgen's layered procedural texture
   ColourToValue,   // a colour's luminance (also where one links to a float)
   MaterialOutput,  // a shader graph's surface (ShaderGraph)
+  SuperShape,      // a superformula's curve as a distance and a mask
+  SuperShape3D,    // the supershape as a distance
 
   COUNT
 };

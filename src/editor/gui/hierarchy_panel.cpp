@@ -7,6 +7,7 @@
 
 #include "imgui_internal.h"
 
+#include "engine/renderer/primitives/shapes.h"
 #include "engine/renderer/icons/icon_loader.h"
 #include "engine/scene/model_entity_factory.h"
 #include "engine/transform/transform.h"
@@ -684,6 +685,12 @@ void HierarchyPanel::RenderPopupMenu() {
       if (PopupMenu::ItemLight("Plane"))
         CreateEntity("Plane", [](Entity e) {
           ModelEntityFactory::AttachPrimitive(ECS::Main(), e, "plane");
+        });
+      // A sphere until its curves are edited (Mesh Renderer)
+      if (PopupMenu::ItemLight("Super Shape"))
+        CreateEntity("Super Shape", [](Entity e) {
+          ModelEntityFactory::AttachPrimitive(
+              ECS::Main(), e, Shapes::SuperShapeName({}, {}));
         });
 
       PopupMenu::EndMenu();

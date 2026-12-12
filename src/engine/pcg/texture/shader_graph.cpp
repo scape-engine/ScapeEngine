@@ -305,6 +305,62 @@ float graphHermite(float x, float ax, float ay, float bx, float by, float ta,
     return (2.0 * t3 - 3.0 * t2 + 1.0) * ay + (t3 - 2.0 * t2 + t) * h * ta +
            (-2.0 * t3 + 3.0 * t2) * by + (t3 - t2) * h * tb;
 }
+
+// Math::SuperRadius (pow's base kept above 0: HLSL's pow(0, 0) is NaN)
+float graphSuperRadius(float angle, float m, float n1, float n2, float n3,
+                       float a, float b)
+{
+    float t = m * angle * 0.25;
+    float c = max(abs(cos(t) / a), 1e-30);
+    float s = max(abs(sin(t) / b), 1e-30);
+    float r = pow(max(pow(c, n2) + pow(s, n3), 1e-30), -1.0 / n1);
+    return min(r, 1e4);
+}
+
+// Super Shape's distance and mask round (cx, cy), turned by `turn` radians
+vec2 graphSuperShape(float x, float y, float cx, float cy, float radius,
+                     float softness, float turn, float m, float n1, float n2,
+                     float n3, float a, float b)
+{
+    float dx = x - cx;
+    float dy = y - cy;
+    float c = cos(turn);
+    float s = sin(turn);
+    float px = c * dx + s * dy;
+    float py = -s * dx + c * dy;
+    float d = length(vec2(px, py)) -
+              radius * graphSuperRadius(atan2(py, px), m, n1, n2, n3, a, b);
+    float mask = d <= 0.0 ? 1.0 : 0.0;
+    if (softness > 0.0)
+    {
+        float k = clamp((d + softness) / (2.0 * softness), 0.0, 1.0);
+        mask = 1.0 - k * k * (3.0 - 2.0 * k);
+    }
+    return vec2(d, mask);
+}
+
+// Math::SuperDistance in 3D: lon* the longitude curve's six, lat* the
+// latitude's
+vec3 graphSuperPoint(float lon, float lat, vec3 lonA, vec3 lonB, vec3 latA,
+                     vec3 latB)
+{
+    float r1 = graphSuperRadius(lon, lonA.x, lonA.y, lonA.z, lonB.x, lonB.y, lonB.z);
+    float r2 = graphSuperRadius(lat, latA.x, latA.y, latA.z, latB.x, latB.y, latB.z);
+    return vec3(r1 * cos(lon) * r2 * cos(lat), r2 * sin(lat),
+                r1 * sin(lon) * r2 * cos(lat));
+}
+
+float graphSuperShape3D(vec3 p, float radius, vec3 lonA, vec3 lonB, vec3 latA,
+                        vec3 latB)
+{
+    float len = length(p);
+    if (len < 1e-6)
+        return -radius * length(graphSuperPoint(0.0, 0.0, lonA, lonB, latA, latB));
+    float lon = atan2(p.z, p.x);
+    float r1 = graphSuperRadius(lon, lonA.x, lonA.y, lonA.z, lonB.x, lonB.y, lonB.z);
+    float lat = atan2(p.y * r1, length(p.xz));
+    return len - radius * length(graphSuperPoint(lon, lat, lonA, lonB, latA, latB));
+}
 )";
 
 // OpenSimplex2S's 2D noise with its derivatives (value, dx, dy), reading
@@ -942,6 +998,31 @@ private:
           return Fail(node, "The curve has no points");
         line(0, FL, call(Curve(id, Math::CurveSampler(*curve)).c_str(),
                          {in[0]}));
+        break;
+      }
+
+      case Id::SuperShape: {
+        const auto f = [&](uint32_t i) { return F(std::get<float>(param(i))); };
+        const std::string v = "n" + std::to_string(id) + "_shape";
+        body_ += "    vec2 " + v + " = " +
+                 call("graphSuperShape",
+                      {in[0], in[1], in[2], in[3], in[4], in[5],
+                       F(std::get<float>(param(6)) * 6.283185307179586f),
+                       f(0), f(1), f(2), f(3), f(4), f(5)}) +
+                 ";\n";
+        line(0, FL, v + ".x");
+        line(1, FL, v + ".y");
+        break;
+      }
+      case Id::SuperShape3D: {
+        const auto f = [&](uint32_t i) { return F(std::get<float>(param(i))); };
+        const auto v3 = [&](uint32_t i) {
+          return "vec3(" + f(i) + ", " + f(i + 1) + ", " + f(i + 2) + ")";
+        };
+        line(0, FL,
+             call("graphSuperShape3D",
+                  {"vec3(" + in[0] + ", " + in[1] + ", " + in[2] + ")", in[3],
+                   v3(0), v3(3), v3(6), v3(9)}));
         break;
       }
 

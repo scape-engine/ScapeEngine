@@ -9,6 +9,7 @@
 #include "nodes/noise.h"
 #include "nodes/outputs.h"
 #include "nodes/sdf.h"
+#include "nodes/shapes.h"
 #include "nodes/texture.h"
 
 /*******************************************************************************
@@ -161,6 +162,7 @@ void NodeTypeDB::RegisterAllNodes() {
   RegisterCurveNodes(types);
   RegisterErosionNodes(types);
   RegisterTextureNodes(types);
+  RegisterShapeNodes(types);
   // RegisterSdfNodes();
 }
 

@@ -75,7 +75,8 @@ static const Model* _LoadModel(const std::string& source,
 }
 
 // Each shape's mesh is created once and shared by its entities.
-// "sphere:N": a sphere of N segments round its equator
+// "sphere:N": a sphere of N segments round its equator; "supershape:..."
+// a supershape (Shapes::SuperShapeName)
 static const Mesh* _LoadPrimitive(const std::string& shape) {
   static std::unordered_map<std::string, const Mesh*> cache;
   if (auto it = cache.find(shape); it != cache.end())
@@ -93,6 +94,13 @@ static const Mesh* _LoadPrimitive(const std::string& shape) {
       mesh = Shapes::CreateSphere(static_cast<uint32_t>(segments));
   }
   else if (shape == "plane")    mesh = Shapes::CreatePlane();
+  else {
+    // TODO: free a shape's mesh once nothing draws it (an edited
+    // supershape leaves its old ones here)
+    Math::SuperFormula longitude, latitude;
+    if (Shapes::ParseSuperShape(shape, longitude, latitude))
+      mesh = new Mesh(Shapes::SuperShapeData(longitude, latitude));
+  }
 
   if (mesh)
     cache[shape] = mesh;

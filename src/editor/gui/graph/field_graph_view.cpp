@@ -53,6 +53,8 @@ const char* _CategoryName(PCG::Category category) {
       return "Erosion";
     case PCG::Category::TEXTURE:
       return "Texture";
+    case PCG::Category::SHAPE:
+      return "Shapes";
     default:
       return "Utility";
   }
@@ -72,6 +74,8 @@ ImU32 _Header(PCG::Category category) {
       return EditorColor::accent_deep;
     case PCG::Category::TEXTURE:
       return EditorStyles::WithAlpha(EditorColor::orange, 110);
+    case PCG::Category::SHAPE:
+      return EditorStyles::WithAlpha(EditorColor::success, 70);
     default:
       return EditorColor::surface_4;
   }

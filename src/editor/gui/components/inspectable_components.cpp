@@ -31,6 +31,8 @@
 #include "engine/pcg/generator_resource.h"  // ! should be removed?
 #include "engine/pcg/points/spawner_generator.h"
 #include "engine/pcg/stage.h"
+#include "engine/renderer/primitives/shapes.h"
+#include "engine/scene/model_entity_factory.h"
 #include "engine/renderer/skybox/atmosphere.h"
 #include "engine/time/time.h"
 #include "engine/transform/motion.h"
@@ -297,6 +299,46 @@ void DrawMeshRenderer(Entity entity, MeshRendererComponent& mesh_renderer) {
                           std::to_string(mesh_renderer.mesh_->IndexCount()));
     } else {
       ImGui::TextDisabled("No mesh assigned");
+    }
+
+    // A supershape's two curves, held while edited; its mesh made again once
+    // no edit is under way
+    static Entity held_entity{};
+    static bool held_dirty = false;
+    static Math::SuperFormula held[2];
+    const std::string prefix = "primitive:";
+    Math::SuperFormula parsed[2];
+    if (mesh_renderer.source_.rfind(prefix, 0) == 0 &&
+        Shapes::ParseSuperShape(mesh_renderer.source_.substr(prefix.size()),
+                                parsed[0], parsed[1])) {
+      if (held_entity != entity || !held_dirty) {
+        held[0] = parsed[0];
+        held[1] = parsed[1];
+        held_entity = entity;
+      }
+      const char* kCurves[] = {"Longitude", "Latitude"};
+      for (int k = 0; k < 2; ++k) {
+        _Headline(kCurves[k]);
+        ImGui::PushID(k);
+        Math::SuperFormula& f = held[k];
+        const auto slider = [&](const char* label, float& v, float lo,
+                                float hi, const char* tip) {
+          held_dirty |= IMComponents::Slider(label, v, lo, hi, "%.2f", tip);
+        };
+        slider("Symmetry (m)", f.m, 0.0f, 24.0f,
+               "Lobes or corners round the curve; 0 a circle");
+        slider("n1", f.n1, 0.05f, 20.0f, "How round (high) or pinched (low)");
+        slider("n2", f.n2, 0.05f, 20.0f, "The cosine half's sharpness");
+        slider("n3", f.n3, 0.05f, 20.0f, "The sine half's sharpness");
+        slider("a", f.a, 0.05f, 4.0f, "Stretches the cosine half");
+        slider("b", f.b, 0.05f, 4.0f, "Stretches the sine half");
+        ImGui::PopID();
+      }
+      if (held_dirty && !ImGui::IsAnyItemActive()) {
+        held_dirty = false;
+        ModelEntityFactory::AttachPrimitive(
+            ECS::Main(), entity, Shapes::SuperShapeName(held[0], held[1]));
+      }
     }
 
     // TODO: Use Material display instead ?
