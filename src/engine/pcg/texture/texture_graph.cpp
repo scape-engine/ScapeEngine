@@ -125,6 +125,11 @@ bool Bake(const ProgramGraph& graph, int width, int height,
 }
 
 Content::ImageData LoadFile(const std::filesystem::path& file) {
+  return LoadFileAt(file, 0, 0);
+}
+
+Content::ImageData LoadFileAt(const std::filesystem::path& file, int width,
+                              int height) {
   Content::ImageData image;
   const auto json = Content::ReadJsonFile(file.string());
   Asset asset;
@@ -132,7 +137,8 @@ Content::ImageData LoadFile(const std::filesystem::path& file) {
   std::string error = "not a texture";
   if (json && Read(*json, asset) &&
       GraphSerializer::FromJson(asset.graph, graph))
-    Bake(graph, asset.width, asset.height, {}, image, error);
+    Bake(graph, width > 0 ? width : asset.width,
+         height > 0 ? height : asset.height, {}, image, error);
   if (!image.Valid())
     Logger::getInstance().Log(
         LogLevel::Error,

@@ -112,7 +112,9 @@ void End() {
       ed::GetStyle().NodeRounding, ImDrawFlags_RoundCornersTop);
 }
 
-static void _Pin(ed::PinId id, ed::PinKind kind, bool linked) {
+static void _Pin(ed::PinId id, ed::PinKind kind, bool linked, ImU32 colour) {
+  if (colour == 0)
+    colour = EditorColor::accent_border;
   ed::BeginPin(id, kind);
   ed::PinPivotAlignment(ImVec2(0.5f, 0.5f));
   const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -121,16 +123,13 @@ static void _Pin(ed::PinId id, ed::PinKind kind, bool linked) {
   const ImVec2 centre(at.x + pin_size * 0.5f, at.y + row * 0.5f);
   ImDrawList& draw_list = *ImGui::GetWindowDrawList();
   if (linked)
-    draw_list.AddCircleFilled(centre, 4.5f, EditorColor::accent_border);
-  draw_list.AddCircle(centre, 4.5f,
-                      linked ? EditorColor::accent_border
-                             : EditorColor::text_dim,
-                      12, 1.5f);
+    draw_list.AddCircleFilled(centre, 4.5f, colour);
+  draw_list.AddCircle(centre, 4.5f, colour, 12, 1.5f);
   ed::EndPin();
 }
 
-void InputPin(ed::PinId id, const char* label, bool linked) {
-  _Pin(id, ed::PinKind::Input, linked);
+void InputPin(ed::PinId id, const char* label, bool linked, ImU32 colour) {
+  _Pin(id, ed::PinKind::Input, linked, colour);
   ImGui::SameLine();
   ImGui::AlignTextToFramePadding();
   ImGui::TextUnformatted(label);
@@ -140,7 +139,7 @@ void OutputPin(ed::PinId id, bool linked) {
   OutputPin(id, "", linked);
 }
 
-void OutputPin(ed::PinId id, const char* label, bool linked) {
+void OutputPin(ed::PinId id, const char* label, bool linked, ImU32 colour) {
   ImGui::SameLine();
   const float gap = *label ? ImGui::GetStyle().ItemInnerSpacing.x : 0.0f;
   const float y = ImGui::GetCursorScreenPos().y;
@@ -151,7 +150,7 @@ void OutputPin(ed::PinId id, const char* label, bool linked) {
     ImGui::TextUnformatted(label);
     ImGui::SameLine(0.0f, gap);
   }
-  _Pin(id, ed::PinKind::Output, linked);
+  _Pin(id, ed::PinKind::Output, linked, colour);
 }
 
 }  // namespace GraphNode

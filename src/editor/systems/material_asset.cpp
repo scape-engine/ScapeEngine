@@ -24,7 +24,7 @@ const std::filesystem::path& _Root() {
 bool _Texture(const char* label, std::string& path, const char* tooltip) {
   static const IMComponents::AssetKind texture = {
       "Texture", ICON_FA_IMAGE,
-      {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", ".hdr"}};
+      {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", ".hdr", ".texture"}};
   std::string relative =
       path.empty()
           ? std::string()

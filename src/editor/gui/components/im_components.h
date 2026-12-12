@@ -69,6 +69,10 @@ bool DragRange(std::string label, float& low, float& high, float speed,
 // used; true then
 bool InputText(std::string label, std::string& value, const char* hint = "",
                const char* tooltip = "");
+// Text over several lines (JSON, notes), full width under its label and
+// `height` tall; applied when left, true then
+bool TextArea(std::string label, std::string& value, float height,
+              const char* tooltip = "");
 // A kind of asset an AssetField takes: its name ("None (<name>)" when
 // empty), its icon before an asset's name, and its files' extensions
 struct AssetKind {
@@ -134,6 +138,9 @@ bool Header(std::string label);
 
 // True when a colour is applied
 bool ColorPicker(std::string label, glm::vec3& value, const char* tooltip = "");
+// With alpha: a swatch opening ImGui's picker, its alpha bar too; true
+// while it changes
+bool ColorPicker(std::string label, glm::vec4& value, const char* tooltip = "");
 void SparklineGraph(const char* id, const float* values, int32_t count,
                     float min_v, float max_v, int32_t offset,
                     const ImVec4& color, const ImVec2& size);

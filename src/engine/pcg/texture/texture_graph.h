@@ -47,6 +47,9 @@ bool Bake(const ProgramGraph& graph, int width, int height,
 // A .texture file baked with its own inputs; invalid (logged) when it
 // can't be. Content::ImageLoader's maker for ".texture"
 Content::ImageData LoadFile(const std::filesystem::path& file);
+// The same at another size (a thumbnail); 0: its own
+Content::ImageData LoadFileAt(const std::filesystem::path& file, int width,
+                              int height);
 
 }  // namespace PCG::TextureGraph
 

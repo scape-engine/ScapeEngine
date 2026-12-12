@@ -21,21 +21,7 @@ using PCG::ProgramGraph;
 
 // A node as an editor adds one: its ports and defaults
 static ProgramGraph::Node& _Node(ProgramGraph& graph, NodeTypeID id) {
-  const auto type_id = static_cast<uint32_t>(id);
-  const PCG::NodeType& type = PCG::NodeTypeDB::Instance().Get(type_id);
-  ProgramGraph::Node& node = *graph.CreateNode(type_id);
-  node.inputs.resize(type.inputs.size());
-  node.outputs.resize(type.outputs.size());
-  node.default_inputs.resize(type.inputs.size());
-  node.default_colours.resize(type.inputs.size());
-  node.params.resize(type.params.size());
-  for (size_t i = 0; i < type.inputs.size(); ++i) {
-    node.default_inputs[i] = type.inputs[i].default_value;
-    node.default_colours[i] = type.inputs[i].default_colour;
-  }
-  for (size_t i = 0; i < type.params.size(); ++i)
-    node.params[i] = type.params[i].default_value;
-  return node;
+  return PCG::NodeTypeDB::Instance().AddNode(graph, static_cast<uint32_t>(id));
 }
 
 static glm::ivec4 _Pixel(const Content::ImageData& image, int x, int y) {
@@ -169,6 +155,11 @@ void TestTextureGraph() {
   const Content::ImageData loaded =
       Content::ImageLoader::LoadFile(folder / "red.texture");
   assert(loaded.width == 4 && _Pixel(loaded, 3, 3) == glm::ivec4(255, 0, 0, 255));
+  // At another size (a thumbnail)
+  const Content::ImageData small =
+      PCG::TextureGraph::LoadFileAt(folder / "red.texture", 2, 1);
+  assert(small.width == 2 && small.height == 1 &&
+         _Pixel(small, 1, 0) == glm::ivec4(255, 0, 0, 255));
   {
     ProgramGraph graph;
     auto& image = _Node(graph, NodeTypeID::ImageSample);

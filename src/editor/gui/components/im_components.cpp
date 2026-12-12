@@ -6,6 +6,7 @@
 #include <implot.h>
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -720,6 +721,35 @@ bool InputText(std::string label, std::string& value, const char* hint,
   }, tooltip);
 }
 
+bool TextArea(std::string label, std::string& value, float height,
+              const char* tooltip) {
+  Label(label);
+  if (*tooltip)
+    Tooltip(tooltip);
+  // One buffer per field, holding what is typed until it is left
+  static std::unordered_map<ImGuiID, std::string> buffers;
+  const std::string id = "##area" + label;
+  std::string& buffer = buffers[ImGui::GetID(id.c_str())];
+  if (ImGui::GetActiveID() != ImGui::GetID(id.c_str()))
+    buffer = value;
+  const auto resize = [](ImGuiInputTextCallbackData* data) {
+    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
+      auto* text = static_cast<std::string*>(data->UserData);
+      text->resize(static_cast<size_t>(data->BufTextLen));
+      data->Buf = text->data();
+    }
+    return 0;
+  };
+  ImGui::InputTextMultiline(id.c_str(), buffer.data(), buffer.capacity() + 1,
+                            ImVec2(-FLT_MIN, height),
+                            ImGuiInputTextFlags_CallbackResize, resize,
+                            &buffer);
+  if (!ImGui::IsItemDeactivatedAfterEdit() || value == buffer)
+    return false;
+  value = buffer;
+  return true;
+}
+
 void Input(std::string label, glm::vec3& value, float speed,
            const char* tooltip) {
   // EVALUATE
@@ -859,6 +889,18 @@ bool Header(std::string label) {
 //=============================================================================
 // COLOR PICKER
 //=============================================================================
+bool ColorPicker(std::string label, glm::vec4& value, const char* tooltip) {
+  return _Row(
+      std::move(label),
+      [&] {
+        return ImGui::ColorEdit4("##colour", &value.x,
+                                 ImGuiColorEditFlags_AlphaBar |
+                                     ImGuiColorEditFlags_AlphaPreviewHalf |
+                                     ImGuiColorEditFlags_Float);
+      },
+      tooltip);
+}
+
 bool ColorPicker(std::string label, glm::vec3& value, const char* tooltip) {
   bool applied = false;
   static glm::vec3* opened_for = nullptr;

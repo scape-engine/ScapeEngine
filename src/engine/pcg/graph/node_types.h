@@ -65,6 +65,8 @@ struct NodeType {
     bool has_range = false;
     std::optional<uint32_t> index;  // uint32_t index = -1;
     std::vector<std::string> enum_items;
+    // File: the extensions it takes (".png", ...), for an editor's picker
+    std::vector<std::string> extensions;
   };
 
   std::string name;
@@ -206,6 +208,10 @@ public:
 
   void ForEachType(
       const std::function<void(uint32_t, const NodeType&)>& func) const;
+
+  // A new node of `type_id` in `graph`, as its type has it: its ports, and
+  // its inputs and params at their defaults
+  ProgramGraph::Node& AddNode(ProgramGraph& graph, uint32_t type_id) const;
 
 private:
   NodeTypeDB();

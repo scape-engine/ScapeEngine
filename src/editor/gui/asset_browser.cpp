@@ -807,6 +807,11 @@ bool AssetBrowserPanel::RenderNode(ImDrawList& draw_list, NodeRef node,
           std::filesystem::relative(node->path_,
                                     Runtime::Project().AbsolutePath(""))
               .generic_string());
+    } else if (node->path_.extension() == ".texture") {
+      EditorEvents::open_texture(
+          std::filesystem::relative(node->path_,
+                                    Runtime::Project().AbsolutePath(""))
+              .generic_string());
     } else {
       // Open file in application
       OpenNodeInApplication(node);

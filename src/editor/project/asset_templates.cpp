@@ -9,6 +9,8 @@
 #include "engine/ecs/world.h"
 #include "engine/paging/level_bands.h"
 #include "engine/pcg/graph/graph_serializer.h"
+#include "engine/pcg/graph/node_types.h"
+#include "engine/pcg/texture/texture_graph.h"
 #include "engine/renderer/material/material_library.h"
 #include "engine/scene/scene_serializer.h"
 #include "engine/scene/scene_template.h"
@@ -48,6 +50,16 @@ const std::vector<Template>& All() {
        [](const std::filesystem::path& path) {
          return PCG::GraphSerializer::SaveToFile(PCG::ProgramGraph(),
                                                  path.string());
+       }},
+      // A graph whose Output Colour waits for its colour
+      {"Texture", ICON_FA_PALETTE, "New Texture.texture",
+       [](const std::filesystem::path& path) {
+         PCG::ProgramGraph graph;
+         PCG::NodeTypeDB::Instance().AddNode(
+             graph, static_cast<uint32_t>(PCG::NodeTypeID::OutputColour));
+         PCG::TextureGraph::Asset asset;
+         asset.graph = PCG::GraphSerializer::ToJson(graph);
+         return _WriteText(path, PCG::TextureGraph::Write(asset).dump(2));
        }},
       {"Object", ICON_FA_TREE, "New Object.object",
        [](const std::filesystem::path& path) {

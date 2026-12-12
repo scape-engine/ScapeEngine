@@ -20,6 +20,7 @@
 #include "gui/menu_bar.h"
 #include "gui/modals/scene_modals.h"
 #include "gui/pcg_graph_panel.h"
+#include "gui/texture_editor_panel.h"
 #include "gui/profiler_window.h"
 #include "gui/scene_panel.h"
 #include "gui/search/search_popup.h"
@@ -191,6 +192,9 @@ void EditorUI::Initialize() {
                          std::move(pcg), 0, nullptr, nullptr,
                          [pcg_ptr] { return pcg_ptr->IsOpen(); },
                          [pcg_ptr] { pcg_ptr->Close(); }});
+  // Textures are any project's: its shelf always there
+  bottom_tabs.push_back({ICON_FA_PALETTE, "Texture Editor", "Texture Editor",
+                         std::make_unique<TextureEditorPanel>(), 0});
   // Only while a model's descriptor is open (its preview's graph button)
   auto asset_graph = std::make_unique<AssetGraphPanel>();
   AssetGraphPanel* graph_ptr = asset_graph.get();
@@ -216,6 +220,8 @@ void EditorUI::Initialize() {
       [bottom](const std::string&) { bottom->Select("PCG Graph"); });
   EditorEvents::open_asset_graph.connect(
       [bottom](const std::string&) { bottom->Select("Asset Graph"); });
+  EditorEvents::open_texture.connect(
+      [bottom](const std::string&) { bottom->Select("Texture Editor"); });
 
   EditorEvents::focus_entity.connect([this](Entity entity) {
     auto& world = ECS::Main();

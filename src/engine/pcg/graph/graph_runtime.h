@@ -154,6 +154,10 @@ public:
            const std::function<void(size_t first, uint32_t count)>& take)
       const;
   unsigned int OutputCount() const { return program_.outputs_count; }
+  // Output `o`'s node
+  uint32_t OutputNode(unsigned int o) const {
+    return program_.outputs[o].node_id;
+  }
   // Output `o`'s node type (what it outputs)
   uint32_t OutputType(unsigned int o) const {
     return program_.outputs[o].type_id;

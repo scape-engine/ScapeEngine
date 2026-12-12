@@ -522,6 +522,8 @@ inline void RegisterTextureNodes(std::span<NodeType> types) {
     t.params = {{"file", Type::File, std::string()},
                 {"wrap", Type::Enum, kWraps[0]},
                 {"filter", Type::Enum, kFilters[0]}};
+    t.params[0].extensions = {".png", ".jpg", ".jpeg", ".tga", ".bmp",
+                              ".gif", ".hdr", ".texture"};
     t.params[1].enum_items = kWraps;
     t.params[2].enum_items = kFilters;
     t.compile_func = [](CompileContext& ctx) {
@@ -570,6 +572,7 @@ inline void RegisterTextureNodes(std::span<NodeType> types) {
     t.params = {{"file", Type::File, std::string()},
                 {"layers", Type::Text, std::string()},
                 {"input", Type::Text, std::string()}};
+    t.params[0].extensions = {".json"};
     t.compile_func = [](CompileContext& ctx) {
       auto* layered = new Layered();
       ctx.AddDeleteCleanup(layered);

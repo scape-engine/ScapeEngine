@@ -54,6 +54,24 @@ void NodeTypeDB::ForEachType(
   }
 }
 
+ProgramGraph::Node& NodeTypeDB::AddNode(ProgramGraph& graph,
+                                        uint32_t type_id) const {
+  const NodeType& type = Get(type_id);
+  ProgramGraph::Node& node = *graph.CreateNode(type_id);
+  node.inputs.resize(type.inputs.size());
+  node.outputs.resize(type.outputs.size());
+  node.default_inputs.resize(type.inputs.size());
+  node.default_colours.resize(type.inputs.size());
+  node.params.resize(type.params.size());
+  for (size_t i = 0; i < type.inputs.size(); ++i) {
+    node.default_inputs[i] = type.inputs[i].default_value;
+    node.default_colours[i] = type.inputs[i].default_colour;
+  }
+  for (size_t i = 0; i < type.params.size(); ++i)
+    node.params[i] = type.params[i].default_value;
+  return node;
+}
+
 void NodeTypeDB::BuildLookupIndices() {
   for (size_t i = 0; i < _types.size(); ++i) {
     NodeType& t = _types[i];

@@ -733,7 +733,7 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
     if (IMComponents::Foldout("Bump")) {
       static const IMComponents::AssetKind texture = {
           "Texture", ICON_FA_IMAGE,
-          {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", ".hdr"}};
+          EditorIcons::GetAssetExtensions(EditorIcons::AssetKind::Texture)};
       edited |= _Path("Normal Map", far.normal_map,
                       "The tile's normal map: red and green the slope, alpha "
                       "the roughness. None: no slope from it",
@@ -824,7 +824,7 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
       static const IMComponents::AssetKind texture = {
           "Texture", ICON_FA_IMAGE,
           {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", ".hdr", ".dds",
-           ".ktx"}};
+           ".ktx", ".texture"}};
       edited |= _Path("Cloud Map", sky.cloud_map,
                       "Red: cloud, read three times scrolled. None: no "
                       "clouds",
