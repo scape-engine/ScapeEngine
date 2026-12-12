@@ -8,6 +8,7 @@
 
 #include "editor/gui/components/im_components.h"
 #include "editor/gui/styles/editor_styles.h"
+#include "engine/math/colour_space.h"
 
 namespace GradientField {
 namespace {
@@ -15,14 +16,16 @@ namespace {
 constexpr int kSegments = 64;
 constexpr float kMark = 6.0f;  // a stop mark's half width, and its height
 
-ImU32 _Colour(const glm::vec4& c) {
+ImU32 _Colour(glm::vec4 c, bool linear) {
+  if (linear)
+    c = Math::LinearToSRGB(glm::clamp(c, 0.0f, 1.0f));
   return ImGui::ColorConvertFloat4ToU32(
       ImVec4(c.r, c.g, c.b, std::clamp(c.a, 0.0f, 1.0f)));
 }
 
 // The band: a checkerboard under the colours, so alpha shows
 void _Band(ImDrawList& draw, const Math::Gradient& gradient, ImVec2 min,
-           ImVec2 max) {
+           ImVec2 max, bool linear) {
   const float cell = std::max((max.y - min.y) * 0.5f, 4.0f);
   draw.PushClipRect(min, max, true);
   draw.AddRectFilled(min, max, EditorColor::surface_5);
@@ -33,8 +36,8 @@ void _Band(ImDrawList& draw, const Math::Gradient& gradient, ImVec2 min,
   const float width = max.x - min.x;
   for (int k = 0; k < kSegments; ++k) {
     const float t0 = float(k) / kSegments, t1 = float(k + 1) / kSegments;
-    const ImU32 a = _Colour(Math::Evaluate(gradient, t0));
-    const ImU32 b = _Colour(Math::Evaluate(gradient, t1));
+    const ImU32 a = _Colour(Math::Evaluate(gradient, t0), linear);
+    const ImU32 b = _Colour(Math::Evaluate(gradient, t1), linear);
     draw.AddRectFilledMultiColor({min.x + t0 * width, min.y},
                                  {min.x + t1 * width + 1.0f, max.y}, a, b, b,
                                  a);
@@ -46,7 +49,7 @@ void _Band(ImDrawList& draw, const Math::Gradient& gradient, ImVec2 min,
 }  // namespace
 
 bool Draw(const char* id, Math::Gradient& gradient, ImVec2 size,
-          bool editable) {
+          bool editable, bool linear) {
   ImGui::PushID(id);
   if (size.x <= 0.0f)
     size.x = std::max(ImGui::GetContentRegionAvail().x, 40.0f);
@@ -54,7 +57,8 @@ bool Draw(const char* id, Math::Gradient& gradient, ImVec2 size,
   ImDrawList& draw = *ImGui::GetWindowDrawList();
   if (!editable) {
     ImGui::Dummy(size);
-    _Band(draw, gradient, origin, {origin.x + size.x, origin.y + size.y});
+    _Band(draw, gradient, origin, {origin.x + size.x, origin.y + size.y},
+          linear);
     ImGui::PopID();
     return false;
   }
@@ -123,7 +127,7 @@ bool Draw(const char* id, Math::Gradient& gradient, ImVec2 size,
     IMComponents::Tooltip("Click the band to add a stop; drag a mark to "
                           "move it, right-click one to remove it");
 
-  _Band(draw, gradient, origin, band_max);
+  _Band(draw, gradient, origin, band_max, linear);
   for (size_t i = 0; i < gradient.stops.size(); ++i) {
     const float x = x_of(gradient.stops[i].at);
     const float top = band_max.y + 1.0f;
@@ -131,7 +135,8 @@ bool Draw(const char* id, Math::Gradient& gradient, ImVec2 size,
     draw.AddTriangleFilled({x, top}, {x - kMark, top + kMark * 1.6f},
                            {x + kMark, top + kMark * 1.6f},
                            _Colour(glm::vec4(glm::vec3(gradient.stops[i].colour),
-                                             1.0f)));
+                                             1.0f),
+                                   linear));
     draw.AddTriangle({x, top}, {x - kMark, top + kMark * 1.6f},
                      {x + kMark, top + kMark * 1.6f},
                      lit ? EditorColor::text_bright : EditorColor::line_dim,
@@ -144,7 +149,7 @@ bool Draw(const char* id, Math::Gradient& gradient, ImVec2 size,
     changed |= IMComponents::Drag("Position", stop.at, 0.001f, 0.0f, 1.0f,
                                   "%.3f", "The selected stop's place");
     changed |= IMComponents::ColorPicker("Colour", stop.colour,
-                                         "The selected stop's colour");
+                                         "The selected stop's colour", linear);
   }
   static const char* const kInterpolations[] = {"Linear", "Constant", "Ease"};
   int interpolation = static_cast<int>(gradient.interpolation);

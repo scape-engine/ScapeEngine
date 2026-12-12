@@ -21,6 +21,7 @@
 #include "editor/gui/utils/asset_drag.h"
 #include "editor/gui/utils/gui_utils.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
+#include "engine/math/colour_space.h"
 #include "engine/renderer/icons/icon_loader.h"
 
 #include "engine/core/logger.h"
@@ -889,14 +890,19 @@ bool Header(std::string label) {
 //=============================================================================
 // COLOR PICKER
 //=============================================================================
-bool ColorPicker(std::string label, glm::vec4& value, const char* tooltip) {
+bool ColorPicker(std::string label, glm::vec4& value, const char* tooltip,
+                 bool linear) {
   return _Row(
       std::move(label),
       [&] {
-        return ImGui::ColorEdit4("##colour", &value.x,
-                                 ImGuiColorEditFlags_AlphaBar |
-                                     ImGuiColorEditFlags_AlphaPreviewHalf |
-                                     ImGuiColorEditFlags_Float);
+        glm::vec4 shown = linear ? Math::LinearToSRGB(value) : value;
+        if (!ImGui::ColorEdit4("##colour", &shown.x,
+                               ImGuiColorEditFlags_AlphaBar |
+                                   ImGuiColorEditFlags_AlphaPreviewHalf |
+                                   ImGuiColorEditFlags_Float))
+          return false;
+        value = linear ? Math::SRGBToLinear(shown) : shown;
+        return true;
       },
       tooltip);
 }

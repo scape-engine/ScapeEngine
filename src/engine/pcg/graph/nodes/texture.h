@@ -11,6 +11,7 @@
 #include <sstream>
 #include <string>
 
+#include <bx/math.h>
 #include <glm/gtc/constants.hpp>
 
 #include "../node_types.h"
@@ -18,6 +19,7 @@
 #include "content_json.h"
 #include "engine/content/image_data.h"
 #include "engine/content/loaders/image_loader.h"
+#include "engine/math/colour_space.h"
 #include "engine/math/gradient.h"
 #include "engine/pcg/texture/texture_graph.h"
 
@@ -67,8 +69,11 @@ inline float Luminance(const glm::vec4& c) {
 
 // An RGBA8 image read at (u, v), repeating or clamped, blended between its
 // four nearest texels or the nearest
+// An RGBA8 or RGBA16F image at (u, v), linear: an 8-bit `srgb` image's
+// colours decoded first (float images are linear already)
 inline glm::vec4 SampleImage(const Content::ImageData& image, float u, float v,
-                        bool repeat, bool linear) {
+                        bool repeat, bool linear, bool srgb = false) {
+  const bool half = image.format == Content::ImageFormat::RGBA16F;
   const int w = image.width, h = image.height;
   const auto texel = [&](int x, int y) {
     if (repeat) {
@@ -78,7 +83,17 @@ inline glm::vec4 SampleImage(const Content::ImageData& image, float u, float v,
       x = std::clamp(x, 0, w - 1);
       y = std::clamp(y, 0, h - 1);
     }
-    const uint8_t* p = &image.pixels[(static_cast<size_t>(y) * w + x) * 4];
+    const size_t at = (static_cast<size_t>(y) * w + x) * 4;
+    if (half) {
+      const auto* p = reinterpret_cast<const uint16_t*>(image.pixels.data());
+      return glm::vec4(bx::halfToFloat(p[at]), bx::halfToFloat(p[at + 1]),
+                       bx::halfToFloat(p[at + 2]), bx::halfToFloat(p[at + 3]));
+    }
+    const uint8_t* p = &image.pixels[at];
+    if (srgb)
+      return glm::vec4(Math::SRGBByteToLinear(p[0]),
+                       Math::SRGBByteToLinear(p[1]),
+                       Math::SRGBByteToLinear(p[2]), p[3] / 255.0f);
     return glm::vec4(p[0], p[1], p[2], p[3]) / 255.0f;
   };
   const float x = u * w - 0.5f, y = v * h - 0.5f;
@@ -92,12 +107,23 @@ inline glm::vec4 SampleImage(const Content::ImageData& image, float u, float v,
                   glm::mix(texel(x0, y0 + 1), texel(x0 + 1, y0 + 1), fx), fy);
 }
 
-// An image as RGBA8 (R8 spread to grey); false when it can't be
+// An image as RGBA8 (R8 spread to grey, RGBA16F clamped to 0 to 1 as it
+// is); false when it can't be
 inline bool ToRGBA8(Content::ImageData& image) {
   if (!image.Valid())
     return false;
   if (image.format == Content::ImageFormat::RGBA8)
     return true;
+  if (image.format == Content::ImageFormat::RGBA16F) {
+    const auto* halves = reinterpret_cast<const uint16_t*>(image.pixels.data());
+    std::vector<uint8_t> rgba(image.pixels.size() / 2);
+    for (size_t i = 0; i < rgba.size(); ++i)
+      rgba[i] = static_cast<uint8_t>(std::lround(
+          std::clamp(bx::halfToFloat(halves[i]), 0.0f, 1.0f) * 255.0f));
+    image.pixels = std::move(rgba);
+    image.format = Content::ImageFormat::RGBA8;
+    return true;
+  }
   if (image.format != Content::ImageFormat::R8)
     return false;
   std::vector<uint8_t> rgba(image.pixels.size() * 4);
@@ -516,12 +542,17 @@ inline void RegisterTextureNodes(std::span<NodeType> types) {
   {
     static const std::vector<std::string> kWraps = {"Repeat", "Clamp"};
     static const std::vector<std::string> kFilters = {"Linear", "Closest"};
+    // Blender's image colour space: a colour image's sRGB decoded, a data
+    // image's (normals, masks) values as they are
+    static const std::vector<std::string> kSpaces = {"sRGB", "Non-Color"};
     NodeType& t = make(NodeTypeID::ImageSample, "Image Texture");
     t.inputs = {{"x"}, {"y"}};
     t.outputs = {{"colour", kBlack}, {"alpha"}};
     t.params = {{"file", Type::File, std::string()},
                 {"wrap", Type::Enum, kWraps[0]},
-                {"filter", Type::Enum, kFilters[0]}};
+                {"filter", Type::Enum, kFilters[0]},
+                {"colour space", Type::Enum, kSpaces[0]}};
+    t.params[3].enum_items = kSpaces;
     t.params[0].extensions = {".png", ".jpg", ".jpeg", ".tga", ".bmp",
                               ".gif", ".hdr", ".texture"};
     t.params[1].enum_items = kWraps;
@@ -529,28 +560,31 @@ inline void RegisterTextureNodes(std::span<NodeType> types) {
     t.compile_func = [](CompileContext& ctx) {
       struct P {
         const Content::ImageData* image;
-        int repeat, linear;
+        int repeat, linear, srgb;
       };
       auto* image = new Content::ImageData(Content::ImageLoader::LoadFile(
           std::get<std::string>(ctx.GetParam(0))));
       ctx.AddDeleteCleanup(image);
-      if (!ToRGBA8(*image)) {
+      // Float images as they are; others as 8-bit
+      if (image->format != Content::ImageFormat::RGBA16F &&
+          !ToRGBA8(*image)) {
         ctx.MakeError("The image can't be read: " +
                       std::get<std::string>(ctx.GetParam(0)));
         return;
       }
       ctx.SetParams(P{image, EnumIndex(ctx, 1, kWraps) == 0,
-                      EnumIndex(ctx, 2, kFilters) == 0});
+                      EnumIndex(ctx, 2, kFilters) == 0,
+                      EnumIndex(ctx, 3, kSpaces) == 0});
     };
     t.process_buffer_func = [](Context& ctx) {
       struct P {
         const Content::ImageData* image;
-        int repeat, linear;
+        int repeat, linear, srgb;
       };
       const P& p = ctx.GetParams<P>();
       for (uint32_t s = 0; s < ctx.Count(); ++s) {
         const glm::vec4 c = SampleImage(*p.image, ctx.Input(0)[s], ctx.Input(1)[s],
-                                   p.repeat, p.linear);
+                                   p.repeat, p.linear, p.srgb);
         Put(ctx, 0, s, c);
         ctx.Output(4)[s] = c.a;
       }
@@ -559,7 +593,9 @@ inline void RegisterTextureNodes(std::span<NodeType> types) {
 
   // Worldgen's layered procedural texture: per layer an option picked by
   // weight from the seed, recoloured from the palettes, blended in order;
-  // its normal and mask maps blended alike. Its layers: a texture list
+  // its normal and mask maps blended alike (composited in their stored
+  // sRGB as the game does, then the colour decoded to linear; the normal
+  // and masks as they are). Its layers: a texture list
   // file's (their images beside it), else the node's own (JSON, as such a
   // file; images under the project); its palettes and the rest of the
   // input as JSON (worldgen's TextureInput). The seed pin's bits are the
@@ -613,7 +649,7 @@ inline void RegisterTextureNodes(std::span<NodeType> types) {
         for (uint32_t m = 0; m < 3; ++m)
           Put(ctx, m * 4, s,
               maps[m]->Valid() ? SampleImage(*maps[m], ctx.Input(0)[s],
-                                        ctx.Input(1)[s], true, true)
+                                        ctx.Input(1)[s], true, true, m == 0)
                                : empty[m]);
     };
   }

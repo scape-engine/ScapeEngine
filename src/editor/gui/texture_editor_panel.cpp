@@ -114,8 +114,9 @@ void TextureEditor::Open(const std::string& texture) {
   path_ = texture;
   width_ = asset.width;
   height_ = asset.height;
+  format_ = asset.format;
   error_.clear();
-  size_edited_ = false;
+  settings_edited_ = false;
   baked_version_ = UINT64_MAX;
   view_.Load(graph, texture);
 }
@@ -134,6 +135,7 @@ bool TextureEditor::Save() {
   PCG::TextureGraph::Asset asset;
   asset.width = width_;
   asset.height = height_;
+  asset.format = format_;
   asset.graph = PCG::GraphSerializer::ToJson(view_.Graph());
   const std::filesystem::path file = Runtime::Project().AbsolutePath(path_);
   if (!Content::WriteJsonFile(file.string(),
@@ -143,7 +145,7 @@ bool TextureEditor::Save() {
   }
   error_.clear();
   view_.Saved();
-  size_edited_ = false;
+  settings_edited_ = false;
   shelf_.Refresh(path_);
   // What was made from it, made again
   TextureRegistry::Instance().Reload(file);
@@ -189,9 +191,32 @@ void TextureEditor::RenderProperties() {
                              kSizes, kSizeCount,
                              "Its pixels, wherever it is used")) {
       *side = std::atoi(kSizes[index]);
-      size_edited_ = true;
+      settings_edited_ = true;
       baked_version_ = UINT64_MAX;
     }
+  }
+  using Format = PCG::TextureGraph::Format;
+  static const char* const kSpaces[] = {"sRGB", "Linear"};
+  int space = static_cast<int>(format_.colour_space);
+  if (IMComponents::Choice(
+          "Colour Space", space, kSpaces, 2,
+          "What it holds. sRGB: colours, stored with sRGB's curve so 8 bits "
+          "go where the eye tells shades apart (colour slots decode it). "
+          "Linear: data (normals, masks, heights), its values as they are. "
+          "Its nodes work in linear light either way")) {
+    format_.colour_space = static_cast<Format::ColourSpace>(space);
+    settings_edited_ = true;
+    baked_version_ = UINT64_MAX;
+  }
+  static const char* const kPrecisions[] = {"8-bit", "16-bit float"};
+  int precision = static_cast<int>(format_.precision);
+  if (IMComponents::Choice(
+          "Precision", precision, kPrecisions, 2,
+          "8-bit: 0 to 1 in 256 steps, a quarter of the memory. 16-bit "
+          "float: fine steps and values past 0 to 1 (heights, HDR), always "
+          "stored linear")) {
+    format_.precision = static_cast<Format::Precision>(precision);
+    settings_edited_ = true;
   }
   DrawInputs();
   DrawPreview();
@@ -225,7 +250,7 @@ void TextureEditor::DrawInputs() {
                                    0.01f, 0.0f, 0.0f, "%.3f", tooltip);
     else
       changed = IMComponents::ColorPicker(
-          name, std::get<glm::vec4>(node.params[1]), tooltip);
+          name, std::get<glm::vec4>(node.params[1]), tooltip, true);
     if (changed)
       view_.Edited();
     ImGui::PopID();
@@ -255,12 +280,19 @@ void TextureEditor::DrawPreview() {
     baked_version_ = view_.Version();
     Content::ImageData image;
     bake_error_.clear();
+    // Shown as stored at 8 bits: a colour texture's sRGB, a data
+    // texture's values
     if (PCG::TextureGraph::Bake(view_.Graph(), width, height, {}, image,
-                                bake_error_)) {
+                                bake_error_, {format_.colour_space})) {
       std::vector<uint32_t> pixels(size_t(width) * height);
       std::memcpy(pixels.data(), image.pixels.data(), pixels.size() * 4);
       preview_.Set(static_cast<uint16_t>(width),
                    static_cast<uint16_t>(height), pixels);
+      shape_texture_.Set(
+          static_cast<uint16_t>(width), static_cast<uint16_t>(height), pixels,
+          format_.colour_space == PCG::TextureGraph::Format::ColourSpace::sRGB
+              ? BGFX_TEXTURE_SRGB
+              : 0);
     }
   }
   if (!bake_error_.empty()) {
@@ -274,7 +306,7 @@ void TextureEditor::DrawPreview() {
     ImGui::Image(preview_.Id(),
                  ImVec2(side, side * float(height_) / float(width_)));
   } else {
-    item_->texture = preview_.Handle();
+    item_->texture = shape_texture_.Handle();
     shape_view_.RenderView(*item_,
                            ImVec2(side, side + ImGui::GetFrameHeight() * 2.0f));
   }
@@ -347,7 +379,7 @@ void TextureEditor::DrawClosePrompt() {
     ImGui::SameLine();
     if (ImGui::Button("Discard")) {
       view_.Saved();
-      size_edited_ = false;
+      settings_edited_ = false;
       then();
       ImGui::CloseCurrentPopup();
     }

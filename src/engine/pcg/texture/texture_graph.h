@@ -19,11 +19,27 @@
 // planet its seed and colours), else they keep their own
 namespace PCG::TextureGraph {
 
-// A .texture file: {"version": 1, "width", "height", "graph": the graph
-// (GraphSerializer's JSON)}
+// How a graph's values (linear, as light mixes) are stored, as Blender's
+// image colour space and Substance's output format. A colour texture is
+// sRGB: 8-bit, encoded with sRGB's curve, so its bits go where the eye
+// tells shades apart, and a colour slot (TextureType::ALBEDO) decodes it.
+// A data texture (normals, masks, heights) is Linear: its values as they
+// are. Half (16-bit float) keeps values outside 0 to 1 and fine steps;
+// it is always linear, as slots read float images (any colour space)
+struct Format {
+  enum class ColourSpace { sRGB, Linear };
+  enum class Precision { Byte, Half };
+  ColourSpace colour_space = ColourSpace::Linear;
+  Precision precision = Precision::Byte;
+};
+
+// A .texture file: {"version": 1, "width", "height", "colour_space":
+// "sRGB" | "Linear", "precision": "8-bit" | "16-bit float", "graph": the
+// graph (GraphSerializer's JSON)}
 struct Asset {
   int width = 512;
   int height = 512;
+  Format format{Format::ColourSpace::sRGB, Format::Precision::Byte};
   nlohmann::json graph;
 };
 nlohmann::json Write(const Asset& asset);
@@ -38,11 +54,12 @@ const std::filesystem::path& Root();
 // Input values by name: a float (Value Input) or a vec4 (Colour Input)
 using Inputs = std::unordered_map<std::string, ParamValue>;
 
-// `graph` as a width x height RGBA8 image, its values 0 to 1 stored as they
-// are (clamped); false and `error` when it doesn't compile or has no
-// Output Colour
+// `graph` as a width x height image stored as `format` says (8-bit
+// clamped to 0 to 1; RGBA8 or RGBA16F); false and `error` when it doesn't
+// compile or has no Output Colour
 bool Bake(const ProgramGraph& graph, int width, int height,
-          const Inputs& inputs, Content::ImageData& out, std::string& error);
+          const Inputs& inputs, Content::ImageData& out, std::string& error,
+          Format format = {});
 
 // A .texture file baked with its own inputs; invalid (logged) when it
 // can't be. Content::ImageLoader's maker for ".texture"

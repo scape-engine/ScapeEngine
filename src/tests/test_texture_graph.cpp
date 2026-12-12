@@ -9,6 +9,9 @@
 #include "content_json.h"
 #include "engine/content/io/json.h"
 #include "engine/content/loaders/image_loader.h"
+#include <bx/math.h>
+
+#include "engine/math/colour_space.h"
 #include "engine/math/gradient.h"
 #include "engine/pcg/graph/graph_serializer.h"
 #include "engine/pcg/graph/node_types.h"
@@ -205,6 +208,73 @@ void TestTextureGraph() {
     const Content::ImageData image = _Bake(graph, 2, 2, {{"Seed", 7.0f}});
     assert(_Pixel(image, 1, 0) == glm::ivec4(255, 0, 0, 255));
     assert(_Bake(graph, 2, 2, {{"Seed", 7.0f}}).pixels == image.pixels);
+  }
+
+  // Colour space: linear values encoded with sRGB's curve at 8 bits, every
+  // byte decoded and encoded again the same (so images read as sRGB and
+  // written as sRGB, the layered texture's too, come out unchanged)
+  using Format = PCG::TextureGraph::Format;
+  for (int byte = 0; byte < 256; ++byte)
+    assert(std::lround(Math::LinearToSRGB(Math::SRGBByteToLinear(
+                           static_cast<uint8_t>(byte))) *
+                       255.0f) == byte);
+  {
+    ProgramGraph graph;
+    auto& grey = _Node(graph, NodeTypeID::ColourInput);
+    grey.params[1] = glm::vec4(0.5f, 0.2f, 0.0f, 0.5f);
+    auto& out = _Node(graph, NodeTypeID::OutputColour);
+    graph.Connect({grey.id, 0}, {out.id, 0});
+    Content::ImageData srgb;
+    std::string error;
+    assert(PCG::TextureGraph::Bake(graph, 1, 1, {}, srgb, error,
+                                   {Format::ColourSpace::sRGB}));
+    // alpha stays linear
+    assert(_Pixel(srgb, 0, 0) == glm::ivec4(188, 124, 0, 128));
+
+    // 16-bit float: as it is, past 1 too
+    grey.params[1] = glm::vec4(2.0f, -0.5f, 0.25f, 1.0f);
+    Content::ImageData half;
+    assert(PCG::TextureGraph::Bake(
+        graph, 1, 1, {}, half, error,
+        {Format::ColourSpace::sRGB, Format::Precision::Half}));
+    const auto* halves = reinterpret_cast<const uint16_t*>(half.pixels.data());
+    assert(half.format == Content::ImageFormat::RGBA16F &&
+           bx::halfToFloat(halves[0]) == 2.0f &&
+           bx::halfToFloat(halves[1]) == -0.5f &&
+           bx::halfToFloat(halves[2]) == 0.25f);
+
+    // Saved with the asset, read back
+    PCG::TextureGraph::Asset asset;
+    asset.format = {Format::ColourSpace::Linear, Format::Precision::Half};
+    asset.graph = PCG::GraphSerializer::ToJson(graph);
+    PCG::TextureGraph::Asset read;
+    assert(PCG::TextureGraph::Read(PCG::TextureGraph::Write(asset), read) &&
+           read.format.colour_space == Format::ColourSpace::Linear &&
+           read.format.precision == Format::Precision::Half);
+
+    // An sRGB texture read by Image Texture (sRGB) and stored as sRGB:
+    // the same bytes
+    grey.params[1] = glm::vec4(0.2f, 0.5f, 0.9f, 1.0f);
+    asset.format = {};
+    asset.format.colour_space = Format::ColourSpace::sRGB;
+    asset.width = asset.height = 2;
+    asset.graph = PCG::GraphSerializer::ToJson(graph);
+    assert(Content::WriteJsonFile((folder / "grey.texture").string(),
+                                  PCG::TextureGraph::Write(asset)));
+    const Content::ImageData stored =
+        Content::ImageLoader::LoadFile(folder / "grey.texture");
+    ProgramGraph reader;
+    auto& image = _Node(reader, NodeTypeID::ImageSample);
+    image.params[0] = std::string("grey.texture");
+    auto& to = _Node(reader, NodeTypeID::OutputColour);
+    reader.Connect({image.id, 0}, {to.id, 0});
+    Content::ImageData again;
+    assert(PCG::TextureGraph::Bake(reader, 2, 2, {}, again, error,
+                                   {Format::ColourSpace::sRGB}));
+    assert(again.pixels == stored.pixels);
+    // Non-Color: the stored bytes as values
+    image.params[3] = std::string("Non-Color");
+    assert(_Pixel(_Bake(reader, 2, 2), 0, 0) == _Pixel(stored, 0, 0));
   }
   std::filesystem::remove_all(folder);
 

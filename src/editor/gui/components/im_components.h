@@ -139,8 +139,10 @@ bool Header(std::string label);
 // True when a colour is applied
 bool ColorPicker(std::string label, glm::vec3& value, const char* tooltip = "");
 // With alpha: a swatch opening ImGui's picker, its alpha bar too; true
-// while it changes
-bool ColorPicker(std::string label, glm::vec4& value, const char* tooltip = "");
+// while it changes. `linear`: the value is linear light (a texture graph's),
+// shown and picked as sRGB, as Blender's colour fields
+bool ColorPicker(std::string label, glm::vec4& value, const char* tooltip = "",
+                 bool linear = false);
 void SparklineGraph(const char* id, const float* values, int32_t count,
                     float min_v, float max_v, int32_t offset,
                     const ImVec4& color, const ImVec2& size);

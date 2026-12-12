@@ -12,6 +12,7 @@
 #include "editor/gui/components/image_texture.h"
 #include "editor/gui/graph/field_graph_view.h"
 #include "editor/gui/window_base.h"
+#include "engine/pcg/texture/texture_graph.h"
 
 class Mesh;
 
@@ -42,7 +43,7 @@ private:
   // `texture`: project-relative; with unsaved edits it asks first
   void Open(const std::string& texture);
   bool Save();
-  bool Dirty() const { return view_.Dirty() || size_edited_; }
+  bool Dirty() const { return view_.Dirty() || settings_edited_; }
 
   void DrawInputs();
   void DrawPreview();
@@ -55,9 +56,11 @@ private:
   std::string error_;  // why it can't be saved
   int width_ = 512;
   int height_ = 512;
-  bool size_edited_ = false;
+  PCG::TextureGraph::Format format_;
+  bool settings_edited_ = false;  // size or format
 
   ImageTexture preview_;
+  ImageTexture shape_texture_;  // the same, decoded as a colour slot does
   uint64_t baked_version_ = UINT64_MAX;
   std::string bake_error_;
   bool flat_ = true;  // the preview flat, else on a shape

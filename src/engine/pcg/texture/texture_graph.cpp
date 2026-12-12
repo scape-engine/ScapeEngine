@@ -4,7 +4,11 @@
 #include <cmath>
 #include <vector>
 
+#include <bx/bx.h>
+#include <bx/math.h>
+
 #include "engine/content/io/json.h"
+#include "engine/math/colour_space.h"
 #include "engine/core/logger.h"
 #include "engine/pcg/graph/graph_runtime.h"
 #include "engine/pcg/graph/graph_serializer.h"
@@ -27,6 +31,13 @@ nlohmann::json Write(const Asset& asset) {
   return {{"version", 1},
           {"width", asset.width},
           {"height", asset.height},
+          {"colour_space", asset.format.colour_space ==
+                                   Format::ColourSpace::sRGB
+                               ? "sRGB"
+                               : "Linear"},
+          {"precision", asset.format.precision == Format::Precision::Half
+                            ? "16-bit float"
+                            : "8-bit"},
           {"graph", asset.graph}};
 }
 
@@ -35,6 +46,12 @@ bool Read(const nlohmann::json& in, Asset& asset) {
     return false;
   asset.width = std::clamp(in.value("width", 512), 1, 8192);
   asset.height = std::clamp(in.value("height", 512), 1, 8192);
+  asset.format.colour_space = in.value("colour_space", "sRGB") == "Linear"
+                                  ? Format::ColourSpace::Linear
+                                  : Format::ColourSpace::sRGB;
+  asset.format.precision = in.value("precision", "8-bit") == "16-bit float"
+                               ? Format::Precision::Half
+                               : Format::Precision::Byte;
   asset.graph = in["graph"];
   return true;
 }
@@ -48,7 +65,8 @@ const std::filesystem::path& Root() {
 }
 
 bool Bake(const ProgramGraph& graph, int width, int height,
-          const Inputs& inputs, Content::ImageData& out, std::string& error) {
+          const Inputs& inputs, Content::ImageData& out, std::string& error,
+          Format format) {
   out = {};
   if (width <= 0 || height <= 0 || width > 8192 || height > 8192) {
     error = "Its size is out of range";
@@ -109,16 +127,29 @@ bool Bake(const ProgramGraph& graph, int width, int height,
                                                 (y + 0.5f) / height};
   out.width = static_cast<uint16_t>(width);
   out.height = static_cast<uint16_t>(height);
-  out.format = Content::ImageFormat::RGBA8;
-  out.pixels.resize(uv.size() * 4);
+  const bool half = format.precision == Format::Precision::Half;
+  const bool srgb = format.colour_space == Format::ColourSpace::sRGB;
+  out.format =
+      half ? Content::ImageFormat::RGBA16F : Content::ImageFormat::RGBA8;
+  out.pixels.resize(uv.size() * 4 * (half ? sizeof(uint16_t) : 1));
+  uint16_t* halves = reinterpret_cast<uint16_t*>(out.pixels.data());
   GraphRuntime::State state;
   runtime.PrepareState(state, 256);
   runtime.Run(state, uv, [&](size_t first, uint32_t count) {
     for (int lane = 0; lane < 4; ++lane) {
       const float* values = runtime.OutputLane(state, output, lane);
-      for (uint32_t s = 0; s < count; ++s)
-        out.pixels[(first + s) * 4 + lane] = static_cast<uint8_t>(
-            std::lround(std::clamp(values[s], 0.0f, 1.0f) * 255.0f));
+      for (uint32_t s = 0; s < count; ++s) {
+        const size_t at = (first + s) * 4 + lane;
+        float value = std::isfinite(values[s]) ? values[s] : 0.0f;
+        if (half) {
+          halves[at] = bx::halfFromFloat(value);
+          continue;
+        }
+        value = std::clamp(value, 0.0f, 1.0f);
+        if (srgb && lane < 3)
+          value = Math::LinearToSRGB(value);
+        out.pixels[at] = static_cast<uint8_t>(std::lround(value * 255.0f));
+      }
     }
   });
   return true;
@@ -138,7 +169,7 @@ Content::ImageData LoadFileAt(const std::filesystem::path& file, int width,
   if (json && Read(*json, asset) &&
       GraphSerializer::FromJson(asset.graph, graph))
     Bake(graph, width > 0 ? width : asset.width,
-         height > 0 ? height : asset.height, {}, image, error);
+         height > 0 ? height : asset.height, {}, image, error, asset.format);
   if (!image.Valid())
     Logger::getInstance().Log(
         LogLevel::Error,

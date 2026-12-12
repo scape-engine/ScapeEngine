@@ -18,6 +18,7 @@
 #include "editor/gui/styles/editor_styles.h"
 #include "editor/runtime/runtime.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
+#include "engine/math/colour_space.h"
 #include "engine/pcg/graph/graph_serializer.h"
 
 namespace {
@@ -82,8 +83,10 @@ ImU32 _PinColour(PortType type) {
                                   : EditorColor::accent_border;
 }
 
+// A graph's colours are linear light: shown as sRGB, as Blender's
 ImVec4 _Swatch(const glm::vec4& colour) {
-  return ImVec4(colour.r, colour.g, colour.b, colour.a);
+  const glm::vec4 c = Math::LinearToSRGB(glm::clamp(colour, 0.0f, 1.0f));
+  return ImVec4(c.r, c.g, c.b, c.a);
 }
 
 // A float parameter's slider: logarithmic when its range spans a hundredfold
@@ -181,6 +184,11 @@ void FieldGraphView::UpdatePreviews() {
     runtime.Run(preview_state_, positions, [](size_t, uint32_t) {});
   }
   std::vector<uint32_t> pixels(count);
+  // Colours shown as sRGB
+  const auto shown = [](float v) {
+    return Math::LinearToSRGB(std::clamp(std::isfinite(v) ? v : 0.0f, 0.0f,
+                                         1.0f));
+  };
   const auto byte = [](float v) {
     return static_cast<uint32_t>(std::clamp(std::isfinite(v) ? v : 0.0f, 0.0f,
                                             1.0f) *
@@ -210,8 +218,8 @@ void FieldGraphView::UpdatePreviews() {
             for (int lane = 0; lane < 4; ++lane)
               lanes[lane] = runtime.OutputLane(preview_state_, o, lane);
       for (size_t i = 0; i < count; ++i)
-        pixels[i] = byte(lanes[3][i]) << 24 | byte(lanes[2][i]) << 16 |
-                    byte(lanes[1][i]) << 8 | byte(lanes[0][i]);
+        pixels[i] = byte(lanes[3][i]) << 24 | byte(shown(lanes[2][i])) << 16 |
+                    byte(shown(lanes[1][i])) << 8 | byte(shown(lanes[0][i]));
       preview->image.Set(preview_size, preview_size, pixels);
       continue;
     }
@@ -439,7 +447,8 @@ void FieldGraphView::DrawParams(PCG::ProgramGraph::Node& node) {
       case Type::Gradient:
         GradientField::Draw("##value",
                             std::get<Math::Gradient>(node.params[i]),
-                            ImVec2(field, ImGui::GetFrameHeight()), false);
+                            ImVec2(field, ImGui::GetFrameHeight()), false,
+                            true);
         IMComponents::Tooltip("Select the node to edit its stops in the "
                               "Inspector");
         break;
@@ -703,7 +712,8 @@ void FieldGraphView::DrawDetails(uint32_t node_id) {
           node->default_colours.resize(type.inputs.size());
         glm::vec4 colour = PCG::InputColour(*node, type, i);
         if (IMComponents::ColorPicker(type.inputs[i].name, colour,
-                                      "Its colour while nothing is linked")) {
+                                      "Its colour while nothing is linked",
+                                      true)) {
           node->default_colours[i] = colour;
           Edited();
         }
@@ -734,8 +744,9 @@ void FieldGraphView::DrawDetails(uint32_t node_id) {
           break;
         case Type::Gradient:
           IMComponents::Label(param.name);
-          changed = GradientField::Draw(
-              "##value", std::get<Math::Gradient>(value), ImVec2(0.0f, 36.0f));
+          changed = GradientField::Draw("##value",
+                                        std::get<Math::Gradient>(value),
+                                        ImVec2(0.0f, 36.0f), true, true);
           break;
         case Type::Text:
           changed = IMComponents::TextArea(param.name,
@@ -743,8 +754,8 @@ void FieldGraphView::DrawDetails(uint32_t node_id) {
                                            ImGui::GetTextLineHeight() * 6.0f);
           break;
         case Type::Colour:
-          changed = IMComponents::ColorPicker(param.name,
-                                              std::get<glm::vec4>(value));
+          changed = IMComponents::ColorPicker(
+              param.name, std::get<glm::vec4>(value), "", true);
           break;
         case Type::File: {
           const IMComponents::AssetKind kind = {"File", ICON_FA_FILE,

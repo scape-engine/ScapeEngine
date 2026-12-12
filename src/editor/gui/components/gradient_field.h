@@ -11,11 +11,12 @@
 // the band to add a stop there (its colour as it was), right-click a mark
 // to remove it (one stays); the selected stop's place and colour, and the
 // interpolation, below. True while it changes. Not editable, the band only
-// (a node's face)
+// (a node's face). `linear`: its colours are linear light (a texture
+// graph's), shown and picked as sRGB
 namespace GradientField {
 
 bool Draw(const char* id, Math::Gradient& gradient, ImVec2 size,
-          bool editable = true);
+          bool editable = true, bool linear = false);
 
 }  // namespace GradientField
 
