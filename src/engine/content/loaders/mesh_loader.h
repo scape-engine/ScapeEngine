@@ -1,6 +1,8 @@
 #ifndef MESH_LOADER_H
 #define MESH_LOADER_H
 
+#include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -20,6 +22,16 @@ public:
 
   // Load hierarchical scene files
   static SceneData LoadScene(const std::string& path);
+
+  // Makes the meshes of files with `extension` (".lsystem") in place of
+  // importing them: files that describe a model rather than hold one (the
+  // PCG's L-systems). As a scene: one node holding them all, no materials.
+  // Set at start up, before any load
+  using Maker =
+      std::function<std::vector<Geometry::MeshData>(const std::filesystem::path&)>;
+  static void SetMaker(const std::string& extension, Maker maker);
+  // Whether `path`'s extension has a maker
+  static bool HasMaker(const std::string& path);
 
 };
 

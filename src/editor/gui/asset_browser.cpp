@@ -807,6 +807,11 @@ bool AssetBrowserPanel::RenderNode(ImDrawList& draw_list, NodeRef node,
           std::filesystem::relative(node->path_,
                                     Runtime::Project().AbsolutePath(""))
               .generic_string());
+    } else if (node->path_.extension() == ".lsystem") {
+      EditorEvents::open_l_system(
+          std::filesystem::relative(node->path_,
+                                    Runtime::Project().AbsolutePath(""))
+              .generic_string());
     } else if (node->path_.extension() == ".partgrammar") {
       EditorEvents::open_part_grammar(
           std::filesystem::relative(node->path_,

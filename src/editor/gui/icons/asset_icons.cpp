@@ -12,6 +12,7 @@ static const std::unordered_map<std::string, AssetKind>& _Kinds() {
   static const std::unordered_map<std::string, AssetKind> kinds = {
       {".gltf", AssetKind::Model},        {".glb", AssetKind::Model},
       {".fbx", AssetKind::Model},         {".obj", AssetKind::Model},
+      {".lsystem", AssetKind::Model},
       {".png", AssetKind::Texture},       {".jpg", AssetKind::Texture},
       {".jpeg", AssetKind::Texture},      {".tga", AssetKind::Texture},
       {".hdr", AssetKind::Texture},       {".bmp", AssetKind::Texture},

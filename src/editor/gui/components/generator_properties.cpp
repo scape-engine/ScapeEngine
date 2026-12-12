@@ -32,6 +32,7 @@
 #include "engine/pcg/generator_resource.h"
 #include "engine/pcg/graph/generator_graph.h"
 #include "engine/pcg/points/spawner_generator.h"
+#include "engine/pcg/points/l_system_source.h"
 #include "engine/pcg/points/part_grammar_source.h"
 #include "engine/pcg/points/tile_solver_source.h"
 #include "engine/pcg/procworld/generator_settings.h"
@@ -1505,9 +1506,10 @@ void DrawStage(ResourceID id, const std::string& stage) {
 
 static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
   static const char* const types[] = {"Grid", "StarSystem", "Fleet",
-                                      "TileSolver", "PartGrammar"};
+                                      "TileSolver", "PartGrammar", "LSystem"};
   static const char* const names[] = {"Grid", "Star System", "Fleet",
-                                      "Tile Solver", "Part Grammar"};
+                                      "Tile Solver", "Part Grammar",
+                                      "L-System"};
   int type = static_cast<int>(
       std::find(std::begin(types), std::end(types), spawner.source->Type()) -
       std::begin(types));
@@ -1516,8 +1518,9 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
   if (IMComponents::Choice("Source", type, names, IM_ARRAYSIZE(types),
                            "Where the points come from")) {
     spawner.source = ProcWorld::CreatePointSource({{"type", types[type]}});
-    // A fleet's, a tile solver's and a part grammar's points name their
-    // models: instanced by them, unless a model is chosen already
+    // A fleet's, a tile solver's, a part grammar's and an L-system's points
+    // name their models: instanced by them, unless a model is chosen
+    // already
     if (type >= 2 && spawner.model_attribute.empty()) {
       spawner.output = PCG::SpawnOutput::Instances;
       spawner.model.clear();
@@ -1684,6 +1687,29 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
     changed |= IMComponents::Slider(
         "Attempts", parts->attempts, 1, 100,
         "Fresh starts when a build falls short of an At Least count");
+  } else if (auto* plant =
+                 dynamic_cast<PCG::LSystemSource*>(spawner.source.get())) {
+    static const IMComponents::AssetKind kLSystem = {"L-System", ICON_FA_TREE,
+                                                     {".lsystem"}};
+    changed |= _Path("L-System", plant->system,
+                     "The plant: its branches and the models its marks place "
+                     "(.lsystem)",
+                     kLSystem);
+    if (plant->system.empty()) {
+      if (IMComponents::HelpBox("Choose an L-system, or make a new one",
+                                IMComponents::Message::Info,
+                                "New L-System")) {
+        plant->system = AssetTemplates::Create(
+            *AssetTemplates::Find("L-System"),
+            Runtime::Project().AbsolutePath("plants"));
+        if (!plant->system.empty()) {
+          changed = true;
+          EditorEvents::open_l_system(plant->system);
+        }
+      }
+    } else if (ImGui::Button(ICON_FA_PEN " Edit L-System")) {
+      EditorEvents::open_l_system(plant->system);
+    }
   } else if (auto* fleet = dynamic_cast<ProcWorld::FleetSource*>(
                  spawner.source.get())) {
     changed |= _Path("Content", fleet->content_path,

@@ -1,6 +1,7 @@
 #include "mesh_loader.h"
 
 #include <algorithm>
+#include <unordered_map>
 
 #include <assimp/DefaultIOSystem.h>
 #include <assimp/config.h>
@@ -235,8 +236,28 @@ static constexpr unsigned int scene_flags =
     aiProcess_LimitBoneWeights | aiProcess_SplitByBoneCount |
     aiProcess_FlipUVs;
 
+static std::unordered_map<std::string, MeshLoader::Maker>& _Makers() {
+  static std::unordered_map<std::string, MeshLoader::Maker> makers;
+  return makers;
+}
+
+static const MeshLoader::Maker* _Maker(const std::string& path) {
+  const auto it = _Makers().find(std::filesystem::path(path).extension().string());
+  return it == _Makers().end() ? nullptr : &it->second;
+}
+
+void MeshLoader::SetMaker(const std::string& extension, Maker maker) {
+  _Makers()[extension] = std::move(maker);
+}
+
+bool MeshLoader::HasMaker(const std::string& path) {
+  return _Maker(path) != nullptr;
+}
+
 std::vector<Geometry::MeshData> MeshLoader::Load(const std::string& path,
                                                  SkeletalData* skeletal) {
+  if (const Maker* maker = _Maker(path))
+    return (*maker)(path);
   Assimp::Importer importer;
 
   // PreTransformVertices joins meshes that share a material by default;
@@ -302,6 +323,15 @@ std::vector<Geometry::MeshData> MeshLoader::Load(const std::string& path,
 }
 
 SceneData MeshLoader::LoadScene(const std::string& path) {
+  if (const Maker* maker = _Maker(path)) {
+    SceneData data;
+    data.mesh_data = (*maker)(path);
+    data.root.name = std::filesystem::path(path).stem().string();
+    data.root.local_transform = glm::mat4(1.0f);
+    for (size_t i = 0; i < data.mesh_data.size(); ++i)
+      data.root.mesh_indices.push_back(static_cast<int>(i));
+    return data;
+  }
   Assimp::Importer importer;
   // Meshes with more bones than a draw takes (Mesh::max_bones) split
   importer.SetPropertyInteger(AI_CONFIG_PP_SBBC_MAX_BONES, 64);
@@ -345,6 +375,8 @@ SceneData MeshLoader::LoadScene(const std::string& path) {
 }
 
 bool MeshLoader::IsSupported(const std::string& path) {
+  if (_Maker(path))
+    return true;
   Assimp::Importer importer;
 
   return importer.IsExtensionSupported(path.substr(path.rfind('.')));

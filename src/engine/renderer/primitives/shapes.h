@@ -4,6 +4,9 @@
 #include <string>
 
 #include "engine/core/types/geometry_data.h"
+#include <vector>
+
+#include "engine/math/l_system.h"
 #include "engine/math/super_formula.h"
 #include "engine/renderer/model/mesh.h"
 
@@ -31,6 +34,13 @@ Geometry::MeshData PyramidData();
 Geometry::MeshData SuperShapeData(const Math::SuperFormula& longitude,
                                   const Math::SuperFormula& latitude,
                                   uint32_t segments = 96);
+
+// A tube round each segment (an L-system's branches), `sides` round, open
+// at the ends: segments meeting end to start overlap at the joint. v runs
+// along each segment, u round it. Segments with no length or radius are
+// left out
+Geometry::MeshData TubesData(const std::vector<Math::TurtleSegment>& segments,
+                             uint32_t sides = 8);
 
 // A supershape as a primitive's shape name ("supershape:" and the two
 // curves' m, n1, n2, n3, a, b, longitude first), and back; false when

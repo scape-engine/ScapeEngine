@@ -214,6 +214,26 @@ void ModelEntityFactory::ReloadDrawSettings(const std::string& source,
     _ApplyDraw(*it->second, source, root);
 }
 
+void ModelEntityFactory::ReloadModel(ECS& ecs, const std::string& source,
+                                     const std::filesystem::path& root) {
+  const std::string key = ModelKey(source, root);
+  // TODO: free a replaced model once nothing draws its meshes; kept for the
+  // instances still made from it
+  static std::vector<std::shared_ptr<Model>> replaced;
+  if (auto it = _Models().find(key); it != _Models().end()) {
+    replaced.push_back(std::move(it->second));
+    _Models().erase(it);
+  }
+  Content::MeshCache::Instance().Evict(key);
+  Content::MaterialCache::Instance().Evict(key);
+  for (auto [entity, renderer] : ecs.View<MeshRendererComponent>().each())
+    if (!renderer.source_.empty() &&
+        renderer.source_.rfind(primitive_prefix, 0) != 0 &&
+        ModelKey(renderer.source_, root) == key)
+      renderer.mesh_ = nullptr;
+  BindMeshRenderers(ecs, root);
+}
+
 void ModelEntityFactory::AttachPrimitive(ECS& ecs, Entity entity,
                                          const std::string& shape) {
   auto& renderer = ecs.Add<MeshRendererComponent>(entity);

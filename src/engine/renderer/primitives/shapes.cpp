@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
 
 namespace Shapes {
 
@@ -204,6 +205,41 @@ MeshData PyramidData() {
       VertexData(glm::vec3(-1, -1, 1), glm::vec3(0, -1, 0), glm::vec2(0, 1), glm::vec3(1, 0, 0), glm::vec3(0, 0, -1))});
   mesh.indices.insert(mesh.indices.end(), {first, first + 1, first + 2,
                                            first, first + 2, first + 3});
+  return mesh;
+}
+
+MeshData TubesData(const std::vector<Math::TurtleSegment>& segments,
+                   uint32_t sides) {
+  sides = std::max(sides, 3u);
+  MeshData mesh;
+  mesh.material_index = 0;
+  for (const Math::TurtleSegment& segment : segments) {
+    const glm::vec3 along = segment.end - segment.start;
+    const float length = glm::length(along);
+    if (length <= 1e-6f || segment.radius <= 0.0f)
+      continue;
+    const glm::vec3 dir = along / length;
+    // u x v = dir, so rings wind outward (glTF's front faces)
+    const glm::vec3 helper =
+        std::abs(dir.y) < 0.99f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0);
+    const glm::vec3 u = glm::normalize(glm::cross(helper, dir));
+    const glm::vec3 v = glm::cross(dir, u);
+    const uint32_t first = static_cast<uint32_t>(mesh.vertices.size());
+    for (int end = 0; end < 2; ++end)
+      for (uint32_t i = 0; i <= sides; ++i) {
+        const float a = 2.0f * glm::pi<float>() * i / sides;
+        const glm::vec3 normal = std::cos(a) * u + std::sin(a) * v;
+        const glm::vec3 tangent = -std::sin(a) * u + std::cos(a) * v;
+        mesh.vertices.emplace_back(
+            (end ? segment.end : segment.start) + normal * segment.radius,
+            normal, glm::vec2(float(i) / sides, float(end)), tangent, dir);
+      }
+    for (uint32_t i = 0; i < sides; ++i) {
+      const uint32_t a0 = first + i, a1 = a0 + 1;
+      const uint32_t b0 = first + sides + 1 + i, b1 = b0 + 1;
+      mesh.indices.insert(mesh.indices.end(), {a0, a1, b0, b0, a1, b1});
+    }
+  }
   return mesh;
 }
 

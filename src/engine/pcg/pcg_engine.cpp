@@ -1,6 +1,7 @@
 #include "pcg_engine.h"
 
 #include "engine/content/loaders/image_loader.h"
+#include "engine/pcg/points/l_system_source.h"
 #include "engine/pcg/texture/texture_graph.h"
 
 #include "engine/content/loaders/mesh_loader.h"
@@ -20,6 +21,8 @@ void PCGEngine::Create() {
   procworld_.Init();
   // .texture assets load wherever images do
   Content::ImageLoader::SetMaker(".texture", PCG::TextureGraph::LoadFile);
+  // .lsystem assets load wherever models do
+  Content::MeshLoader::SetMaker(".lsystem", PCG::LSystemMeshes);
 
   // TODO:
   // procterrain_.Init();

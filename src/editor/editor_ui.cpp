@@ -21,6 +21,7 @@
 #include "gui/modals/scene_modals.h"
 #include "gui/pcg_graph_panel.h"
 #include "gui/texture_editor_panel.h"
+#include "gui/l_system_panel.h"
 #include "gui/part_grammar_panel.h"
 #include "gui/tile_set_panel.h"
 #include "gui/profiler_window.h"
@@ -193,6 +194,14 @@ void EditorUI::Initialize() {
        [part_grammar_ptr] { return part_grammar_ptr->IsOpen(); },
        [part_grammar_ptr] { part_grammar_ptr->Close(); }});
 
+  // Only while an L-system is open (the asset browser, its source)
+  auto l_system = std::make_unique<LSystemPanel>();
+  LSystemPanel* l_system_ptr = l_system.get();
+  property_tabs.push_back({ICON_FA_TREE, "L-System", "L-System",
+                           std::move(l_system), 2, nullptr, nullptr,
+                           [l_system_ptr] { return l_system_ptr->IsOpen(); },
+                           [l_system_ptr] { l_system_ptr->Close(); }});
+
   TabContainer* properties = _AddWindow<TabContainer>(
       "Properties", std::move(property_tabs), ImGuiDir_Right, true);
 
@@ -246,6 +255,8 @@ void EditorUI::Initialize() {
       [bottom](const std::string&) { bottom->Select("PCG Graph"); });
   EditorEvents::open_asset_graph.connect(
       [bottom](const std::string&) { bottom->Select("Asset Graph"); });
+  EditorEvents::open_l_system.connect(
+      [properties](const std::string&) { properties->Select("L-System"); });
   EditorEvents::open_part_grammar.connect([properties](const std::string&) {
     properties->Select("Part Grammar");
   });

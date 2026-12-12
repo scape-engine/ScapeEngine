@@ -10,6 +10,7 @@
 #include "engine/paging/level_bands.h"
 #include "engine/pcg/graph/graph_serializer.h"
 #include "engine/pcg/graph/node_types.h"
+#include "engine/pcg/points/l_system_source.h"
 #include "engine/pcg/points/part_grammar_source.h"
 #include "engine/pcg/points/tile_solver_source.h"
 #include "engine/pcg/texture/shader_graph.h"
@@ -89,6 +90,11 @@ const std::vector<Template>& All() {
          file.grammar.parts.push_back({"Part"});
          file.models.push_back("primitive:cube");
          return _WriteText(path, PCG::WritePartGrammar(file).dump(2));
+       }},
+      // A single stem; the project writes its own rules
+      {"L-System", ICON_FA_TREE, "New L-System.lsystem",
+       [](const std::filesystem::path& path) {
+         return _WriteText(path, PCG::WriteLSystem({}).dump(2));
        }},
       {"Object", ICON_FA_TREE, "New Object.object",
        [](const std::filesystem::path& path) {

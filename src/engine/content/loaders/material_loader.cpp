@@ -10,6 +10,7 @@
 
 #include "engine/content/cache/image_cache.h"
 #include "engine/content/loaders/image_loader.h"
+#include "engine/content/loaders/mesh_loader.h"
 #include "engine/core/logger.h"
 
 namespace Content {
@@ -150,6 +151,9 @@ std::vector<MaterialData> MaterialLoader::ExtractMaterials(
 
 std::vector<MaterialData> MaterialLoader::LoadFromScene(
     const std::string& path) {
+  // Made models (MeshLoader's makers) have none
+  if (MeshLoader::HasMaker(path))
+    return {};
   Assimp::Importer importer;
 
   // Extract base directory and set it as the working path

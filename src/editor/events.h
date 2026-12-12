@@ -30,6 +30,8 @@ inline boost::signals2::signal<void(const std::string&)> open_texture;
 inline boost::signals2::signal<void(const std::string&)> open_tile_set;
 // A part grammar asset (project-relative) to edit
 inline boost::signals2::signal<void(const std::string&)> open_part_grammar;
+// An L-system asset (project-relative) to edit
+inline boost::signals2::signal<void(const std::string&)> open_l_system;
 // A procedural model's descriptor (project-relative) to show as a graph
 inline boost::signals2::signal<void(const std::string&)> open_asset_graph;
 // An item to show in the Asset Viewer, kept there in place of the inspected
