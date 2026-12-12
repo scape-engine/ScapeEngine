@@ -95,7 +95,7 @@ bool Bake(const ProgramGraph& graph, int width, int height,
             std::filesystem::path(*path).is_relative())
           *path = (root_ / *path).string();
     const auto id = static_cast<NodeTypeID>(node.type_id);
-    if (id == NodeTypeID::OutputColour)
+    if (id == NodeTypeID::OutputColour || id == NodeTypeID::MaterialOutput)
       outputs = true;
     if ((id == NodeTypeID::ValueInput || id == NodeTypeID::ColourInput) &&
         node.params.size() > 1)
@@ -104,7 +104,7 @@ bool Bake(const ProgramGraph& graph, int width, int height,
         node.params[1] = it->second;
   });
   if (!outputs) {
-    error = "The graph has no Output Colour";
+    error = "The graph has no Output Colour or Material Output";
     return false;
   }
 
@@ -114,11 +114,17 @@ bool Bake(const ProgramGraph& graph, int width, int height,
     error = compiled.message;
     return false;
   }
-  unsigned int output = 0;
-  while (output < runtime.OutputCount() &&
-         runtime.OutputType(output) !=
-             static_cast<uint32_t>(NodeTypeID::OutputColour))
-    ++output;
+  // Output Colour, else a Material Output's base colour
+  const auto output_of = [&](NodeTypeID id) {
+    unsigned int o = 0;
+    while (o < runtime.OutputCount() &&
+           runtime.OutputType(o) != static_cast<uint32_t>(id))
+      ++o;
+    return o;
+  };
+  unsigned int output = output_of(NodeTypeID::OutputColour);
+  if (output == runtime.OutputCount())
+    output = output_of(NodeTypeID::MaterialOutput);
 
   std::vector<glm::vec2> uv(static_cast<size_t>(width) * height);
   for (int y = 0; y < height; ++y)

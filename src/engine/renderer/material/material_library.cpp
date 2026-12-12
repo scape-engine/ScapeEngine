@@ -1,6 +1,7 @@
 #include "material_library.h"
 
 #include <array>
+#include <vector>
 
 #include "engine/content/io/json.h"
 #include "engine/core/logger.h"
@@ -40,6 +41,15 @@ nlohmann::json Write(const MaterialData& data,
       {"alpha_cutoff", data.alpha_cutoff},
       {"unlit", data.unlit},
       {"double_sided", data.double_sided}};
+  if (!data.shader_graph.empty()) {
+    out["shader_graph"] = std::filesystem::path(data.shader_graph)
+                              .lexically_relative(root)
+                              .generic_string();
+    nlohmann::json inputs = nlohmann::json::object();
+    for (const auto& [name, v] : data.graph_inputs)
+      inputs[name] = {v.r, v.g, v.b, v.a};
+    out["graph_inputs"] = inputs;
+  }
   for (const auto& [key, member] : _Maps()) {
     const std::string& path = data.*member;
     out[key] = path.empty() ? std::string()
@@ -75,6 +85,12 @@ bool Read(const nlohmann::json& in, const std::filesystem::path& root,
       const std::string path = in.value(key, std::string());
       data.*member = path.empty() ? std::string() : (root / path).string();
     }
+    const std::string graph = in.value("shader_graph", std::string());
+    data.shader_graph = graph.empty() ? std::string() : (root / graph).string();
+    if (auto it = in.find("graph_inputs"); it != in.end() && it->is_object())
+      for (const auto& [name, v] : it->items())
+        if (v.is_array() && v.size() == 4)
+          data.graph_inputs[name] = {v[0], v[1], v[2], v[3]};
   } catch (const nlohmann::json::exception&) {
     return false;
   }
@@ -112,6 +128,14 @@ MaterialHandle MaterialLibrary::Get(const std::filesystem::path& root,
                               : INVALID_MATERIAL;
   handles_[path] = handle;
   return handle;
+}
+
+void MaterialLibrary::ReloadAll(const std::filesystem::path& root) {
+  std::vector<std::string> paths;
+  for (const auto& [path, handle] : handles_)
+    paths.push_back(path);
+  for (const std::string& path : paths)
+    Reload(root, path);
 }
 
 void MaterialLibrary::Reload(const std::filesystem::path& root,

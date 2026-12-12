@@ -13,14 +13,15 @@
 
 // A drawer of one kind of asset, as Blender's asset shelf: the project's
 // files of its extensions as named thumbnails, a search, New (its
-// template, beside the open one), and per asset Rename, Duplicate and
+// templates', beside the open one), and per asset Rename, Duplicate and
 // Delete (to the Recycle Bin, asked first). A panel draws it in the space
 // it gives and opens what is clicked
 class AssetShelf {
 public:
   struct Options {
     std::vector<std::string> extensions;
-    const char* new_template;  // AssetTemplates' name for New
+    // AssetTemplates' names for New; more than one: New asks which
+    std::vector<const char*> new_templates;
     // A file's thumbnail (absolute path); invalid: its kind's icon
     std::function<Content::ImageData(const std::filesystem::path&)> thumbnail;
   };

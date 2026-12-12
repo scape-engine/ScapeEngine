@@ -268,6 +268,22 @@ inline void RegisterTextureNodes(std::span<NodeType> types) {
     t.inputs = {{"colour", kBlack}};
   }
 
+  // A shader graph's surface (ShaderGraph), as Blender's Principled BSDF
+  // into its Material Output: the lit model's inputs. Normal: a tangent
+  // space normal map's colour (unlinked: the mesh's own). As a texture its
+  // base colour is the image (the first input, as Output Colour's)
+  {
+    NodeType& t = make(NodeTypeID::MaterialOutput, "Material Output",
+                       Category::OUTPUT);
+    t.inputs = {{"base colour", glm::vec4(0.8f, 0.8f, 0.8f, 1.0f)},
+                {"metallic", 0.0f},
+                {"roughness", 0.5f},
+                {"normal", glm::vec4(0.5f, 0.5f, 1.0f, 1.0f)},
+                {"emission", kBlack},
+                {"alpha", 1.0f},
+                {"occlusion", 1.0f}};
+  }
+
   // Exposed inputs: their value here unless whatever uses the texture
   // gives one by name (TextureGraph's inputs); GraphRuntime::Compile makes
   // them constants

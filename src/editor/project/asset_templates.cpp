@@ -10,6 +10,7 @@
 #include "engine/paging/level_bands.h"
 #include "engine/pcg/graph/graph_serializer.h"
 #include "engine/pcg/graph/node_types.h"
+#include "engine/pcg/texture/shader_graph.h"
 #include "engine/pcg/texture/texture_graph.h"
 #include "engine/renderer/material/material_library.h"
 #include "engine/scene/scene_serializer.h"
@@ -60,6 +61,16 @@ const std::vector<Template>& All() {
          PCG::TextureGraph::Asset asset;
          asset.graph = PCG::GraphSerializer::ToJson(graph);
          return _WriteText(path, PCG::TextureGraph::Write(asset).dump(2));
+       }},
+      // A shader graph whose Material Output waits for its inputs
+      {"Shader Graph", ICON_FA_CIRCLE_NODES, "New Shader Graph.shadergraph",
+       [](const std::filesystem::path& path) {
+         PCG::ProgramGraph graph;
+         PCG::NodeTypeDB::Instance().AddNode(
+             graph, static_cast<uint32_t>(PCG::NodeTypeID::MaterialOutput));
+         PCG::ShaderGraph::Asset asset;
+         asset.graph = PCG::GraphSerializer::ToJson(graph);
+         return _WriteText(path, PCG::ShaderGraph::Write(asset).dump(2));
        }},
       {"Object", ICON_FA_TREE, "New Object.object",
        [](const std::filesystem::path& path) {

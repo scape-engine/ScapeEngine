@@ -1,8 +1,10 @@
 #include "texture_editor_panel.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include <imgui_internal.h>
@@ -14,8 +16,11 @@
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
 #include "engine/content/io/json.h"
 #include "engine/core/logger.h"
+#include "editor/project/shader_graph_compiler.h"
 #include "engine/pcg/graph/graph_serializer.h"
+#include "engine/pcg/texture/shader_graph.h"
 #include "engine/pcg/texture/texture_graph.h"
+#include "engine/renderer/material/material_library.h"
 #include "engine/renderer/model/mesh.h"
 #include "engine/renderer/primitives/shapes.h"
 #include "engine/renderer/texture/texture_registry.h"
@@ -35,6 +40,31 @@ int _SizeIndex(int size) {
     if (std::atoi(kSizes[i]) >= size)
       return i;
   return kSizeCount - 1;
+}
+
+bool _IsShaderGraph(const std::filesystem::path& file) {
+  return file.extension() == ".shadergraph";
+}
+
+// A shader graph's graph; false when the file isn't one
+bool _ReadShaderGraph(const std::filesystem::path& file,
+                      PCG::ProgramGraph& graph) {
+  const auto json = Content::ReadJsonFile(file.string());
+  PCG::ShaderGraph::Asset asset;
+  return json && PCG::ShaderGraph::Read(*json, asset) &&
+         PCG::GraphSerializer::FromJson(asset.graph, graph);
+}
+
+// A shader graph's base colour, baked as a colour texture
+Content::ImageData _ShaderGraphImage(const std::filesystem::path& file,
+                                     int side) {
+  Content::ImageData image;
+  PCG::ProgramGraph graph;
+  std::string error;
+  if (_ReadShaderGraph(file, graph))
+    PCG::TextureGraph::Bake(graph, side, side, {}, image, error,
+                            {PCG::TextureGraph::Format::ColourSpace::sRGB});
+  return image;
 }
 
 }  // namespace
@@ -74,15 +104,21 @@ private:
 
 TextureEditor::TextureEditor()
     : view_({"Texture Graph",
-             [](PCG::NodeTypeID id, const PCG::NodeType&) {
-               // A terrain's outputs are the PCG graph's
+             [this](PCG::NodeTypeID id, const PCG::NodeType&) {
+               // A terrain's outputs are the PCG graph's; a texture ends
+               // in Output Colour, a shader graph in Material Output
                return id != PCG::NodeTypeID::OutputHeight &&
-                      id != PCG::NodeTypeID::OutputWeight;
+                      id != PCG::NodeTypeID::OutputWeight &&
+                      id != (shader_ ? PCG::NodeTypeID::OutputColour
+                                     : PCG::NodeTypeID::MaterialOutput);
              }}),
-      shelf_({{".texture"}, "Texture",
+      shelf_({{".texture", ".shadergraph"},
+              {"Texture", "Shader Graph"},
               [](const std::filesystem::path& file) {
-                return PCG::TextureGraph::LoadFileAt(file, kThumbnailSide,
-                                                     kThumbnailSide);
+                return _IsShaderGraph(file)
+                           ? _ShaderGraphImage(file, kThumbnailSide)
+                           : PCG::TextureGraph::LoadFileAt(
+                                 file, kThumbnailSide, kThumbnailSide);
               }}),
       item_(std::make_unique<PreviewItem>()) {
   // Its previews over the UV square, as the texture bakes
@@ -101,17 +137,29 @@ void TextureEditor::Open(const std::string& texture) {
     close_asked_ = true;
     return;
   }
-  const auto json =
-      Content::ReadJsonFile(Runtime::Project().AbsolutePath(texture).string());
+  const std::filesystem::path file = Runtime::Project().AbsolutePath(texture);
   PCG::TextureGraph::Asset asset;
   PCG::ProgramGraph graph;
-  if (!json || !PCG::TextureGraph::Read(*json, asset) ||
-      !PCG::GraphSerializer::FromJson(asset.graph, graph)) {
+  const bool shader = _IsShaderGraph(file);
+  bool read = false;
+  if (shader) {
+    read = _ReadShaderGraph(file, graph);
+    // Its preview's size; as a colour
+    asset.width = asset.height = kPreviewSide;
+  } else {
+    const auto json = Content::ReadJsonFile(file.string());
+    read = json && PCG::TextureGraph::Read(*json, asset) &&
+           PCG::GraphSerializer::FromJson(asset.graph, graph);
+  }
+  if (!read) {
     Logger::getInstance().Log(LogLevel::Error,
                               "[TextureEditor] Can't read " + texture);
     return;
   }
   path_ = texture;
+  shader_ = shader;
+  checked_version_ = UINT64_MAX;
+  shaders_error_.clear();
   width_ = asset.width;
   height_ = asset.height;
   format_ = asset.format;
@@ -132,6 +180,29 @@ void TextureEditor::Close() {
 }
 
 bool TextureEditor::Save() {
+  if (shader_) {
+    // The graph now, its shaders once made (none meanwhile: a material
+    // reading it draws standard until then)
+    PCG::ShaderGraph::Asset asset;
+    asset.graph = PCG::GraphSerializer::ToJson(view_.Graph());
+    const std::filesystem::path file = Runtime::Project().AbsolutePath(path_);
+    if (!Content::WriteJsonFile(file.string(),
+                                PCG::ShaderGraph::Write(asset))) {
+      error_ = "Can't write " + path_;
+      return false;
+    }
+    error_.clear();
+    shaders_error_.clear();
+    view_.Saved();
+    shelf_.Refresh(path_);
+    PCG::ShaderGraph::Code code;
+    std::string why;
+    if (PCG::ShaderGraph::Generate(view_.Graph(), code, why))
+      MakeShaders(path_, code.fragment);
+    else
+      shaders_error_ = "Saved without shaders: " + why;
+    return true;
+  }
   PCG::TextureGraph::Asset asset;
   asset.width = width_;
   asset.height = height_;
@@ -152,7 +223,56 @@ bool TextureEditor::Save() {
   return true;
 }
 
+void TextureEditor::MakeShaders(const std::string& path,
+                                const std::string& fragment) {
+  if (making_.valid()) {
+    waiting_path_ = path;
+    waiting_fragment_ = fragment;
+    return;
+  }
+  making_ = std::async(std::launch::async, [path, fragment] {
+    Shaders shaders;
+    shaders.path = path;
+    ShaderGraphCompiler::Compile(fragment, shaders.made, shaders.error);
+    return shaders;
+  });
+}
+
+void TextureEditor::PollShaders() {
+  if (!making_.valid() ||
+      making_.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+    return;
+  Shaders shaders = making_.get();
+  if (!waiting_path_.empty()) {
+    // Saved again meanwhile: these are old
+    MakeShaders(std::exchange(waiting_path_, {}),
+                std::exchange(waiting_fragment_, {}));
+    return;
+  }
+  const bool open = shaders.path == path_;
+  if (!shaders.error.empty()) {
+    if (open)
+      shaders_error_ = shaders.error;
+    Logger::getInstance().Log(LogLevel::Error, "[TextureEditor] " +
+                                                   shaders.path + ": " +
+                                                   shaders.error);
+    return;
+  }
+  // Into the file as saved, then whatever draws it
+  const std::filesystem::path file =
+      Runtime::Project().AbsolutePath(shaders.path);
+  const auto json = Content::ReadJsonFile(file.string());
+  PCG::ShaderGraph::Asset asset;
+  if (!json || !PCG::ShaderGraph::Read(*json, asset))
+    return;
+  asset.shaders = std::move(shaders.made);
+  if (!Content::WriteJsonFile(file.string(), PCG::ShaderGraph::Write(asset)))
+    return;
+  MaterialLibrary::Instance().ReloadAll(Runtime::Project().AbsolutePath(""));
+}
+
 void TextureEditor::RenderProperties() {
+  PollShaders();
   IMComponents::SectionTitle("Textures", 0.0f);
   ImGui::BeginChild("##shelf", ImVec2(0.0f, kShelfHeight),
                     ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeY |
@@ -163,8 +283,9 @@ void TextureEditor::RenderProperties() {
     Open(chosen);
 
   if (!IsOpen()) {
-    IMComponents::Label("Pick a texture on the shelf, or make one with New",
-                        EditorColor::text_dim);
+    IMComponents::Label(
+        "Pick a texture or shader graph on the shelf, or make one with New",
+        EditorColor::text_dim);
     DrawClosePrompt();
     return;
   }
@@ -176,7 +297,11 @@ void TextureEditor::RenderProperties() {
   if (ImGui::Button(ICON_FA_FLOPPY_DISK " Save"))
     Save();
   ImGui::EndDisabled();
-  IMComponents::Tooltip("Write the texture; what uses it shows it again");
+  IMComponents::Tooltip(shader_ ? "Write the shader graph and make its "
+                                  "shaders; the materials using it show it "
+                                  "again"
+                                : "Write the texture; what uses it shows it "
+                                  "again");
   ImGui::SameLine();
   if (ImGui::Button(ICON_FA_DIAGRAM_PROJECT " Edit Graph"))
     EditorEvents::open_texture(path_);
@@ -184,6 +309,17 @@ void TextureEditor::RenderProperties() {
   const std::string& error = error_.empty() ? view_.Error() : error_;
   if (!error.empty())
     IMComponents::HelpBox(error, IMComponents::Message::Error);
+  if (shader_) {
+    if (making_.valid())
+      IMComponents::Label(ICON_FA_SPINNER " Making its shaders...",
+                          EditorColor::text_dim);
+    if (!shaders_error_.empty())
+      IMComponents::HelpBox(shaders_error_, IMComponents::Message::Error);
+    DrawInputs();
+    DrawPreview();
+    DrawClosePrompt();
+    return;
+  }
 
   for (int* side : {&width_, &height_}) {
     int index = _SizeIndex(*side);
@@ -242,8 +378,10 @@ void TextureEditor::DrawInputs() {
     ImGui::PushID(static_cast<int>(id));
     const std::string& name = std::get<std::string>(node.params[0]);
     const char* tooltip =
-        "Its value here; whatever uses the texture may give its own by this "
-        "name";
+        shader_ ? "Its value here; a material using the shader graph may give "
+                  "its own by this name"
+                : "Its value here; whatever uses the texture may give its own "
+                  "by this name";
     bool changed = false;
     if (type == PCG::NodeTypeID::ValueInput)
       changed = IMComponents::Drag(name, std::get<float>(node.params[1]),
@@ -276,6 +414,16 @@ void TextureEditor::DrawPreview() {
       std::min(1.0f, float(kPreviewSide) / std::max(width_, height_));
   const int width = std::max(1, int(width_ * scale));
   const int height = std::max(1, int(height_ * scale));
+  // What keeps a shader graph from being a shader, as it is edited
+  if (shader_ && checked_version_ != view_.Version()) {
+    checked_version_ = view_.Version();
+    PCG::ShaderGraph::Code code;
+    shader_error_.clear();
+    PCG::ShaderGraph::Generate(view_.Graph(), code, shader_error_);
+  }
+  if (shader_ && !shader_error_.empty())
+    IMComponents::HelpBox("Not a shader yet: " + shader_error_,
+                          IMComponents::Message::Warning);
   if (baked_version_ != view_.Version()) {
     baked_version_ = view_.Version();
     Content::ImageData image;
@@ -317,6 +465,7 @@ void TextureEditor::DrawPreview() {
 }
 
 void TextureEditor::RenderGraph() {
+  PollShaders();
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 6.0f));
   ImGui::BeginChild("##toolbar", ImVec2(0.0f, ImGui::GetFrameHeight() + 12.0f),
                     ImGuiChildFlags_AlwaysUseWindowPadding,
@@ -330,8 +479,10 @@ void TextureEditor::RenderGraph() {
        ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S)))
     Save();
   ImGui::EndDisabled();
-  IMComponents::Tooltip("Write the texture (Ctrl+S); what uses it shows it "
-                        "again");
+  IMComponents::Tooltip(shader_ ? "Write the shader graph and make its shaders "
+                                  "(Ctrl+S)"
+                                : "Write the texture (Ctrl+S); what uses it "
+                                  "shows it again");
   ImGui::SameLine();
   view_.DrawHistory(focused);
   ImGui::SameLine();

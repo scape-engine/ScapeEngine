@@ -2,8 +2,11 @@
 #define TEXTURE_EDITOR_PANEL_H
 
 #include <cstdint>
+#include <future>
+#include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <boost/signals2/connection.hpp>
 
@@ -24,7 +27,11 @@ class Mesh;
 // open) is edited as the PCG graph is, its previews over the UV square.
 // Save writes the asset and makes again the textures, materials and
 // terrains made from it. Opened from the shelf or the asset browser
-// (EditorEvents::open_texture)
+// (EditorEvents::open_texture). Shader graphs (.shadergraph,
+// PCG::ShaderGraph) open here too: the same graph ending in a Material
+// Output, its preview the base colour; Save writes it and makes its
+// shaders in the background (ShaderGraphCompiler), then the materials
+// using it again
 class TextureEditor {
 public:
   TextureEditor();
@@ -47,6 +54,9 @@ private:
 
   void DrawInputs();
   void DrawPreview();
+  // Writes the open shader graph's shaders once they're made
+  void PollShaders();
+  void MakeShaders(const std::string& path, const std::string& fragment);
   // Once a frame, from whichever side draws first
   void DrawClosePrompt();
 
@@ -58,6 +68,20 @@ private:
   int height_ = 512;
   PCG::TextureGraph::Format format_;
   bool settings_edited_ = false;  // size or format
+  bool shader_ = false;  // a shader graph, not a texture
+  std::string shader_error_;  // why the graph can't be a shader
+  uint64_t checked_version_ = UINT64_MAX;
+
+  // Shaders being made for a saved shader graph; another save meanwhile
+  // waits for them, then makes its own
+  struct Shaders {
+    std::string path;  // project-relative
+    std::map<std::string, std::vector<uint8_t>> made;
+    std::string error;
+  };
+  std::future<Shaders> making_;
+  std::string waiting_path_, waiting_fragment_;
+  std::string shaders_error_;  // shaderc's, for the last save
 
   ImageTexture preview_;
   ImageTexture shape_texture_;  // the same, decoded as a colour slot does

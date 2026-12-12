@@ -527,6 +527,7 @@ void TestMotion();
 void TestAtmosphere();
 void TestWeather();
 void TestTextureGraph();
+void TestShaderGraph();
 void TestVolumetricClouds();
 void TestDrawSettings();
 void TestJobs();
@@ -562,6 +563,7 @@ int main(int argc, char** argv) {
   Tests::TestAtmosphere();
   Tests::TestWeather();
   Tests::TestTextureGraph();
+  Tests::TestShaderGraph();
   Tests::TestVolumetricClouds();
   Tests::TestDrawSettings();
   Tests::TestSkyShell();

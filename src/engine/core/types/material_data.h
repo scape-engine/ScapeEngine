@@ -2,6 +2,7 @@
 #define MATERIAL_DATA_H
 
 #include <glm/glm.hpp>
+#include <map>
 #include <string>
 
 namespace Content {
@@ -38,6 +39,13 @@ struct MaterialData {
   float alpha_cutoff{0.5f};  // Mask
   bool unlit{false};         // the base colour as it is, no lighting
   bool double_sided{false};  // both sides drawn (glTF doubleSided)
+
+  // A shader graph (.shadergraph, as the maps' keys) shading it in place
+  // of the standard model (ShaderGraphMaterial): the factors and maps above
+  // unused, the blend, cutoff, unlit and double-sided kept; its inputs'
+  // values by name, over the graph's own (a value input's in x)
+  std::string shader_graph;
+  std::map<std::string, glm::vec4> graph_inputs;
 };
 
 }  // namespace Content

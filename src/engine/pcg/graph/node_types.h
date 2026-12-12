@@ -178,6 +178,7 @@ enum class NodeTypeID : uint32_t {
   ImageSample,
   LayeredTexture,  // worldgen's layered procedural texture
   ColourToValue,   // a colour's luminance (also where one links to a float)
+  MaterialOutput,  // a shader graph's surface (ShaderGraph)
 
   COUNT
 };

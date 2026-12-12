@@ -69,15 +69,26 @@ std::string AssetShelf::Draw(const std::string& open) {
     Scan();
 
   // New, and the search
-  if (ImGui::Button(ICON_FA_PLUS " New")) {
-    if (const AssetTemplates::Template* kind =
-            AssetTemplates::Find(options_.new_template)) {
+  const auto make = [&](const char* name) {
+    if (const AssetTemplates::Template* kind = AssetTemplates::Find(name)) {
       const std::filesystem::path folder =
           open.empty() ? Runtime::Project().AbsolutePath("")
                        : Runtime::Project().AbsolutePath(open).parent_path();
       made_ = AssetTemplates::Create(*kind, folder);
       Scan();
     }
+  };
+  if (ImGui::Button(ICON_FA_PLUS " New")) {
+    if (options_.new_templates.size() == 1)
+      make(options_.new_templates[0]);
+    else
+      ImGui::OpenPopup("##shelf_new");
+  }
+  if (ImGui::BeginPopup("##shelf_new")) {
+    for (const char* name : options_.new_templates)
+      if (ImGui::MenuItem(name))
+        make(name);
+    ImGui::EndPopup();
   }
   IMComponents::Tooltip("A new one beside the open one (else in the "
                         "project's folder)");

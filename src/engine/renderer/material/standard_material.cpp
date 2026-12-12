@@ -1,9 +1,18 @@
 #include "standard_material.h"
 
+#include <optional>
+#include <utility>
+
 #include "engine/context/engine_context.h"
 #include "engine/renderer/graphics_renderer.h"
+#include "engine/renderer/material/shader_graph_material.h"
 
 Material StandardMaterial::Build(const Content::MaterialData& data) {
+  // A shader graph's, else (it can't be made) the standard one's
+  if (!data.shader_graph.empty())
+    if (std::optional<Material> made = ShaderGraphMaterial::Build(data))
+      return std::move(*made);
+
   auto& graphics = static_cast<GraphicsRenderer&>(EngineContext::Renderer());
   auto& registry = TextureRegistry::Instance();
 

@@ -40,6 +40,10 @@ public:
   // registry uploads a file once)
   void Reload(const std::filesystem::path& root, const std::string& path);
 
+  // Every asset read so far, again (a shader graph or texture they use
+  // was saved)
+  void ReloadAll(const std::filesystem::path& root);
+
   // Forgets every asset (their handles go with the registry's)
   void Clear() { handles_.clear(); }
 

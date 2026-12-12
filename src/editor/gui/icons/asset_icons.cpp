@@ -16,6 +16,7 @@ static const std::unordered_map<std::string, AssetKind>& _Kinds() {
       {".jpeg", AssetKind::Texture},      {".tga", AssetKind::Texture},
       {".hdr", AssetKind::Texture},       {".bmp", AssetKind::Texture},
       {".gif", AssetKind::Texture},       {".texture", AssetKind::Texture},
+      {".shadergraph", AssetKind::Material},
       {".mat", AssetKind::Material},
       {".material", AssetKind::Material}, {".wav", AssetKind::Audio},
       {".ogg", AssetKind::Audio},         {".ttf", AssetKind::Font},
