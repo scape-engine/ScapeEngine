@@ -10,6 +10,7 @@
 #include "engine/paging/level_bands.h"
 #include "engine/pcg/graph/graph_serializer.h"
 #include "engine/pcg/graph/node_types.h"
+#include "engine/pcg/points/tile_solver_source.h"
 #include "engine/pcg/texture/shader_graph.h"
 #include "engine/pcg/texture/texture_graph.h"
 #include "engine/renderer/material/material_library.h"
@@ -71,6 +72,14 @@ const std::vector<Template>& All() {
          PCG::ShaderGraph::Asset asset;
          asset.graph = PCG::GraphSerializer::ToJson(graph);
          return _WriteText(path, PCG::ShaderGraph::Write(asset).dump(2));
+       }},
+      // One plain tile that fills any grid; the project adds its own
+      {"Tile Set", ICON_FA_TABLE_CELLS, "New Tile Set.tileset",
+       [](const std::filesystem::path& path) {
+         PCG::TileSetFile file;
+         file.set.tiles.push_back({"Tile"});
+         file.models.push_back("primitive:cube");
+         return _WriteText(path, PCG::WriteTileSet(file).dump(2));
        }},
       {"Object", ICON_FA_TREE, "New Object.object",
        [](const std::filesystem::path& path) {

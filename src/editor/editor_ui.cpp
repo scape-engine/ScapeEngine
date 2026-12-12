@@ -21,6 +21,7 @@
 #include "gui/modals/scene_modals.h"
 #include "gui/pcg_graph_panel.h"
 #include "gui/texture_editor_panel.h"
+#include "gui/tile_set_panel.h"
 #include "gui/profiler_window.h"
 #include "gui/scene_panel.h"
 #include "gui/search/search_popup.h"
@@ -174,6 +175,14 @@ void EditorUI::Initialize() {
   property_tabs.push_back({ICON_FA_PALETTE, "Texture", "Texture",
                            std::make_unique<TexturePanel>(textures), 2});
 
+  // Only while a tile set is open (the asset browser, a Tile Solver source)
+  auto tile_set = std::make_unique<TileSetPanel>();
+  TileSetPanel* tile_set_ptr = tile_set.get();
+  property_tabs.push_back({ICON_FA_TABLE_CELLS, "Tile Set", "Tile Set",
+                           std::move(tile_set), 2, nullptr, nullptr,
+                           [tile_set_ptr] { return tile_set_ptr->IsOpen(); },
+                           [tile_set_ptr] { tile_set_ptr->Close(); }});
+
   TabContainer* properties = _AddWindow<TabContainer>(
       "Properties", std::move(property_tabs), ImGuiDir_Right, true);
 
@@ -227,6 +236,8 @@ void EditorUI::Initialize() {
       [bottom](const std::string&) { bottom->Select("PCG Graph"); });
   EditorEvents::open_asset_graph.connect(
       [bottom](const std::string&) { bottom->Select("Asset Graph"); });
+  EditorEvents::open_tile_set.connect(
+      [properties](const std::string&) { properties->Select("Tile Set"); });
   EditorEvents::open_texture.connect(
       [properties, bottom](const std::string&) {
         properties->Select("Texture");

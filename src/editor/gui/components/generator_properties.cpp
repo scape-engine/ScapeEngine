@@ -32,6 +32,7 @@
 #include "engine/pcg/generator_resource.h"
 #include "engine/pcg/graph/generator_graph.h"
 #include "engine/pcg/points/spawner_generator.h"
+#include "engine/pcg/points/tile_solver_source.h"
 #include "engine/pcg/procworld/generator_settings.h"
 #include "engine/pcg/procworld/fleet_source.h"
 #include "engine/pcg/procworld/planet_generator.h"
@@ -1502,8 +1503,10 @@ void DrawStage(ResourceID id, const std::string& stage) {
 
 
 static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
-  static const char* const types[] = {"Grid", "StarSystem", "Fleet"};
-  static const char* const names[] = {"Grid", "Star System", "Fleet"};
+  static const char* const types[] = {"Grid", "StarSystem", "Fleet",
+                                      "TileSolver"};
+  static const char* const names[] = {"Grid", "Star System", "Fleet",
+                                      "Tile Solver"};
   int type = static_cast<int>(
       std::find(std::begin(types), std::end(types), spawner.source->Type()) -
       std::begin(types));
@@ -1512,9 +1515,9 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
   if (IMComponents::Choice("Source", type, names, IM_ARRAYSIZE(types),
                            "Where the points come from")) {
     spawner.source = ProcWorld::CreatePointSource({{"type", types[type]}});
-    // A fleet's points name their models: instanced by them, unless a
-    // model is chosen already
-    if (type == 2 && spawner.model_attribute.empty()) {
+    // A fleet's and a tile solver's points name their models: instanced by
+    // them, unless a model is chosen already
+    if ((type == 2 || type == 3) && spawner.model_attribute.empty()) {
       spawner.output = PCG::SpawnOutput::Instances;
       spawner.model.clear();
       spawner.model_attribute = "model";
@@ -1611,6 +1614,49 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
         },
         "The grid cell the voxel asteroids are about (a viewer's)");
     IMComponents::EndDisabledIf();
+  } else if (auto* tiles =
+                 dynamic_cast<PCG::TileSolverSource*>(spawner.source.get())) {
+    static const IMComponents::AssetKind kTileSet = {"Tile Set",
+                                                     ICON_FA_TABLE_CELLS,
+                                                     {".tileset"}};
+    changed |= _Path("Tile Set", tiles->tile_set,
+                     "The tiles and the rules they meet by (.tileset)",
+                     kTileSet);
+    if (tiles->tile_set.empty()) {
+      if (IMComponents::HelpBox("Choose a tile set, or make a new one",
+                                IMComponents::Message::Info, "New Tile Set")) {
+        tiles->tile_set = AssetTemplates::Create(
+            *AssetTemplates::Find("Tile Set"),
+            Runtime::Project().AbsolutePath("tilesets"));
+        if (!tiles->tile_set.empty()) {
+          changed = true;
+          EditorEvents::open_tile_set(tiles->tile_set);
+        }
+      }
+    } else if (ImGui::Button(ICON_FA_PEN " Edit Tile Set")) {
+      EditorEvents::open_tile_set(tiles->tile_set);
+    }
+    changed |= IMComponents::Row(
+        "Size",
+        [&] {
+          if (!ImGui::InputInt3("##size", &tiles->size.x,
+                                ImGuiInputTextFlags_EnterReturnsTrue))
+            return false;
+          tiles->size = glm::clamp(tiles->size, glm::ivec3(1), glm::ivec3(512));
+          return true;
+        },
+        "Cells across x, up y (layers) and across z");
+    changed |= IMComponents::Row(
+        "Cell Size",
+        [&] {
+          return ImGui::InputFloat3("##cell_size", &tiles->cell_size.x, "%.2f",
+                                    ImGuiInputTextFlags_EnterReturnsTrue);
+        },
+        "Metres between cell centres along x, y and z");
+    changed |= _Seed(tiles->seed);
+    changed |= IMComponents::Slider(
+        "Attempts", tiles->attempts, 1, 100,
+        "Fresh starts after a dead end before giving up");
   } else if (auto* fleet = dynamic_cast<ProcWorld::FleetSource*>(
                  spawner.source.get())) {
     changed |= _Path("Content", fleet->content_path,
