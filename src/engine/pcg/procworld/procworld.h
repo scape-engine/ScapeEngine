@@ -316,6 +316,8 @@ private:
     MaterialHandle material = INVALID_MATERIAL;
     bgfx::TextureHandle tile_constants = BGFX_INVALID_HANDLE;
     TerrainTileImages images;  // reloaded only when the image paths change
+    // or an image file does (TextureRegistry::Reloads)
+    uint64_t reloads = 0;
   };
   MaterialHandle Look(Entity volume, const TerrainMaterialData& data);
   static void Release(TerrainLook& look);

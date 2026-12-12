@@ -42,6 +42,10 @@ public:
   void Clear();
 
   const PCG::ProgramGraph& Graph() const { return graph_; }
+  // For edits from elsewhere (a panel's own fields): Edited after each
+  PCG::ProgramGraph& EditGraph() { return graph_; }
+  // After an edit: unsaved, and whether it still compiles
+  void Edited();
   bool Dirty() const { return dirty_; }
   void Saved() { dirty_ = false; }
   // Why the graph doesn't compile; empty: it does
@@ -63,8 +67,6 @@ private:
   // What the open menu is for
   enum class Menu { AddNode, Node, Choice };
 
-  // After an edit: unsaved, and whether it still compiles
-  void Edited();
   // The graph as the history had it (an undo or redo)
   void Restore(const nlohmann::json& state);
 

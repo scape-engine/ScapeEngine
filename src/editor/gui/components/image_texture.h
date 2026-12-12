@@ -36,6 +36,7 @@ public:
   }
 
   bool Valid() const { return bgfx::isValid(handle_); }
+  bgfx::TextureHandle Handle() const { return handle_; }
   ImTextureID Id() const { return (ImTextureID)(uintptr_t)handle_.idx; }
 
 private:

@@ -1,22 +1,28 @@
 #include "texture_editor_panel.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
+#include <imgui_internal.h>
+
 #include "editor/events.h"
 #include "editor/gui/components/im_components.h"
+#include "editor/gui/inspectables/inspectable_base.h"
 #include "editor/runtime/runtime.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
 #include "engine/content/io/json.h"
 #include "engine/core/logger.h"
 #include "engine/pcg/graph/graph_serializer.h"
 #include "engine/pcg/texture/texture_graph.h"
+#include "engine/renderer/model/mesh.h"
+#include "engine/renderer/primitives/shapes.h"
+#include "engine/renderer/texture/texture_registry.h"
 
 namespace {
 
-constexpr float kShelfWidth = 200.0f;
-constexpr float kPreviewWidth = 280.0f;
+constexpr float kShelfHeight = 190.0f;
 constexpr int kPreviewSide = 256;  // the preview bakes this big at most
 constexpr int kThumbnailSide = 64;
 
@@ -33,7 +39,40 @@ int _SizeIndex(int size) {
 
 }  // namespace
 
-TextureEditorPanel::TextureEditorPanel()
+// The texture on a shape, for AssetPreview: its buttons pick the shape
+class TextureEditor::PreviewItem : public InspectableBase {
+public:
+  enum class Shape { Sphere, Cube, Plane };
+
+  void RenderStaticContent(ImDrawList&) override {}
+  void RenderDynamicContent(ImDrawList&) override {}
+
+  std::vector<PreviewMesh> PreviewMeshes() override {
+    std::unique_ptr<Mesh>& mesh = meshes_[static_cast<int>(shape_)];
+    if (!mesh)
+      mesh = std::make_unique<Mesh>(shape_ == Shape::Sphere ? Shapes::SphereData()
+                                    : shape_ == Shape::Cube ? Shapes::CubeData()
+                                                            : Shapes::PlaneData());
+    return {{mesh.get(), glm::mat4(1.0f), glm::vec4(1.0f), texture}};
+  }
+
+  void RenderPreviewButtons(AssetPreview& preview) override {
+    if (preview.Button(ICON_FA_CIRCLE, shape_ == Shape::Sphere, "On a sphere"))
+      shape_ = Shape::Sphere;
+    if (preview.Button(ICON_FA_SQUARE, shape_ == Shape::Cube, "On a cube"))
+      shape_ = Shape::Cube;
+    if (preview.Button(ICON_FA_MINUS, shape_ == Shape::Plane, "On a plane"))
+      shape_ = Shape::Plane;
+  }
+
+  bgfx::TextureHandle texture = BGFX_INVALID_HANDLE;
+
+private:
+  Shape shape_ = Shape::Sphere;
+  std::unique_ptr<Mesh> meshes_[3];
+};
+
+TextureEditor::TextureEditor()
     : view_({"Texture Graph",
              [](PCG::NodeTypeID id, const PCG::NodeType&) {
                // A terrain's outputs are the PCG graph's
@@ -44,17 +83,20 @@ TextureEditorPanel::TextureEditorPanel()
               [](const std::filesystem::path& file) {
                 return PCG::TextureGraph::LoadFileAt(file, kThumbnailSide,
                                                      kThumbnailSide);
-              }}) {
+              }}),
+      item_(std::make_unique<PreviewItem>()) {
   // Its previews over the UV square, as the texture bakes
   view_.SetPreviewSquare(glm::vec2(0.0f), 1.0f, "the UV square");
   opened_ = EditorEvents::open_texture.connect(
       [this](const std::string& texture) { Open(texture); });
 }
 
-void TextureEditorPanel::Open(const std::string& texture) {
+TextureEditor::~TextureEditor() = default;
+
+void TextureEditor::Open(const std::string& texture) {
   if (texture == path_)
     return;
-  if (view_.Dirty() || size_edited_) {
+  if (Dirty()) {
     next_ = texture;
     close_asked_ = true;
     return;
@@ -78,8 +120,8 @@ void TextureEditorPanel::Open(const std::string& texture) {
   view_.Load(graph, texture);
 }
 
-void TextureEditorPanel::Close() {
-  if (view_.Dirty() || size_edited_) {
+void TextureEditor::Close() {
+  if (Dirty()) {
     close_asked_ = true;
     return;
   }
@@ -88,12 +130,13 @@ void TextureEditorPanel::Close() {
   view_.Clear();
 }
 
-bool TextureEditorPanel::Save() {
+bool TextureEditor::Save() {
   PCG::TextureGraph::Asset asset;
   asset.width = width_;
   asset.height = height_;
   asset.graph = PCG::GraphSerializer::ToJson(view_.Graph());
-  if (!Content::WriteJsonFile(Runtime::Project().AbsolutePath(path_).string(),
+  const std::filesystem::path file = Runtime::Project().AbsolutePath(path_);
+  if (!Content::WriteJsonFile(file.string(),
                               PCG::TextureGraph::Write(asset))) {
     error_ = "Can't write " + path_;
     return false;
@@ -102,121 +145,107 @@ bool TextureEditorPanel::Save() {
   view_.Saved();
   size_edited_ = false;
   shelf_.Refresh(path_);
+  // What was made from it, made again
+  TextureRegistry::Instance().Reload(file);
   return true;
 }
 
-void TextureEditorPanel::Render() {
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-  const bool visible = ImGui::Begin("Texture Editor", nullptr);
-  ImGui::PopStyleVar();
-  if (!visible) {
-    ImGui::End();
-    return;
-  }
-  DrawToolbar();
-
-  // The shelf, the graph, the texture
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 6.0f));
-  ImGui::BeginChild("##shelf_side", ImVec2(kShelfWidth, 0.0f),
-                    ImGuiChildFlags_AlwaysUseWindowPadding |
-                        ImGuiChildFlags_Borders);
+void TextureEditor::RenderProperties() {
+  IMComponents::SectionTitle("Textures", 0.0f);
+  ImGui::BeginChild("##shelf", ImVec2(0.0f, kShelfHeight),
+                    ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeY |
+                        ImGuiChildFlags_AlwaysUseWindowPadding);
   const std::string chosen = shelf_.Draw(path_);
   ImGui::EndChild();
-  ImGui::PopStyleVar();
   if (!chosen.empty())
     Open(chosen);
-  ImGui::SameLine(0.0f, 0.0f);
 
-  const float canvas =
-      std::max(ImGui::GetContentRegionAvail().x - kPreviewWidth, 40.0f);
-  ImGui::BeginChild("##graph_side", ImVec2(canvas, 0.0f));
-  if (path_.empty()) {
-    ImGui::Dummy(ImVec2(0.0f, 24.0f));
-    IMComponents::BeginCentered("##empty");
+  if (!IsOpen()) {
     IMComponents::Label("Pick a texture on the shelf, or make one with New",
                         EditorColor::text_dim);
-    IMComponents::EndCentered();
-  } else {
-    view_.Draw();
+    DrawClosePrompt();
+    return;
   }
-  ImGui::EndChild();
-  ImGui::SameLine(0.0f, 0.0f);
 
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 6.0f));
-  ImGui::BeginChild("##preview_side", ImVec2(0.0f, 0.0f),
-                    ImGuiChildFlags_AlwaysUseWindowPadding |
-                        ImGuiChildFlags_Borders);
-  DrawPreview();
-  ImGui::EndChild();
-  ImGui::PopStyleVar();
-
-  DrawClosePrompt();
-  ImGui::End();
-}
-
-void TextureEditorPanel::DrawToolbar() {
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 6.0f));
-  ImGui::BeginChild("##toolbar", ImVec2(0.0f, ImGui::GetFrameHeight() + 12.0f),
-                    ImGuiChildFlags_AlwaysUseWindowPadding,
-                    ImGuiWindowFlags_NoScrollbar);
-  const bool focused =
-      ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-  const bool dirty = view_.Dirty() || size_edited_;
-  ImGui::BeginDisabled(path_.empty());
-  ImGui::BeginDisabled(!dirty);
-  if (ImGui::Button(ICON_FA_FLOPPY_DISK " Save") ||
-      (focused && dirty &&
-       ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S)))
+  IMComponents::SectionTitle(
+      (std::filesystem::path(path_).stem().string() + (Dirty() ? " *" : ""))
+          .c_str());
+  ImGui::BeginDisabled(!Dirty());
+  if (ImGui::Button(ICON_FA_FLOPPY_DISK " Save"))
     Save();
   ImGui::EndDisabled();
-  IMComponents::Tooltip("Write the texture (Ctrl+S)");
+  IMComponents::Tooltip("Write the texture; what uses it shows it again");
   ImGui::SameLine();
-  view_.DrawHistory(focused);
-  ImGui::SameLine();
-  if (ImGui::Button(ICON_FA_EXPAND " Frame"))
-    view_.Frame();
-  IMComponents::Tooltip("Show the whole graph");
-  ImGui::SameLine();
-  ImGui::AlignTextToFramePadding();
-  ImGui::TextUnformatted("Size");
-  ImGui::SameLine();
+  if (ImGui::Button(ICON_FA_DIAGRAM_PROJECT " Edit Graph"))
+    EditorEvents::open_texture(path_);
+  IMComponents::Tooltip("Its nodes, in the bottom panels");
+  const std::string& error = error_.empty() ? view_.Error() : error_;
+  if (!error.empty())
+    IMComponents::HelpBox(error, IMComponents::Message::Error);
+
   for (int* side : {&width_, &height_}) {
-    ImGui::PushID(side);
     int index = _SizeIndex(*side);
-    ImGui::SetNextItemWidth(70.0f);
-    if (ImGui::Combo("##size", &index, kSizes, kSizeCount)) {
+    if (IMComponents::Choice(side == &width_ ? "Width" : "Height", index,
+                             kSizes, kSizeCount,
+                             "Its pixels, wherever it is used")) {
       *side = std::atoi(kSizes[index]);
       size_edited_ = true;
       baked_version_ = UINT64_MAX;
     }
-    ImGui::PopID();
-    if (side == &width_) {
-      ImGui::SameLine();
-      ImGui::TextUnformatted("x");
-      ImGui::SameLine();
-    }
   }
-  IMComponents::Tooltip("Its pixels across and down, wherever it is used");
-  ImGui::EndDisabled();
-
-  ImGui::SameLine();
-  ImGui::AlignTextToFramePadding();
-  IMComponents::Label(path_.empty() ? std::string("No texture open")
-                                    : path_ + (dirty ? " *" : ""),
-                      EditorColor::text_dim);
-  const std::string& error = error_.empty() ? view_.Error() : error_;
-  if (!path_.empty() && !error.empty()) {
-    ImGui::SameLine();
-    IMComponents::Label(error, EditorColor::console_error);
-  }
-  ImGui::EndChild();
-  ImGui::PopStyleVar();
+  DrawInputs();
+  DrawPreview();
+  DrawClosePrompt();
 }
 
-void TextureEditorPanel::DrawPreview() {
-  IMComponents::SectionTitle("Texture", 0.0f);
-  if (path_.empty())
-    return;
+void TextureEditor::DrawInputs() {
+  // Its Value and Colour Input nodes' own values: what it shows unless
+  // whatever uses it gives others by name
+  PCG::ProgramGraph& graph = view_.EditGraph();
+  std::vector<uint32_t> ids;
+  graph.GetNodeIds(ids);
+  bool titled = false;
+  for (const uint32_t id : ids) {
+    PCG::ProgramGraph::Node& node = graph.GetNode(id);
+    const auto type = static_cast<PCG::NodeTypeID>(node.type_id);
+    if ((type != PCG::NodeTypeID::ValueInput &&
+         type != PCG::NodeTypeID::ColourInput) ||
+        node.params.size() < 2)
+      continue;
+    if (!std::exchange(titled, true))
+      IMComponents::SectionTitle("Inputs");
+    ImGui::PushID(static_cast<int>(id));
+    const std::string& name = std::get<std::string>(node.params[0]);
+    const char* tooltip =
+        "Its value here; whatever uses the texture may give its own by this "
+        "name";
+    bool changed = false;
+    if (type == PCG::NodeTypeID::ValueInput)
+      changed = IMComponents::Drag(name, std::get<float>(node.params[1]),
+                                   0.01f, 0.0f, 0.0f, "%.3f", tooltip);
+    else
+      changed = IMComponents::ColorPicker(
+          name, std::get<glm::vec4>(node.params[1]), tooltip);
+    if (changed)
+      view_.Edited();
+    ImGui::PopID();
+  }
+}
+
+void TextureEditor::DrawPreview() {
+  IMComponents::SectionTitle("Preview");
+  if (IMComponents::ToolButton(ICON_FA_IMAGE, flat_,
+                               ImVec2(ImGui::GetFrameHeight(),
+                                      ImGui::GetFrameHeight())))
+    flat_ = true;
+  IMComponents::Tooltip("Flat, as its pixels");
+  ImGui::SameLine();
+  if (IMComponents::ToolButton(ICON_FA_CUBE, !flat_,
+                               ImVec2(ImGui::GetFrameHeight(),
+                                      ImGui::GetFrameHeight())))
+    flat_ = false;
+  IMComponents::Tooltip("On a sphere, cube or plane");
+
   // Baked again after each edit, no bigger than the preview needs
   const float scale =
       std::min(1.0f, float(kPreviewSide) / std::max(width_, height_));
@@ -238,10 +267,16 @@ void TextureEditorPanel::DrawPreview() {
     IMComponents::HelpBox(bake_error_, IMComponents::Message::Warning);
     return;
   }
-  if (preview_.Valid()) {
-    const float side = ImGui::GetContentRegionAvail().x;
+  if (!preview_.Valid())
+    return;
+  const float side = ImGui::GetContentRegionAvail().x;
+  if (flat_) {
     ImGui::Image(preview_.Id(),
                  ImVec2(side, side * float(height_) / float(width_)));
+  } else {
+    item_->texture = preview_.Handle();
+    shape_view_.RenderView(*item_,
+                           ImVec2(side, side + ImGui::GetFrameHeight() * 2.0f));
   }
   char size[64];
   std::snprintf(size, sizeof(size), "%d x %d, shown at %d x %d", width_,
@@ -249,39 +284,95 @@ void TextureEditorPanel::DrawPreview() {
   IMComponents::Label(size, EditorColor::text_dim);
 }
 
-void TextureEditorPanel::DrawClosePrompt() {
-  if (close_asked_) {
-    ImGui::OpenPopup("Unsaved Changes##texture_editor");
-    close_asked_ = false;
+void TextureEditor::RenderGraph() {
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 6.0f));
+  ImGui::BeginChild("##toolbar", ImVec2(0.0f, ImGui::GetFrameHeight() + 12.0f),
+                    ImGuiChildFlags_AlwaysUseWindowPadding,
+                    ImGuiWindowFlags_NoScrollbar);
+  const bool focused =
+      ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+  const bool dirty = Dirty();
+  ImGui::BeginDisabled(!dirty);
+  if (ImGui::Button(ICON_FA_FLOPPY_DISK " Save") ||
+      (focused && dirty &&
+       ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S)))
+    Save();
+  ImGui::EndDisabled();
+  IMComponents::Tooltip("Write the texture (Ctrl+S); what uses it shows it "
+                        "again");
+  ImGui::SameLine();
+  view_.DrawHistory(focused);
+  ImGui::SameLine();
+  if (ImGui::Button(ICON_FA_EXPAND " Frame"))
+    view_.Frame();
+  IMComponents::Tooltip("Show the whole graph");
+  ImGui::SameLine();
+  ImGui::AlignTextToFramePadding();
+  IMComponents::Label(path_ + (dirty ? " *" : ""), EditorColor::text_dim);
+  const std::string& error = error_.empty() ? view_.Error() : error_;
+  if (!error.empty()) {
+    ImGui::SameLine();
+    IMComponents::Label(error, EditorColor::console_error);
   }
-  if (!ImGui::BeginPopupModal("Unsaved Changes##texture_editor", nullptr,
-                              ImGuiWindowFlags_AlwaysAutoResize))
+  ImGui::EndChild();
+  ImGui::PopStyleVar();
+  view_.Draw();
+  DrawClosePrompt();
+}
+
+void TextureEditor::DrawClosePrompt() {
+  if (prompt_frame_ == ImGui::GetFrameCount())
     return;
-  ImGui::TextUnformatted(("Save the changes to " + path_ + "?").c_str());
-  // Then the one asked for, if any
-  const auto then = [this] {
-    const std::string next = std::exchange(next_, {});
-    if (next.empty())
-      Close();
-    else
-      Open(next);
-  };
-  if (ImGui::Button("Save")) {
-    if (Save())
+  prompt_frame_ = ImGui::GetFrameCount();
+  // The same popup from either side
+  ImGui::PushOverrideID(ImHashStr("texture_editor_prompt"));
+  if (std::exchange(close_asked_, false))
+    ImGui::OpenPopup("Unsaved Changes");
+  if (ImGui::BeginPopupModal("Unsaved Changes", nullptr,
+                             ImGuiWindowFlags_AlwaysAutoResize)) {
+    ImGui::TextUnformatted(("Save the changes to " + path_ + "?").c_str());
+    // Then the one asked for, if any
+    const auto then = [this] {
+      const std::string next = std::exchange(next_, {});
+      if (next.empty())
+        Close();
+      else
+        Open(next);
+    };
+    if (ImGui::Button("Save")) {
+      if (Save())
+        then();
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Discard")) {
+      view_.Saved();
+      size_edited_ = false;
       then();
-    ImGui::CloseCurrentPopup();
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel")) {
+      next_.clear();
+      ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
   }
-  ImGui::SameLine();
-  if (ImGui::Button("Discard")) {
-    view_.Saved();
-    size_edited_ = false;
-    then();
-    ImGui::CloseCurrentPopup();
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Cancel")) {
-    next_.clear();
-    ImGui::CloseCurrentPopup();
-  }
-  ImGui::EndPopup();
+  ImGui::PopID();
+}
+
+void TexturePanel::Render() {
+  const bool visible = ImGui::Begin("Texture", nullptr);
+  if (visible)
+    editor_->RenderProperties();
+  ImGui::End();
+}
+
+void TextureGraphPanel::Render() {
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+  const bool visible = ImGui::Begin("Texture Graph", nullptr);
+  ImGui::PopStyleVar();
+  if (visible && editor_->IsOpen())
+    editor_->RenderGraph();
+  ImGui::End();
 }

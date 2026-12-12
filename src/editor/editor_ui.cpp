@@ -168,6 +168,11 @@ void EditorUI::Initialize() {
   property_tabs.push_back({ICON_FA_MOUNTAIN, "Terrain Editor", "Terrain Editor",
                            std::make_unique<TerrainEditorPanel>(), 2,
                            "editor"});
+  // Textures: their shelf and settings here, as Blender's Material tab; a
+  // texture's graph in the bottom panels while one is open
+  auto textures = std::make_shared<TextureEditor>();
+  property_tabs.push_back({ICON_FA_PALETTE, "Texture", "Texture",
+                           std::make_unique<TexturePanel>(textures), 2});
 
   TabContainer* properties = _AddWindow<TabContainer>(
       "Properties", std::move(property_tabs), ImGuiDir_Right, true);
@@ -192,9 +197,11 @@ void EditorUI::Initialize() {
                          std::move(pcg), 0, nullptr, nullptr,
                          [pcg_ptr] { return pcg_ptr->IsOpen(); },
                          [pcg_ptr] { pcg_ptr->Close(); }});
-  // Textures are any project's: its shelf always there
-  bottom_tabs.push_back({ICON_FA_PALETTE, "Texture Editor", "Texture Editor",
-                         std::make_unique<TextureEditorPanel>(), 0});
+  bottom_tabs.push_back({ICON_FA_PALETTE, "Texture Graph", "Texture Graph",
+                         std::make_unique<TextureGraphPanel>(textures), 0,
+                         nullptr, nullptr,
+                         [textures] { return textures->IsOpen(); },
+                         [textures] { textures->Close(); }});
   // Only while a model's descriptor is open (its preview's graph button)
   auto asset_graph = std::make_unique<AssetGraphPanel>();
   AssetGraphPanel* graph_ptr = asset_graph.get();
@@ -221,7 +228,10 @@ void EditorUI::Initialize() {
   EditorEvents::open_asset_graph.connect(
       [bottom](const std::string&) { bottom->Select("Asset Graph"); });
   EditorEvents::open_texture.connect(
-      [bottom](const std::string&) { bottom->Select("Texture Editor"); });
+      [properties, bottom](const std::string&) {
+        properties->Select("Texture");
+        bottom->Select("Texture Graph");
+      });
 
   EditorEvents::focus_entity.connect([this](Entity entity) {
     auto& world = ECS::Main();

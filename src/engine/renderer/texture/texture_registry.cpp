@@ -1,5 +1,7 @@
 #include "texture_registry.h"
 
+#include <utility>
+
 #include "engine/content/cache/image_cache.h"
 #include "engine/core/logger.h"
 
@@ -30,6 +32,7 @@ TextureId TextureRegistry::Acquire(const std::string& key, TextureType type,
   const TextureId id = next_id_++;
   textures_[id] = std::move(texture);
   ids_[id_key] = id;
+  sources_[id] = {key, type, sampler_flags};
 
   Logger::getInstance().Log(
       LogLevel::Debug,
@@ -55,8 +58,26 @@ TextureId TextureRegistry::CreateStorage(uint16_t width, uint16_t height,
 void TextureRegistry::Release(TextureId id) {
   std::scoped_lock lock(mutex_);
   textures_.erase(id);  // the shared pointer destroys the GPU handle
+  sources_.erase(id);
   // Its keys forgotten too, so acquiring one again uploads it again
   std::erase_if(ids_, [id](const auto& entry) { return entry.second == id; });
+}
+
+void TextureRegistry::Reload(const std::filesystem::path& file) {
+  std::scoped_lock lock(mutex_);
+  ++reloads_;
+  const std::filesystem::path wanted = file.lexically_normal();
+  bool evicted = false;
+  for (auto& [id, source] : sources_) {
+    if (std::filesystem::path(source.key).lexically_normal() != wanted)
+      continue;
+    if (!std::exchange(evicted, true))
+      Content::ImageCache::Instance().Evict(source.key);
+    if (auto texture =
+            Texture::Create(Content::ImageCache::Instance().Get(source.key),
+                            source.type, source.sampler_flags))
+      textures_[id] = std::move(texture);
+  }
 }
 
 bgfx::TextureHandle TextureRegistry::Get(TextureId id) const {
@@ -81,5 +102,6 @@ void TextureRegistry::Clear() {
 
   textures_.clear();  // shared pointers destroy the GPU handles
   ids_.clear();
+  sources_.clear();
   next_id_ = 1;
 }

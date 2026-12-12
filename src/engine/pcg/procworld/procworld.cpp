@@ -574,13 +574,18 @@ void Subsystem::Release(TerrainLook& look) {
 
 MaterialHandle Subsystem::Look(Entity volume, const TerrainMaterialData& data) {
   TerrainLook& look = looks_[volume];
-  if (look.material != INVALID_MATERIAL && look.data == data)
+  const uint64_t reloads = TextureRegistry::Instance().Reloads();
+  if (look.material != INVALID_MATERIAL && look.data == data &&
+      look.reloads == reloads)
     return look.material;
 
   TerrainLook previous = look;
   look.data = data;
+  look.reloads = reloads;
   const bool reload = previous.material == INVALID_MATERIAL ||
-                      previous.data.tile_images != data.tile_images;
+                      previous.data.tile_images != data.tile_images ||
+                      previous.reloads != reloads;
+  // TODO: after a reload, only the looks whose tiles are that file
   if (reload) {
     std::string error;
     look.images = TerrainMaterial::LoadTileImages(data, root_, error);

@@ -4,6 +4,7 @@
 #include <bgfx/bgfx.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -36,6 +37,14 @@ public:
   // (every holder of its id loses it)
   void Release(TextureId id);
 
+  // The file changed (an editor saved it): every texture acquired from it
+  // decoded and uploaded again in place, keeping its id, so materials using
+  // it show the new one. Counts toward Reloads
+  void Reload(const std::filesystem::path& file);
+  // How many reloads so far: whoever reads image files itself (terrain
+  // tiles) reads them again when it changes
+  uint64_t Reloads() const { return reloads_; }
+
   // GPU handle, invalid for unknown ids
   bgfx::TextureHandle Get(TextureId id) const;
   // Width in texels, 0 for unknown ids
@@ -50,6 +59,14 @@ private:
   mutable std::mutex mutex_;
   std::unordered_map<TextureId, std::shared_ptr<Texture>> textures_;
   std::unordered_map<std::string, TextureId> ids_;  // "type:key" -> id
+  // What each acquired texture was made from, to make it again
+  struct Source {
+    std::string key;
+    TextureType type;
+    uint64_t sampler_flags;
+  };
+  std::unordered_map<TextureId, Source> sources_;
+  uint64_t reloads_ = 0;
   TextureId next_id_{1};
 };
 

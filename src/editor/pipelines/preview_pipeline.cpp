@@ -146,7 +146,8 @@ void PreviewPipeline::Render() {
 
       // One matte, lit draw
       const auto submit = [&](const Mesh& mesh, const glm::mat4& transform,
-                              const glm::vec4& color) {
+                              const glm::vec4& color,
+                              bgfx::TextureHandle texture) {
         bgfx::setTransform(glm::value_ptr(transform));
         bgfx::setUniform(u_mesh_color_, glm::value_ptr(color));
         Light::SetDirectionalLight(
@@ -160,7 +161,8 @@ void PreviewPipeline::Render() {
         mesh.Bind();
         auto* graphics = static_cast<GraphicsRenderer*>(Runtime::Renderer());
         bgfx::setTexture(0, graphics->GetAlbedoSamplerUniform(),
-                         graphics->GetWhiteTexture());
+                         bgfx::isValid(texture) ? texture
+                                                : graphics->GetWhiteTexture());
         bgfx::setState((BGFX_STATE_DEFAULT & ~(BGFX_STATE_CULL_MASK |
                                                BGFX_STATE_DEPTH_TEST_MASK)) |
                        BGFX_STATE_DEPTH_TEST_GREATER |
@@ -171,7 +173,7 @@ void PreviewPipeline::Render() {
       };
       for (const PreviewMesh& loose : instruction->meshes)
         if (loose.mesh)
-          submit(*loose.mesh, loose.transform, loose.color);
+          submit(*loose.mesh, loose.transform, loose.color, loose.texture);
 
       const uint32_t mesh_count =
           instruction->model ? instruction->model->NLoadedMeshes() : 0;
@@ -200,7 +202,7 @@ void PreviewPipeline::Render() {
         glm::vec4 color = (mc != instruction->mesh_colors.end())
                               ? glm::vec4(mc->second, 1.0f)
                               : glm::vec4(1.0f);
-        submit(*mesh, mtx, color);
+        submit(*mesh, mtx, color, BGFX_INVALID_HANDLE);
       }
     }
   }

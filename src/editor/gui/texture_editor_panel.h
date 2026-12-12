@@ -2,37 +2,51 @@
 #define TEXTURE_EDITOR_PANEL_H
 
 #include <cstdint>
+#include <memory>
 #include <string>
 
 #include <boost/signals2/connection.hpp>
 
+#include "editor/gui/asset_preview.h"
 #include "editor/gui/components/asset_shelf.h"
 #include "editor/gui/components/image_texture.h"
 #include "editor/gui/graph/field_graph_view.h"
 #include "editor/gui/window_base.h"
 
-// Texture assets (.texture, PCG::TextureGraph) as Blender's and Substance's
-// node texture editors: the project's textures on a shelf (left), the
-// open one's graph (centre, a FieldGraphView, its previews over the UV
-// square) and the texture as it bakes (right). Save writes the asset and
-// its size. Opened from the shelf or the asset browser
-// (EditorEvents::open_texture), in the bottom panels
-// TODO: the texture on a sphere, cube or plane (AssetPreview), and the
-// materials and planets using it made again on Save
-class TextureEditorPanel : public WindowBase {
-public:
-  TextureEditorPanel();
+class Mesh;
 
-  void Render() override;
+// Texture assets (.texture, PCG::TextureGraph) as Blender's textures: the
+// properties side (TexturePanel, in the right container, as Blender's
+// Material tab) holds the project's textures on a shelf and the open
+// one's size, exposed inputs and preview, flat or on a sphere, cube or
+// plane; its graph (TextureGraphPanel, in the bottom panels while one is
+// open) is edited as the PCG graph is, its previews over the UV square.
+// Save writes the asset and makes again the textures, materials and
+// terrains made from it. Opened from the shelf or the asset browser
+// (EditorEvents::open_texture)
+class TextureEditor {
+public:
+  TextureEditor();
+  ~TextureEditor();
+
+  bool IsOpen() const { return !path_.empty(); }
+  // With unsaved edits it asks first
+  void Close();
+
+  void RenderProperties();
+  void RenderGraph();
 
 private:
+  class PreviewItem;
+
   // `texture`: project-relative; with unsaved edits it asks first
   void Open(const std::string& texture);
   bool Save();
-  void Close();
+  bool Dirty() const { return view_.Dirty() || size_edited_; }
 
-  void DrawToolbar();
+  void DrawInputs();
   void DrawPreview();
+  // Once a frame, from whichever side draws first
   void DrawClosePrompt();
 
   FieldGraphView view_;
@@ -42,12 +56,40 @@ private:
   int width_ = 512;
   int height_ = 512;
   bool size_edited_ = false;
+
   ImageTexture preview_;
   uint64_t baked_version_ = UINT64_MAX;
   std::string bake_error_;
+  bool flat_ = true;  // the preview flat, else on a shape
+  std::unique_ptr<PreviewItem> item_;
+  AssetPreview shape_view_;
+
   bool close_asked_ = false;
+  int prompt_frame_ = -1;
   std::string next_;  // to open once the open one's edits are dealt with
   boost::signals2::scoped_connection opened_;
+};
+
+// The right container's tab
+class TexturePanel : public WindowBase {
+public:
+  explicit TexturePanel(std::shared_ptr<TextureEditor> editor)
+      : editor_(std::move(editor)) {}
+  void Render() override;
+
+private:
+  std::shared_ptr<TextureEditor> editor_;
+};
+
+// The bottom panels' tab, while a texture is open
+class TextureGraphPanel : public WindowBase {
+public:
+  explicit TextureGraphPanel(std::shared_ptr<TextureEditor> editor)
+      : editor_(std::move(editor)) {}
+  void Render() override;
+
+private:
+  std::shared_ptr<TextureEditor> editor_;
 };
 
 #endif  // TEXTURE_EDITOR_PANEL_H
