@@ -5,6 +5,8 @@
 #include <filesystem>
 #include <utility>
 
+#include <glm/gtc/matrix_transform.hpp>
+
 #include "editor/events.h"
 #include "editor/gui/icons/asset_icons.h"
 #include "engine/context/engine_context.h"
@@ -107,9 +109,21 @@ bool LSystemPanel::DrawRules() {
         "Names for the module's values (A(l, w)); it then rewrites only "
         "modules with that many. Empty: any module of the symbol");
     edited |= IMComponents::InputText(
+        "After", rule.left, "A B(x)",
+        "Context: the modules that must come before it, as the turtle "
+        "reaches them (side branches skipped, Ignore's symbols passed over); "
+        "names in brackets bind their values. Empty: any");
+    edited |= IMComponents::InputText(
+        "Before", rule.right, "C",
+        "Context: the modules that must come after it, past side branches "
+        "and Ignore's symbols. Where a rule with context applies, rules "
+        "without it don't");
+    edited |= IMComponents::InputText(
         "Condition", rule.condition, "l > 1",
         "It applies only where this holds, from the parameters and "
-        "constants: + - * / ^ %, < <= > >= == !=, && ||. Empty: always");
+        "constants: + - * / ^ %, < <= > >= == !=, && ||, sin cos tan "
+        "(degrees) asin acos atan atan2 sqrt abs floor ceil round exp log "
+        "min max clamp pow random. Empty: always");
     edited |= IMComponents::InputText("Becomes", rule.successor, "F[+F]F",
                                       "What each of the symbol turns into "
                                       "every iteration; values are "
@@ -131,6 +145,9 @@ bool LSystemPanel::DrawRules() {
     rules.push_back({'F', "F"});
     edited = true;
   }
+  edited |= IMComponents::InputText(
+      "Ignore", file_.system.ignore, "+-&^/",
+      "Symbols rule contexts pass over, as turns are usually");
 
   IMComponents::SectionTitle("Constants");
   auto& constants = file_.system.constants;
@@ -276,6 +293,8 @@ void LSystemPanel::Regrow() {
   reloads_ = ModelEntityFactory::Reloads();
   preview_error_.clear();
   item_.meshes.clear();
+  item_.lines.clear();
+  item_.lines_tooltip = "Show the marks' frames";
   tubes_.reset();
   if (!Math::GrowLSystem(file_.system, file_.seed, preview_, preview_error_)) {
     preview_ = {};
@@ -293,13 +312,19 @@ void LSystemPanel::Regrow() {
     item_.meshes.push_back({tubes_.get(), glm::mat4(1.0f), glm::vec4(1.0f),
                             BGFX_INVALID_HANDLE, material});
   }
-  for (const Math::TurtleMark& mark : preview_.marks)
+  for (const Math::TurtleMark& mark : preview_.marks) {
+    // As an L-System source places it: scaled by its size
+    const glm::mat4 placed =
+        glm::scale(mark.transform, glm::vec3(mark.size));
     for (const auto& [symbol, model] : file_.mark_models)
       if (symbol == mark.symbol && !model.empty())
         for (const auto& [mesh, material] :
              ModelEntityFactory::Meshes(model, root))
-          item_.meshes.push_back({mesh, mark.transform, glm::vec4(1.0f),
+          item_.meshes.push_back({mesh, placed, glm::vec4(1.0f),
                                   BGFX_INVALID_HANDLE, material});
+    item_.AddAxes(mark.transform,
+                  std::max(0.3f * file_.system.step, 0.05f) * mark.size);
+  }
 }
 
 void LSystemPanel::DrawPreview() {

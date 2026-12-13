@@ -14,13 +14,21 @@ namespace Math {
 // and Lindenmayer, chapter 1.10): `parameters` names the module's values
 // ("l, w"; it then applies only to modules with that many), `condition`
 // must hold for it to apply ("l > 1 && w < 2"; empty: always), and the
-// successor's modules take expressions of them ("F(l) [+(30) A(l*0.7)]")
+// successor's modules take expressions of them ("F(l) [+(30) A(l*0.7)]").
+// Context-sensitive: `left` and `right` are the modules that must come
+// before and after it ("A B(x)": names bind their values too, for the
+// condition and successor), as the turtle reaches them: side branches are
+// skipped, a module in a branch sees the one before the branch, and
+// LSystem::ignore's symbols don't count. Where a rule with context applies,
+// rules without it don't
 struct LSystemRule {
   char symbol = 'F';
   std::string successor;
   float weight = 1.0f;
   std::string parameters;
   std::string condition;
+  std::string left;
+  std::string right;
 };
 
 // A named value every expression may use
@@ -44,7 +52,10 @@ struct LSystemConstant {
 // move x, the turns turn x degrees, !(x) sets the radius and '(x) the step,
 // and a mark's is its size. Expressions (in the axiom, successors and
 // conditions) take numbers, parameters, constants, + - * / ^ (power), %
-// comparisons (< <= > >= == !=), && || and brackets; spaces are skipped
+// comparisons (< <= > >= == !=), && ||, brackets and functions: sin cos
+// tan (degrees), asin acos atan atan2 (to degrees), sqrt abs floor ceil
+// round exp log min max clamp pow, random() (0 to 1), random(b) and
+// random(a, b); spaces are skipped
 struct LSystem {
   std::string axiom = "F";
   std::vector<LSystemRule> rules;
@@ -60,6 +71,7 @@ struct LSystem {
   float tropism_strength = 0.0f;
   std::string marks;
   std::vector<LSystemConstant> constants;
+  std::string ignore;  // symbols contexts pass over, as "+-&^\\/"
   int max_symbols = 200000;
 };
 

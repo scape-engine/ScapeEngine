@@ -23,6 +23,10 @@ nlohmann::json WriteLSystem(const LSystemFile& file) {
       r["parameters"] = rule.parameters;
     if (!rule.condition.empty())
       r["condition"] = rule.condition;
+    if (!rule.left.empty())
+      r["left"] = rule.left;
+    if (!rule.right.empty())
+      r["right"] = rule.right;
   }
   nlohmann::json constants = nlohmann::json::array();
   for (const Math::LSystemConstant& constant : s.constants)
@@ -33,6 +37,7 @@ nlohmann::json WriteLSystem(const LSystemFile& file) {
   return {{"axiom", s.axiom},
           {"rules", rules},
           {"constants", constants},
+          {"ignore", s.ignore},
           {"iterations", s.iterations},
           {"angle", s.angle},
           {"angle_jitter", s.angle_jitter},
@@ -69,7 +74,9 @@ bool ReadLSystem(const nlohmann::json& in, LSystemFile& file,
       s.rules.push_back({symbol(r), r.value("successor", std::string()),
                          r.value("weight", 1.0f),
                          r.value("parameters", std::string()),
-                         r.value("condition", std::string())});
+                         r.value("condition", std::string()),
+                         r.value("left", std::string()),
+                         r.value("right", std::string())});
     for (const nlohmann::json& c :
          in.value("constants", nlohmann::json::array()))
       s.constants.push_back(
@@ -82,6 +89,7 @@ bool ReadLSystem(const nlohmann::json& in, LSystemFile& file,
     s.radius = in.value("radius", s.radius);
     s.radius_scale = in.value("radius_scale", s.radius_scale);
     s.marks = in.value("marks", s.marks);
+    s.ignore = in.value("ignore", s.ignore);
     s.max_symbols = in.value("max_symbols", s.max_symbols);
     s.taper = in.value("taper", s.taper);
     if (const auto it = in.find("tropism"); it != in.end())

@@ -424,12 +424,23 @@ void PartGrammarPanel::Regrow() {
   reloads_ = ModelEntityFactory::Reloads();
   preview_error_.clear();
   item_.meshes.clear();
-  if (!Math::GrowParts(Grown().grammar, preview_seed_, preview_,
+  item_.lines.clear();
+  const PCG::PartGrammarFile grown = Grown();
+  if (!Math::GrowParts(grown.grammar, preview_seed_, preview_,
                        preview_error_)) {
     preview_.clear();
     return;
   }
   const std::filesystem::path root = Runtime::Project().AbsolutePath("");
+  // Locator axes a quarter of the parts' mean box, or half a metre
+  float sizes = 0.0f;
+  int boxes = 0;
+  for (const Math::GrammarPart& part : grown.grammar.parts)
+    if (part.HasBounds()) {
+      sizes += glm::length(part.bounds_max - part.bounds_min);
+      ++boxes;
+    }
+  const float axis = boxes > 0 ? 0.25f * sizes / boxes : 0.5f;
   for (const Math::PartPlacement& p : preview_) {
     const std::string& model = file_.models[p.part];
     if (!model.empty())
@@ -437,6 +448,12 @@ void PartGrammarPanel::Regrow() {
            ModelEntityFactory::Meshes(model, root))
         item_.meshes.push_back({mesh, p.transform, glm::vec4(1.0f),
                                 BGFX_INVALID_HANDLE, material});
+    const Math::GrammarPart& part = grown.grammar.parts[p.part];
+    if (part.HasBounds())
+      item_.AddBox(part.bounds_min, part.bounds_max, p.transform,
+                   _PartColour(p.part));
+    for (const Math::PartLocator& locator : part.locators)
+      item_.AddAxes(p.transform * locator.transform, axis);
   }
 }
 

@@ -140,6 +140,66 @@ void TestLSystem() {
     assert(error.find("rule for A") != std::string::npos);
   }
 
+  // Functions: degrees for angles, random from the seed
+  {
+    LSystem p;
+    p.iterations = 0;
+    p.axiom = "X(sin(30), max(1, 2), clamp(5, 0, 3), atan2(1, 1), "
+              "floor(2.7), random(2, 2), pow(2, 3) + abs(-1))";
+    LSystemShape grown;
+    std::string error;
+    assert(GrowLSystem(p, 1, grown, error));
+    assert(grown.symbols == "X(0.5,2,3,45,2,2,9)");
+    p.axiom = "X(random(), random(), random())";
+    LSystemShape again;
+    assert(GrowLSystem(p, 7, grown, error) && GrowLSystem(p, 7, again, error));
+    assert(grown.symbols == again.symbols);
+    assert(GrowLSystem(p, 8, again, error) && grown.symbols != again.symbols);
+    p.axiom = "X(foo(1))";
+    assert(!GrowLSystem(p, 1, grown, error) &&
+           error.find("no function") != std::string::npos);
+    p.axiom = "X(min(1))";
+    assert(!GrowLSystem(p, 1, grown, error) &&
+           error.find("min takes 2") != std::string::npos);
+  }
+
+  // Context: a signal moving along, side branches skipped, ignored symbols
+  // passed over, context values bound, context rules first
+  {
+    LSystem p;
+    p.iterations = 2;
+    p.axiom = "BAAA";
+    p.rules = {{'A', "B", 1.0f, "", "", "B", ""}, {'B', "A"}};
+    assert(_Grow(p).symbols == "AABA");
+    p.iterations = 1;
+    p.axiom = "A[X]C";
+    p.rules = {{'C', "D", 1.0f, "", "", "A", ""},
+               {'X', "Y", 1.0f, "", "", "A", ""}};
+    assert(_Grow(p).symbols == "A[Y]D");
+    p.rules = {{'A', "B", 1.0f, "", "", "", "C"},
+               {'X', "Z", 1.0f, "", "", "", "C"}};
+    assert(_Grow(p).symbols == "B[X]C");  // X's branch ends first
+    p.axiom = "A+C";
+    p.rules = {{'A', "B", 1.0f, "", "", "", "C"}};
+    assert(_Grow(p).symbols == "A+C");
+    p.ignore = "+";
+    assert(_Grow(p).symbols == "B+C");
+    p.ignore.clear();
+    p.axiom = "A(1)B(5)";
+    p.rules = {{'B', "B(x+y)", 1.0f, "y", "x < 2", "A(x)", ""}};
+    assert(_Grow(p).symbols == "A(1)B(6)");
+    p.axiom = "A(3)B(5)";
+    assert(_Grow(p).symbols == "A(3)B(5)");  // condition fails
+    p.axiom = "BAA";
+    p.rules = {{'A', "X"}, {'A', "Y", 1.0f, "", "", "B", ""}};
+    assert(_Grow(p).symbols == "BYX");
+    p.rules = {{'A', "X", 1.0f, "", "", "[B", ""}};
+    LSystemShape grown;
+    std::string error;
+    assert(!GrowLSystem(p, 1, grown, error) &&
+           error.find("context") != std::string::npos);
+  }
+
   // Taper: each F narrows by it and the next starts there
   turtle.axiom = "FF";
   turtle.taper = 0.5f;
@@ -233,12 +293,17 @@ void TestLSystem() {
   assert(PCG::WriteLSystem(read) == PCG::WriteLSystem(file));
   {
     PCG::LSystemFile valued = file;
-    valued.system.rules.push_back({'A', "F(x)A(x+k)", 2.0f, "x", "x < 3"});
+    valued.system.rules.push_back(
+        {'A', "F(x)A(x+k)", 2.0f, "x", "x < 3", "B", "C(y)"});
+    valued.system.ignore = "+-";
     valued.system.constants = {{"k", 0.5f}};
     PCG::LSystemFile back;
     assert(PCG::ReadLSystem(PCG::WriteLSystem(valued), back, error));
     assert(back.system.rules.back().parameters == "x" &&
            back.system.rules.back().condition == "x < 3" &&
+           back.system.rules.back().left == "B" &&
+           back.system.rules.back().right == "C(y)" &&
+           back.system.ignore == "+-" &&
            back.system.constants.size() == 1 &&
            back.system.constants[0].value == 0.5f);
     assert(PCG::WriteLSystem(back) == PCG::WriteLSystem(valued));

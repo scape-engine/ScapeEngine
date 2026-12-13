@@ -67,24 +67,86 @@ public:
     return true;
   }
 
-  float Evaluate(const float* variables) const {
-    return _Eval(root_, variables);
+  // `random`: what random() draws from
+  float Evaluate(const float* variables, Random& random) const {
+    return _Eval(root_, variables, random);
   }
 
 private:
   enum class Op { Number, Variable, Add, Sub, Mul, Div, Mod, Pow, Neg, Less,
-                  LessEqual, Greater, GreaterEqual, Equal, NotEqual, And, Or };
+                  LessEqual, Greater, GreaterEqual, Equal, NotEqual, And, Or,
+                  Call };
+  // Functions: name, least and most arguments
+  enum class Fn { Sin, Cos, Tan, Asin, Acos, Atan, Atan2, Sqrt, Abs, Floor,
+                  Ceil, Round, Exp, Log, Min, Max, Clamp, Pow, Random };
+  struct Function {
+    const char* name;
+    Fn fn;
+    int least, most;
+  };
+  static constexpr Function functions_[] = {
+      {"sin", Fn::Sin, 1, 1},     {"cos", Fn::Cos, 1, 1},
+      {"tan", Fn::Tan, 1, 1},     {"asin", Fn::Asin, 1, 1},
+      {"acos", Fn::Acos, 1, 1},   {"atan", Fn::Atan, 1, 1},
+      {"atan2", Fn::Atan2, 2, 2}, {"sqrt", Fn::Sqrt, 1, 1},
+      {"abs", Fn::Abs, 1, 1},     {"floor", Fn::Floor, 1, 1},
+      {"ceil", Fn::Ceil, 1, 1},   {"round", Fn::Round, 1, 1},
+      {"exp", Fn::Exp, 1, 1},     {"log", Fn::Log, 1, 1},
+      {"min", Fn::Min, 2, 2},     {"max", Fn::Max, 2, 2},
+      {"clamp", Fn::Clamp, 3, 3}, {"pow", Fn::Pow, 2, 2},
+      {"random", Fn::Random, 0, 2}};
   struct Node {
     Op op = Op::Number;
     float value = 0.0f;
     int a = -1, b = -1;  // operands; Variable: a is the index
+    int c = -1;          // Call: the third argument
+    Fn fn = Fn::Sin;     // Call: which
+    int arguments = 0;   // Call: how many
   };
 
-  float _Eval(int n, const float* v) const {
+  float _Call(const Node& node, const float* v, Random& random) const {
+    float x[3] = {0.0f, 0.0f, 0.0f};
+    const int at[3] = {node.a, node.b, node.c};
+    for (int i = 0; i < node.arguments; ++i)
+      x[i] = _Eval(at[i], v, random);
+    const float to_radians = glm::pi<float>() / 180.0f;
+    switch (node.fn) {
+      case Fn::Sin: return std::sin(x[0] * to_radians);
+      case Fn::Cos: return std::cos(x[0] * to_radians);
+      case Fn::Tan: return std::tan(x[0] * to_radians);
+      case Fn::Asin: return std::asin(x[0]) / to_radians;
+      case Fn::Acos: return std::acos(x[0]) / to_radians;
+      case Fn::Atan: return std::atan(x[0]) / to_radians;
+      case Fn::Atan2: return std::atan2(x[0], x[1]) / to_radians;
+      case Fn::Sqrt: return std::sqrt(x[0]);
+      case Fn::Abs: return std::abs(x[0]);
+      case Fn::Floor: return std::floor(x[0]);
+      case Fn::Ceil: return std::ceil(x[0]);
+      case Fn::Round: return std::round(x[0]);
+      case Fn::Exp: return std::exp(x[0]);
+      case Fn::Log: return std::log(x[0]);
+      case Fn::Min: return std::min(x[0], x[1]);
+      case Fn::Max: return std::max(x[0], x[1]);
+      case Fn::Clamp: return std::clamp(x[0], x[1], x[2]);
+      case Fn::Pow: return std::pow(x[0], x[1]);
+      case Fn::Random: {
+        const float u = static_cast<float>(random.Uniform());
+        if (node.arguments == 0)
+          return u;
+        if (node.arguments == 1)
+          return u * x[0];
+        return x[0] + u * (x[1] - x[0]);
+      }
+    }
+    return 0.0f;
+  }
+
+  float _Eval(int n, const float* v, Random& random) const {
     const Node& node = nodes_[n];
-    const auto a = [&] { return _Eval(node.a, v); };
-    const auto b = [&] { return _Eval(node.b, v); };
+    const auto a = [&] { return _Eval(node.a, v, random); };
+    const auto b = [&] { return _Eval(node.b, v, random); };
     switch (node.op) {
+      case Op::Call: return _Call(node, v, random);
       case Op::Number: return node.value;
       case Op::Variable: return v[node.a];
       case Op::Add: return a() + b();
@@ -215,11 +277,51 @@ private:
     }
     const std::string name = text_->substr(at_, end - at_);
     at_ = end;
+    if (_Take("("))
+      return _Call(name);
     for (size_t i = 0; i < names_->size(); ++i)
       if ((*names_)[i] == name)
         return _Add(Op::Variable, static_cast<int>(i));
     error_ = "\"" + name + "\" is neither a parameter nor a constant";
     return 0;
+  }
+
+  // A function's arguments, its ( taken
+  int _Call(const std::string& name) {
+    const Function* function = nullptr;
+    for (const Function& f : functions_)
+      if (name == f.name)
+        function = &f;
+    if (!function) {
+      error_ = "\"" + name + "\" is no function";
+      return 0;
+    }
+    int arguments[3] = {-1, -1, -1};
+    int count = 0;
+    if (!_Take(")")) {
+      do {
+        if (count == 3) {
+          error_ = "Too many values for " + name;
+          return 0;
+        }
+        arguments[count++] = Or();
+      } while (error_.empty() && _Take(","));
+      if (error_.empty() && !_Take(")"))
+        error_ = name + "'s ( isn't closed";
+    }
+    if (!error_.empty())
+      return 0;
+    if (count < function->least || count > function->most) {
+      error_ = name + " takes " + std::to_string(function->least) +
+               (function->most > function->least
+                    ? " to " + std::to_string(function->most)
+                    : std::string()) +
+               " values";
+      return 0;
+    }
+    nodes_.push_back({Op::Call, 0.0f, arguments[0], arguments[1],
+                      arguments[2], function->fn, count});
+    return static_cast<int>(nodes_.size()) - 1;
   }
 
   const std::string* text_ = nullptr;
@@ -286,6 +388,48 @@ struct Modules {
   }
 };
 
+std::vector<std::string> _Names(const std::string& list);
+
+// A context module: its symbol and how many values it names (0: any)
+struct ContextModule {
+  char symbol = 0;
+  size_t values = 0;
+};
+
+// Splits "A B(x, y)" into modules, their value names added to `names`
+bool _ContextModules(const std::string& text, std::vector<ContextModule>& out,
+                     std::vector<std::string>& names, std::string& error) {
+  out.clear();
+  for (size_t i = 0; i < text.size();) {
+    const char c = text[i];
+    if (std::isspace(static_cast<unsigned char>(c))) {
+      ++i;
+      continue;
+    }
+    if (c == '[' || c == ']' || c == '(' || c == ')' || c == ',') {
+      error = "\"" + text + "\": a context is modules alone, no " +
+              std::string(1, c);
+      return false;
+    }
+    ContextModule& module = out.emplace_back();
+    module.symbol = c;
+    if (++i >= text.size() || text[i] != '(')
+      continue;
+    const size_t close = text.find(')', i);
+    if (close == std::string::npos) {
+      error = "\"" + text + "\": a ( isn't closed";
+      return false;
+    }
+    std::string list = text.substr(i + 1, close - i - 1);
+    for (const std::string& name : _Names(list)) {
+      names.push_back(name);
+      ++module.values;
+    }
+    i = close + 1;
+  }
+  return true;
+}
+
 // Splits "l, w" into names
 std::vector<std::string> _Names(const std::string& list) {
   std::vector<std::string> names;
@@ -334,22 +478,29 @@ bool GrowLSystem(const LSystem& system, uint64_t seed, LSystemShape& shape,
   struct Compiled {
     const LSystemRule* rule;
     size_t parameters;  // 0: any module of its symbol
+    std::vector<ContextModule> left, right;
     bool conditional;
     Expression condition;
     std::vector<ModuleTemplate> successor;
   };
+  bool contexts = false;
   std::vector<Compiled> rules;
   for (const LSystemRule& rule : system.rules) {
     if (rule.weight <= 0.0f)
       continue;
     std::vector<std::string> names = _Names(rule.parameters);
-    const size_t parameters = names.size();
-    names.insert(names.end(), constant_names.begin(), constant_names.end());
     Compiled& compiled = rules.emplace_back();
     compiled.rule = &rule;
-    compiled.parameters = parameters;
+    compiled.parameters = names.size();
     compiled.conditional = !rule.condition.empty();
     std::string why;
+    if (!_ContextModules(rule.left, compiled.left, names, why) ||
+        !_ContextModules(rule.right, compiled.right, names, why)) {
+      error = std::string("The rule for ") + rule.symbol + ": " + why;
+      return false;
+    }
+    contexts |= !compiled.left.empty() || !compiled.right.empty();
+    names.insert(names.end(), constant_names.begin(), constant_names.end());
     if ((compiled.conditional &&
          !compiled.condition.Compile(rule.condition, names, why)) ||
         !_CompileModules(rule.successor, names, compiled.successor, why)) {
@@ -366,14 +517,90 @@ bool GrowLSystem(const LSystem& system, uint64_t seed, LSystemShape& shape,
     }
     for (const ModuleTemplate& module : axiom) {
       for (const Expression& value : module.values)
-        modules.values.push_back(value.Evaluate(variables.data()));
+        modules.values.push_back(value.Evaluate(variables.data(), random));
       modules.Add(module.symbol);
     }
   }
 
   std::vector<const Compiled*> matches;
-  std::vector<float> scope;  // a module's values, then the constants
+  // A module's values, its contexts', then the constants
+  std::vector<float> scope;
+  // Each bracket's partner in the string being rewritten (-1: none)
+  std::vector<int> partner;
+  std::vector<std::pair<size_t, size_t>> found;  // module, values it names
+  // Whether `rule` applies to module `m` by its contexts; `scope` filled
+  const auto bind = [&](const Compiled& rule, size_t m) {
+    const float* values = modules.values.data() + modules.first[m];
+    scope.assign(values, values + rule.parameters);
+    const auto take = [&](const ContextModule& want, size_t at) {
+      if (modules.symbols[at] != want.symbol ||
+          (want.values > 0 && modules.Count(at) != want.values))
+        return false;
+      found.emplace_back(at, want.values);
+      return true;
+    };
+    const auto ignored = [&](char c) {
+      return system.ignore.find(c) != std::string::npos;
+    };
+    found.clear();
+    // Left: back to the branch's start, then on into its parent
+    long at = static_cast<long>(m) - 1;
+    for (size_t k = rule.left.size(); k-- > 0;) {
+      for (; at >= 0; --at) {
+        const char c = modules.symbols[at];
+        if (c == ']') {
+          if (partner[at] < 0)
+            return false;
+          at = partner[at];
+        } else if (c != '[' && !ignored(c)) {
+          break;
+        }
+      }
+      if (at < 0 || !take(rule.left[k], static_cast<size_t>(at)))
+        return false;
+      --at;
+    }
+    std::reverse(found.begin(), found.end());
+    // Right: past side branches, not out of its own
+    const size_t n = modules.symbols.size();
+    size_t ahead = m + 1;
+    for (const ContextModule& want : rule.right) {
+      for (; ahead < n; ++ahead) {
+        const char c = modules.symbols[ahead];
+        if (c == '[') {
+          if (partner[ahead] < 0)
+            return false;
+          ahead = static_cast<size_t>(partner[ahead]);
+        } else if (c == ']') {
+          return false;
+        } else if (!ignored(c)) {
+          break;
+        }
+      }
+      if (ahead >= n || !take(want, ahead))
+        return false;
+      ++ahead;
+    }
+    for (const auto& [f, named] : found) {
+      const float* v = modules.values.data() + modules.first[f];
+      scope.insert(scope.end(), v, v + named);
+    }
+    scope.insert(scope.end(), variables.begin(), variables.end());
+    return true;
+  };
   for (int i = 0; i < system.iterations; ++i) {
+    if (contexts) {
+      partner.assign(modules.symbols.size(), -1);
+      std::vector<int> open;
+      for (size_t m = 0; m < modules.symbols.size(); ++m)
+        if (modules.symbols[m] == '[') {
+          open.push_back(static_cast<int>(m));
+        } else if (modules.symbols[m] == ']' && !open.empty()) {
+          partner[m] = open.back();
+          partner[open.back()] = static_cast<int>(m);
+          open.pop_back();
+        }
+    }
     Modules next;
     next.symbols.reserve(modules.symbols.size() * 2);
     for (size_t m = 0; m < modules.symbols.size(); ++m) {
@@ -382,14 +609,23 @@ bool GrowLSystem(const LSystem& system, uint64_t seed, LSystemShape& shape,
       const float* values = modules.values.data() + modules.first[m];
       matches.clear();
       float total = 0.0f;
+      bool in_context = false;
       for (const Compiled& rule : rules) {
         if (rule.rule->symbol != symbol ||
             (rule.parameters > 0 && rule.parameters != count))
           continue;
-        scope.assign(values, values + rule.parameters);
-        scope.insert(scope.end(), variables.begin(), variables.end());
-        if (rule.conditional && rule.condition.Evaluate(scope.data()) == 0.0f)
+        const bool contextual = !rule.left.empty() || !rule.right.empty();
+        if ((in_context && !contextual) || !bind(rule, m))
           continue;
+        if (rule.conditional &&
+            rule.condition.Evaluate(scope.data(), random) == 0.0f)
+          continue;
+        // A rule with context outweighs those without
+        if (contextual && !in_context) {
+          in_context = true;
+          matches.clear();
+          total = 0.0f;
+        }
         matches.push_back(&rule);
         total += rule.rule->weight;
       }
@@ -406,11 +642,10 @@ bool GrowLSystem(const LSystem& system, uint64_t seed, LSystemShape& shape,
               break;
             }
         }
-        scope.assign(values, values + chosen->parameters);
-        scope.insert(scope.end(), variables.begin(), variables.end());
+        bind(*chosen, m);
         for (const ModuleTemplate& module : chosen->successor) {
           for (const Expression& value : module.values)
-            next.values.push_back(value.Evaluate(scope.data()));
+            next.values.push_back(value.Evaluate(scope.data(), random));
           next.Add(module.symbol);
         }
       }
