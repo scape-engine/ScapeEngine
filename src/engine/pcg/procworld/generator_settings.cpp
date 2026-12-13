@@ -527,7 +527,8 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
                 {"attribute", spawner.model_attribute},
                 {"attribute_is_model", spawner.attribute_is_model},
                 {"models", spawner.models},
-                {"texture_size", spawner.texture_size}}},
+                {"texture_size", spawner.texture_size},
+                {"variants", spawner.model_variants}}},
               {"template", spawner.template_profile},
               {"bindings", std::move(bindings)},
               {"components", spawner.components},
@@ -612,6 +613,8 @@ void ReadSettings(PCG::Generator& generator, const nlohmann::json& in) {
         spawner->attribute_is_model =
             it->value("attribute_is_model", spawner->attribute_is_model);
         spawner->texture_size = it->value("texture_size", spawner->texture_size);
+        spawner->model_variants =
+            std::max(1, it->value("variants", spawner->model_variants));
         if (const auto table = it->find("models");
             table != it->end() && table->is_object())
           spawner->models = *table;

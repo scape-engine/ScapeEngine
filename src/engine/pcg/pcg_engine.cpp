@@ -22,7 +22,8 @@ void PCGEngine::Create() {
   // .texture assets load wherever images do
   Content::ImageLoader::SetMaker(".texture", PCG::TextureGraph::LoadFile);
   // .lsystem assets load wherever models do
-  Content::MeshLoader::SetMaker(".lsystem", PCG::LSystemMeshes);
+  Content::MeshLoader::SetMaker(".lsystem", PCG::LSystemMeshes,
+                                PCG::LSystemMaterials);
 
   // TODO:
   // procterrain_.Init();

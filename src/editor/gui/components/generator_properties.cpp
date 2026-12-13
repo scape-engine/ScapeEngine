@@ -1710,6 +1710,17 @@ static void _DrawSource(PCG::SpawnerGenerator& spawner, bool& changed) {
     } else if (ImGui::Button(ICON_FA_PEN " Edit L-System")) {
       EditorEvents::open_l_system(plant->system);
     }
+    changed |= IMComponents::Row(
+        "Variant",
+        [&] {
+          if (!ImGui::InputInt("##variant", &plant->variant, 1, 1,
+                               ImGuiInputTextFlags_EnterReturnsTrue))
+            return false;
+          plant->variant = std::max(0, plant->variant);
+          return true;
+        },
+        "Which of the plant's variants, each grown from its own seed; 0: "
+        "the asset's own");
   } else if (auto* fleet = dynamic_cast<ProcWorld::FleetSource*>(
                  spawner.source.get())) {
     changed |= _Path("Content", fleet->content_path,
@@ -1777,6 +1788,18 @@ static void _DrawInstances(PCG::SpawnerGenerator& spawner, bool& changed) {
       "The attribute's value is the model source itself (a fleet's \"model\"), "
       "not a key of the table below");
   IMComponents::EndDisabledIf();
+  int variants = spawner.model_variants;
+  if (IMComponents::Row(
+          "Variants",
+          [&] {
+            return ImGui::InputInt("##variants", &variants, 1, 4,
+                                   ImGuiInputTextFlags_EnterReturnsTrue);
+          },
+          "Made models (.lsystem plants) come in this many variants, each "
+          "point taking one by its seed; 1: all the same")) {
+    spawner.model_variants = std::clamp(variants, 1, 256);
+    changed = true;
+  }
   int texture_size = spawner.texture_size;
   if (IMComponents::Row(
           "Texture Size",

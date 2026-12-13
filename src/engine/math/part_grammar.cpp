@@ -37,7 +37,27 @@ std::string _Check(const PartGrammar& g) {
   for (const PartLimit& limit : g.limits)
     if (limit.part < 0 || limit.part >= n)
       return "A count limit names a part that isn't there";
+  for (const GrammarPart& part : g.parts) {
+    if (part.attach_locator.empty())
+      continue;
+    bool found = false;
+    for (const PartLocator& locator : part.locators)
+      found |= locator.type == part.attach_locator;
+    if (!found)
+      return part.name + " attaches by a \"" + part.attach_locator +
+             "\" locator it doesn't have";
+  }
   return {};
+}
+
+// The index of `part`'s locator it attaches by; -1: none
+int _AttachBy(const GrammarPart& part) {
+  if (part.attach_locator.empty())
+    return -1;
+  for (size_t l = 0; l < part.locators.size(); ++l)
+    if (part.locators[l].type == part.attach_locator)
+      return static_cast<int>(l);
+  return -1;
 }
 
 class Growth {
@@ -65,13 +85,38 @@ public:
     std::vector<std::vector<int>> on_parent;  // per placement, per part
     std::deque<std::pair<int, int>> open;     // placement, locator
     build.clear();
-    const auto place = [&](int part, int parent, const glm::mat4& frame) {
-      build.push_back({part, parent, frame});
+    // Where `part` goes on a locator's frame: by its origin, or its attach
+    // locator
+    const auto placed = [&](int part, const glm::mat4& frame) {
+      const int by = _AttachBy(g_.parts[part]);
+      return by < 0 ? frame
+                    : frame * glm::inverse(g_.parts[part].locators[by].transform);
+    };
+    const auto place = [&](int part, int parent, const glm::mat4& transform) {
+      build.push_back({part, parent, transform});
       on_parent.emplace_back(n, 0);
       ++count[part];
+      const int by = parent < 0 ? -1 : _AttachBy(g_.parts[part]);
       for (int l = 0; l < static_cast<int>(g_.parts[part].locators.size());
            ++l)
-        open.emplace_back(static_cast<int>(build.size()) - 1, l);
+        if (l != by)
+          open.emplace_back(static_cast<int>(build.size()) - 1, l);
+    };
+    // Whether `part` at `transform`, on `parent`, overlaps a placed part
+    const auto overlaps = [&](int part, int parent,
+                              const glm::mat4& transform) {
+      const GrammarPart& p = g_.parts[part];
+      if (!g_.avoid_overlap || !p.HasBounds())
+        return false;
+      for (size_t i = 0; i < build.size(); ++i) {
+        const GrammarPart& other = g_.parts[build[i].part];
+        if (static_cast<int>(i) != parent && other.HasBounds() &&
+            BoxesOverlap(p.bounds_min, p.bounds_max, transform,
+                         other.bounds_min, other.bounds_max,
+                         build[i].transform))
+          return true;
+      }
+      return false;
     };
     place(g_.base, -1, glm::mat4(1.0f));
 
@@ -108,28 +153,41 @@ public:
         if (short_of || !urgent)
           choices.push_back(&option);
       }
-      if (choices.empty())
-        continue;
-      double total = 0.0;
-      for (const PartOption* option : choices)
-        total += std::max(0.0f, option->weight);
-      const PartOption* chosen = urgent ? choices.front() : nullptr;
-      if (total > 0.0) {
-        double pick = random.Uniform() * total;
-        for (const PartOption* option : choices)
-          if ((pick -= std::max(0.0f, option->weight)) < 0.0) {
-            chosen = option;
-            break;
-          }
-        if (!chosen)
-          chosen = choices.back();
-      }
-      if (!chosen || chosen->part < 0)
-        continue;
-      ++on_parent[at][chosen->part];
       // Copied: place() may grow `build`
       const glm::mat4 frame = build[at].transform * locator.transform;
-      place(chosen->part, at, frame);
+      // Picked by weight; one that overlaps is passed over for the rest
+      const PartOption* chosen = nullptr;
+      glm::mat4 transform(1.0f);
+      while (!choices.empty()) {
+        double total = 0.0;
+        for (const PartOption* option : choices)
+          total += std::max(0.0f, option->weight);
+        size_t pick = urgent ? 0 : choices.size();
+        if (total > 0.0) {
+          double left = random.Uniform() * total;
+          pick = choices.size() - 1;
+          for (size_t c = 0; c < choices.size(); ++c)
+            if ((left -= std::max(0.0f, choices[c]->weight)) < 0.0) {
+              pick = c;
+              break;
+            }
+        }
+        if (pick == choices.size())
+          break;
+        const PartOption* option = choices[pick];
+        if (option->part < 0)
+          break;  // nothing
+        transform = placed(option->part, frame);
+        if (!overlaps(option->part, at, transform)) {
+          chosen = option;
+          break;
+        }
+        choices.erase(choices.begin() + pick);
+      }
+      if (!chosen)
+        continue;
+      ++on_parent[at][chosen->part];
+      place(chosen->part, at, transform);
     }
     for (size_t p = 0; p < n; ++p)
       if (count[p] < hard_[p])
@@ -145,6 +203,54 @@ private:
 };
 
 }  // namespace
+
+bool BoxesOverlap(const glm::vec3& a_min, const glm::vec3& a_max,
+                  const glm::mat4& a, const glm::vec3& b_min,
+                  const glm::vec3& b_max, const glm::mat4& b) {
+  // Centres, half sizes and axes (scaled transforms keep their scale in the
+  // half sizes)
+  struct Box {
+    glm::vec3 centre;
+    glm::vec3 axis[3];
+    glm::vec3 half;
+  };
+  const auto make = [](const glm::vec3& lo, const glm::vec3& hi,
+                       const glm::mat4& m) {
+    Box box;
+    box.centre = glm::vec3(m * glm::vec4(0.5f * (lo + hi), 1.0f));
+    for (int i = 0; i < 3; ++i) {
+      const glm::vec3 column(m[i]);
+      const float length = glm::length(column);
+      box.axis[i] = length > 0.0f ? column / length : glm::vec3(0.0f);
+      box.half[i] = 0.5f * (hi[i] - lo[i]) * length;
+    }
+    return box;
+  };
+  const Box p = make(a_min, a_max, a), q = make(b_min, b_max, b);
+  const glm::vec3 d = q.centre - p.centre;
+  // Touching faces are no overlap: a little slack on each axis
+  const float slack =
+      1e-4f * std::max(glm::length(p.half) + glm::length(q.half), 1e-6f);
+  const auto separated = [&](const glm::vec3& axis) {
+    const float length = glm::length(axis);
+    if (length < 1e-6f)
+      return false;
+    const glm::vec3 n = axis / length;
+    float reach = 0.0f;
+    for (int i = 0; i < 3; ++i)
+      reach += p.half[i] * std::abs(glm::dot(p.axis[i], n)) +
+               q.half[i] * std::abs(glm::dot(q.axis[i], n));
+    return std::abs(glm::dot(d, n)) >= reach - slack;
+  };
+  for (int i = 0; i < 3; ++i)
+    if (separated(p.axis[i]) || separated(q.axis[i]))
+      return false;
+  for (int i = 0; i < 3; ++i)
+    for (int j = 0; j < 3; ++j)
+      if (separated(glm::cross(p.axis[i], q.axis[j])))
+        return false;
+  return true;
+}
 
 bool GrowParts(const PartGrammar& grammar, uint64_t seed,
                std::vector<PartPlacement>& build, std::string& error,

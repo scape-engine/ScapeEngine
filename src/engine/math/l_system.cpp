@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 namespace Math {
 
@@ -98,10 +99,25 @@ bool GrowLSystem(const LSystem& system, uint64_t seed, LSystemShape& shape,
       case 'F':
       case 'f': {
         const glm::vec3 end = turtle.position + turtle.heading * turtle.step;
-        if (symbol == 'F')
+        if (symbol == 'F') {
+          const float end_radius = turtle.radius * system.taper;
           shape.segments.push_back(
-              {turtle.position, end, turtle.radius, turtle.depth});
+              {turtle.position, end, turtle.radius, turtle.depth, end_radius});
+          turtle.radius = end_radius;
+        }
         turtle.position = end;
+        // Bent toward the tropism, more the further from it it heads
+        if (system.tropism_strength != 0.0f) {
+          const glm::vec3 axis = glm::cross(turtle.heading, system.tropism);
+          const float sine = glm::length(axis);
+          if (sine > 1e-6f) {
+            const glm::quat bend = glm::angleAxis(
+                system.tropism_strength * sine, axis / sine);
+            turtle.heading = glm::normalize(bend * turtle.heading);
+            turtle.left = glm::normalize(bend * turtle.left);
+            turtle.up = glm::normalize(bend * turtle.up);
+          }
+        }
         break;
       }
       case '+': _Turn(turtle.heading, turtle.left, turn()); break;

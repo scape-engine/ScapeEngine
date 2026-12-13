@@ -231,7 +231,8 @@ MeshData TubesData(const std::vector<Math::TurtleSegment>& segments,
         const glm::vec3 normal = std::cos(a) * u + std::sin(a) * v;
         const glm::vec3 tangent = -std::sin(a) * u + std::cos(a) * v;
         mesh.vertices.emplace_back(
-            (end ? segment.end : segment.start) + normal * segment.radius,
+            (end ? segment.end : segment.start) +
+                normal * (end ? segment.EndRadius() : segment.radius),
             normal, glm::vec2(float(i) / sides, float(end)), tangent, dir);
       }
     for (uint32_t i = 0; i < sides; ++i) {

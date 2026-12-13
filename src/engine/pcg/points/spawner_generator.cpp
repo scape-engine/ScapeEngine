@@ -12,6 +12,7 @@ SpawnerGenerator::SpawnerGenerator(const SpawnerGenerator& other)
       attribute_is_model(other.attribute_is_model),
       models(other.models),
       texture_size(other.texture_size),
+      model_variants(other.model_variants),
       template_profile(other.template_profile),
       bindings(other.bindings),
       components(other.components),

@@ -1,6 +1,7 @@
 #include "mesh_loader.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <unordered_map>
 
 #include <assimp/DefaultIOSystem.h>
@@ -236,28 +237,55 @@ static constexpr unsigned int scene_flags =
     aiProcess_LimitBoneWeights | aiProcess_SplitByBoneCount |
     aiProcess_FlipUVs;
 
-static std::unordered_map<std::string, MeshLoader::Maker>& _Makers() {
-  static std::unordered_map<std::string, MeshLoader::Maker> makers;
+struct _Made {
+  MeshLoader::Maker meshes;
+  MeshLoader::MaterialMaker materials;
+};
+
+static std::unordered_map<std::string, _Made>& _Makers() {
+  static std::unordered_map<std::string, _Made> makers;
   return makers;
 }
 
-static const MeshLoader::Maker* _Maker(const std::string& path) {
-  const auto it = _Makers().find(std::filesystem::path(path).extension().string());
+std::pair<std::string, int> MeshLoader::SplitVariant(const std::string& path) {
+  const size_t hash = path.rfind('#');
+  const size_t dot = path.rfind('.');
+  if (hash == std::string::npos || dot == std::string::npos || hash < dot ||
+      hash + 1 == path.size())
+    return {path, 0};
+  for (size_t i = hash + 1; i < path.size(); ++i)
+    if (path[i] < '0' || path[i] > '9')
+      return {path, 0};
+  return {path.substr(0, hash), std::atoi(path.c_str() + hash + 1)};
+}
+
+static const _Made* _Maker(const std::string& path) {
+  const auto it = _Makers().find(
+      std::filesystem::path(MeshLoader::SplitVariant(path).first)
+          .extension()
+          .string());
   return it == _Makers().end() ? nullptr : &it->second;
 }
 
-void MeshLoader::SetMaker(const std::string& extension, Maker maker) {
-  _Makers()[extension] = std::move(maker);
+void MeshLoader::SetMaker(const std::string& extension, Maker maker,
+                          MaterialMaker materials) {
+  _Makers()[extension] = {std::move(maker), std::move(materials)};
 }
 
 bool MeshLoader::HasMaker(const std::string& path) {
   return _Maker(path) != nullptr;
 }
 
+std::vector<MaterialData> MeshLoader::MadeMaterials(const std::string& path) {
+  const _Made* made = _Maker(path);
+  return made && made->materials ? made->materials(path)
+                                 : std::vector<MaterialData>{};
+}
+
 std::vector<Geometry::MeshData> MeshLoader::Load(const std::string& path,
                                                  SkeletalData* skeletal) {
-  if (const Maker* maker = _Maker(path))
-    return (*maker)(path);
+  if (const _Made* made = _Maker(path))
+    return made->meshes(path);
   Assimp::Importer importer;
 
   // PreTransformVertices joins meshes that share a material by default;
@@ -323,9 +351,10 @@ std::vector<Geometry::MeshData> MeshLoader::Load(const std::string& path,
 }
 
 SceneData MeshLoader::LoadScene(const std::string& path) {
-  if (const Maker* maker = _Maker(path)) {
+  if (const _Made* made = _Maker(path)) {
     SceneData data;
-    data.mesh_data = (*maker)(path);
+    data.mesh_data = made->meshes(path);
+    data.materials = MadeMaterials(path);
     data.root.name = std::filesystem::path(path).stem().string();
     data.root.local_transform = glm::mat4(1.0f);
     for (size_t i = 0; i < data.mesh_data.size(); ++i)

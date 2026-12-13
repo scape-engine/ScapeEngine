@@ -135,7 +135,7 @@ void SpawnerSystem::Spawn(Entity volume, SpawnerGenerator& spawner,
     state.instancing = ProcWorld::PointInstancer::Start(
         build.points,
         {spawner.model, spawner.model_attribute, spawner.attribute_is_model,
-         spawner.models, spawner.texture_size},
+         spawner.models, spawner.texture_size, spawner.model_variants},
         root);
     return;
   }

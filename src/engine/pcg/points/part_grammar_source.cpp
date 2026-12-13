@@ -4,6 +4,7 @@
 #include <cmath>
 #include <fstream>
 #include <functional>
+#include <limits>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -63,11 +64,18 @@ nlohmann::json WritePartGrammar(const PartGrammarFile& file) {
                            {"max_per_parent", option.max_per_parent}});
       rules.push_back({{"locator", rule.locator_type}, {"options", options}});
     }
-    parts.push_back(
-        {{"name", part.name},
-         {"model", i < file.models.size() ? file.models[i] : std::string()},
-         {"locators", locators},
-         {"rules", rules}});
+    nlohmann::json out = {
+        {"name", part.name},
+        {"model", i < file.models.size() ? file.models[i] : std::string()},
+        {"locators", locators},
+        {"rules", rules}};
+    if (!part.attach_locator.empty())
+      out["attach_locator"] = part.attach_locator;
+    if (part.HasBounds())
+      out["bounds"] = {
+          {"min", {part.bounds_min.x, part.bounds_min.y, part.bounds_min.z}},
+          {"max", {part.bounds_max.x, part.bounds_max.y, part.bounds_max.z}}};
+    parts.push_back(std::move(out));
   }
   nlohmann::json limits = nlohmann::json::array();
   for (const Math::PartLimit& limit : g.limits)
@@ -76,6 +84,7 @@ nlohmann::json WritePartGrammar(const PartGrammarFile& file) {
                       {"amount", limit.amount}});
   return {{"base", name(g.base)},
           {"max_parts", g.max_parts},
+          {"avoid_overlap", g.avoid_overlap},
           {"locator_prefix", file.locator_prefix},
           {"parts", parts},
           {"limits", limits}};
@@ -110,6 +119,11 @@ bool ReadPartGrammar(const nlohmann::json& in, PartGrammarFile& file,
     size_t i = 0;
     for (const nlohmann::json& p : in["parts"]) {
       Math::GrammarPart& part = g.parts[i++];
+      part.attach_locator = p.value("attach_locator", std::string());
+      if (const auto it = p.find("bounds"); it != p.end()) {
+        part.bounds_min = _Vec3(*it, "min");
+        part.bounds_max = _Vec3(*it, "max");
+      }
       for (const nlohmann::json& l : p.value("locators", nlohmann::json::array())) {
         Math::PartLocator& locator = part.locators.emplace_back();
         locator.type = l.value("type", std::string());
@@ -134,6 +148,7 @@ bool ReadPartGrammar(const nlohmann::json& in, PartGrammarFile& file,
       return false;
     g.base = std::max(g.base, 0);
     g.max_parts = in.value("max_parts", g.max_parts);
+    g.avoid_overlap = in.value("avoid_overlap", g.avoid_overlap);
     out.locator_prefix = in.value("locator_prefix", out.locator_prefix);
     for (const nlohmann::json& l : in.value("limits", nlohmann::json::array())) {
       Math::PartLimit& limit = g.limits.emplace_back();
@@ -209,22 +224,39 @@ void AddModelLocators(PartGrammarFile& file,
   for (size_t i = 0; i < file.grammar.parts.size() && i < file.models.size();
        ++i) {
     const std::string& model = file.models[i];
+    Math::GrammarPart& part = file.grammar.parts[i];
+    // Primitives span -1..1 (Shapes)
+    if (model.starts_with("primitive:") && !part.HasBounds()) {
+      part.bounds_min = glm::vec3(-1.0f);
+      part.bounds_max = glm::vec3(1.0f);
+    }
     if (model.empty() || model.starts_with("primitive:") ||
         model.starts_with("procmodel:"))
       continue;
     const Content::SceneData scene =
         Content::MeshLoader::LoadScene((root / model).string());
-    std::vector<Math::PartLocator>& locators = file.grammar.parts[i].locators;
+    glm::vec3 lo(std::numeric_limits<float>::max()), hi(-lo);
     const std::function<void(const Content::SceneNode&, const glm::mat4&)>
         walk = [&](const Content::SceneNode& node, const glm::mat4& parent) {
           const glm::mat4 frame = parent * node.local_transform;
           if (std::string type = LocatorType(node.name, file.locator_prefix);
               !type.empty())
-            locators.push_back({std::move(type), frame});
+            part.locators.push_back({std::move(type), frame});
+          for (const int m : node.mesh_indices)
+            if (m >= 0 && static_cast<size_t>(m) < scene.mesh_data.size())
+              for (const auto& vertex : scene.mesh_data[m].vertices) {
+                const glm::vec3 p(frame * glm::vec4(vertex.position, 1.0f));
+                lo = glm::min(lo, p);
+                hi = glm::max(hi, p);
+              }
           for (const Content::SceneNode& child : node.children)
             walk(child, frame);
         };
     walk(scene.root, glm::mat4(1.0f));
+    if (!part.HasBounds() && glm::all(glm::lessThan(lo, hi))) {
+      part.bounds_min = lo;
+      part.bounds_max = hi;
+    }
   }
 }
 

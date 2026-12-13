@@ -13,18 +13,9 @@
 #include "engine/ecs/world.h"
 #include "engine/pcg/generator_resource.h"
 #include "engine/pcg/points/spawner_generator.h"
+#include "engine/renderer/material/material_library.h"
+#include "engine/renderer/primitives/shapes.h"
 #include "engine/scene/model_entity_factory.h"
-
-namespace {
-
-ImU32 _MarkColour(char symbol) {
-  float r, g, b;
-  ImGui::ColorConvertHSVtoRGB(std::fmod(symbol * 0.618034f, 1.0f), 0.6f, 0.95f,
-                              r, g, b);
-  return ImGui::GetColorU32(ImVec4(r, g, b, 1.0f));
-}
-
-}  // namespace
 
 LSystemPanel::LSystemPanel() {
   opened_ = EditorEvents::open_l_system.connect(
@@ -50,6 +41,7 @@ void LSystemPanel::Open(const std::string& path) {
   saved_ = PCG::WriteLSystem(file_);
   error_.clear();
   preview_stale_ = true;
+  view_.Reset();
 }
 
 void LSystemPanel::Close() {
@@ -150,6 +142,22 @@ bool LSystemPanel::DrawTurtle() {
                                "%.3f", "The branches' radius at the start");
   edited |= IMComponents::Drag("Radius Scale", s.radius_scale, 0.01f, 0.0f,
                                2.0f, "%.2f", "Each ! scales the radius by this");
+  edited |= IMComponents::Drag("Taper", s.taper, 0.005f, 0.0f, 2.0f, "%.3f",
+                               "Each F narrows to this times its radius by "
+                               "its end, and the next starts there");
+  edited |= IMComponents::Drag(
+      "Tropism", s.tropism_strength, 0.005f, -2.0f, 2.0f, "%.3f",
+      "How hard each move bends toward the direction below (gravity, "
+      "light); negative bends away; 0: none");
+  IMComponents::BeginDisabledIf(s.tropism_strength == 0.0f, "Tropism");
+  edited |= IMComponents::Row(
+      "Toward",
+      [&] {
+        return ImGui::InputFloat3("##toward", &s.tropism.x, "%.2f",
+                                  ImGuiInputTextFlags_EnterReturnsTrue);
+      },
+      "The direction branches bend toward");
+  IMComponents::EndDisabledIf();
   int sides = file_.sides;
   if (IMComponents::Slider("Sides", sides, 3, 32,
                            "Faces round each branch's tube")) {
@@ -189,6 +197,12 @@ bool LSystemPanel::DrawMarks() {
       "None", ICON_FA_CUBE,
       EditorIcons::GetAssetExtensions(EditorIcons::AssetKind::Model)};
   bool edited = false;
+  static const IMComponents::AssetKind kMaterial = {
+      "Default", ICON_FA_CIRCLE_HALF_STROKE, {".material"}};
+  edited |= IMComponents::AssetField(
+      "Branch Material", file_.material, kMaterial,
+      [] { return Runtime::Project().Files(kMaterial.extensions); },
+      "What the branches are drawn with; none: the default material");
   IMComponents::SectionTitle("Marks");
   edited |= IMComponents::InputText(
       "Symbols", file_.system.marks, "L",
@@ -223,15 +237,40 @@ bool LSystemPanel::DrawMarks() {
   return edited;
 }
 
+void LSystemPanel::Regrow() {
+  preview_stale_ = false;
+  preview_error_.clear();
+  item_.meshes.clear();
+  tubes_.reset();
+  if (!Math::GrowLSystem(file_.system, file_.seed, preview_, preview_error_)) {
+    preview_ = {};
+    return;
+  }
+  const std::filesystem::path root = Runtime::Project().AbsolutePath("");
+  const Geometry::MeshData tubes =
+      Shapes::TubesData(preview_.segments, static_cast<uint32_t>(file_.sides));
+  if (!tubes.indices.empty()) {
+    tubes_ = std::make_unique<Mesh>(tubes);
+    const MaterialHandle material =
+        file_.material.empty()
+            ? INVALID_MATERIAL
+            : MaterialLibrary::Instance().Get(root, file_.material);
+    item_.meshes.push_back({tubes_.get(), glm::mat4(1.0f), glm::vec4(1.0f),
+                            BGFX_INVALID_HANDLE, material});
+  }
+  for (const Math::TurtleMark& mark : preview_.marks)
+    for (const auto& [symbol, model] : file_.mark_models)
+      if (symbol == mark.symbol && !model.empty())
+        for (const auto& [mesh, material] :
+             ModelEntityFactory::Meshes(model, root))
+          item_.meshes.push_back({mesh, mark.transform, glm::vec4(1.0f),
+                                  BGFX_INVALID_HANDLE, material});
+}
+
 void LSystemPanel::DrawPreview() {
   IMComponents::SectionTitle("Preview");
-  if (preview_stale_) {
-    preview_stale_ = false;
-    preview_error_.clear();
-    if (!Math::GrowLSystem(file_.system, file_.seed, preview_,
-                           preview_error_))
-      preview_ = {};
-  }
+  if (preview_stale_)
+    Regrow();
   if (!preview_error_.empty()) {
     IMComponents::HelpBox(preview_error_, IMComponents::Message::Warning);
     return;
@@ -239,53 +278,14 @@ void LSystemPanel::DrawPreview() {
   IMComponents::KeyValue("Symbols", std::to_string(preview_.symbols.size()));
   IMComponents::KeyValue("Branches", std::to_string(preview_.segments.size()));
   IMComponents::KeyValue("Marks", std::to_string(preview_.marks.size()));
-  if (preview_.segments.empty() && preview_.marks.empty()) {
-    IMComponents::HelpBox("Nothing to draw: the string has no F or marks",
+  if (item_.meshes.empty()) {
+    IMComponents::HelpBox("Nothing to draw: no F with a radius, and no "
+                          "marks with a model",
                           IMComponents::Message::Info);
     return;
   }
-  IMComponents::Slider("View Turn", view_turn_, -180.0f, 180.0f, "%.0f",
-                       "Turns the preview about y (degrees)");
-
-  // From the side: turned x to the right, y up
-  const float c = std::cos(glm::radians(view_turn_)),
-              s = std::sin(glm::radians(view_turn_));
-  const auto flat = [&](const glm::vec3& p) {
-    return glm::vec2(c * p.x + s * p.z, p.y);
-  };
-  glm::vec2 lo(1e30f), hi(-1e30f);
-  const auto grow = [&](const glm::vec3& p) {
-    lo = glm::min(lo, flat(p));
-    hi = glm::max(hi, flat(p));
-  };
-  for (const Math::TurtleSegment& seg : preview_.segments) {
-    grow(seg.start);
-    grow(seg.end);
-  }
-  for (const Math::TurtleMark& mark : preview_.marks)
-    grow(glm::vec3(mark.transform[3]));
   const float width = ImGui::GetContentRegionAvail().x;
-  const float height = std::min(width * 1.2f, 360.0f);
-  const glm::vec2 extent = glm::max(hi - lo, glm::vec2(1e-3f));
-  const float scale = 0.9f * std::min(width / extent.x, height / extent.y);
-  const ImVec2 origin = ImGui::GetCursorScreenPos();
-  const glm::vec2 centre = 0.5f * (lo + hi);
-  const auto screen = [&](const glm::vec3& p) {
-    const glm::vec2 q = flat(p);
-    return ImVec2(origin.x + width * 0.5f + (q.x - centre.x) * scale,
-                  origin.y + height * 0.5f - (q.y - centre.y) * scale);
-  };
-  ImDrawList& draw = *ImGui::GetWindowDrawList();
-  draw.AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height),
-                     IM_COL32(30, 30, 30, 255));
-  for (const Math::TurtleSegment& seg : preview_.segments)
-    draw.AddLine(screen(seg.start), screen(seg.end),
-                 IM_COL32(170, 130, 90, 255),
-                 std::max(1.0f, 2.0f * seg.radius * scale));
-  for (const Math::TurtleMark& mark : preview_.marks)
-    draw.AddCircleFilled(screen(glm::vec3(mark.transform[3])), 3.0f,
-                         _MarkColour(mark.symbol));
-  ImGui::Dummy(ImVec2(width, height));
+  view_.RenderView(item_, ImVec2(width, std::min(width * 1.2f, 420.0f)));
 }
 
 void LSystemPanel::Render() {

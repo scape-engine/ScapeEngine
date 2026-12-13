@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <sstream>
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "content_json.h"
+#include "engine/content/loaders/mesh_loader.h"
 #include "engine/context/engine_context.h"
 #include "engine/ecs/components/instance_source_component.h"
 #include "engine/ecs/components/instanced_mesh_component.h"
@@ -141,6 +143,20 @@ void _SetTransform(TransformComponent& transform, const glm::mat4& m) {
 }  // namespace
 
 std::string PointInstancer::ModelOf(const PCG::Point& point,
+                                    const Models& models) {
+  std::string source = _Source(point, models);
+  if (models.variants > 1 && Content::MeshLoader::HasMaker(source)) {
+    const uint64_t seed = point.attributes.contains("seed")
+                              ? _Seed(point)
+                              : std::hash<std::string>{}(point.name);
+    const uint64_t k = seed % static_cast<uint64_t>(models.variants);
+    if (k > 0)
+      source += "#" + std::to_string(k);
+  }
+  return source;
+}
+
+std::string PointInstancer::_Source(const PCG::Point& point,
                                     const Models& models) {
   if (!models.attribute.empty()) {
     const auto value = point.attributes.find(models.attribute);

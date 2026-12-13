@@ -46,7 +46,8 @@ public:
   static void ReloadDrawSettings(const std::string& source,
                                  const std::filesystem::path& root);
 
-  // Loads a source's model again (its file changed, an L-system saved): its
+  // Loads a source's model and its variants again (its file changed, an
+  // L-system saved): their
   // mesh renderers in `ecs` take the new meshes; draws made from the old
   // ones (instances) keep them until they are made again
   static void ReloadModel(ECS& ecs, const std::string& source,

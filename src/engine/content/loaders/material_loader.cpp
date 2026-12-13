@@ -151,9 +151,9 @@ std::vector<MaterialData> MaterialLoader::ExtractMaterials(
 
 std::vector<MaterialData> MaterialLoader::LoadFromScene(
     const std::string& path) {
-  // Made models (MeshLoader's makers) have none
+  // Made models' come from their makers
   if (MeshLoader::HasMaker(path))
-    return {};
+    return MeshLoader::MadeMaterials(path);
   Assimp::Importer importer;
 
   // Extract base directory and set it as the working path

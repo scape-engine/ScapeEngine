@@ -31,10 +31,21 @@ struct PartRule {
   std::vector<PartOption> options;
 };
 
+// A part: its locators, its rules, the type of its own locator it
+// attaches by (empty: its origin goes on the parent's locator; else that
+// locator does, and stays closed) and its box in its own space (empty when
+// min isn't below max: it never overlaps)
 struct GrammarPart {
   std::string name;
   std::vector<PartLocator> locators;
   std::vector<PartRule> rules;
+  std::string attach_locator;
+  glm::vec3 bounds_min{0.0f};
+  glm::vec3 bounds_max{0.0f};
+
+  bool HasBounds() const {
+    return glm::all(glm::lessThan(bounds_min, bounds_max));
+  }
 };
 
 // A count over the whole build: no more than `amount` of the part, at least
@@ -49,12 +60,23 @@ struct PartLimit {
 
 // Parts that grow from a base part, each attaching others at its locators
 // by its rules, as the reference game's L-system buildings grow
+// With avoid_overlap, a pick whose box would overlap a placed part's (its
+// parent's aside: attached parts may sink into it) is passed over for the
+// rule's other options
 struct PartGrammar {
   std::vector<GrammarPart> parts;
   int base = 0;
   std::vector<PartLimit> limits;
   int max_parts = 1000;
+  bool avoid_overlap = false;
 };
+
+// Whether two boxes (min, max in their own spaces, placed by their
+// transforms) overlap by more than touching: separating axes, exact for
+// boxes turned any way
+bool BoxesOverlap(const glm::vec3& a_min, const glm::vec3& a_max,
+                  const glm::mat4& a, const glm::vec3& b_min,
+                  const glm::vec3& b_max, const glm::mat4& b);
 
 // A placed part: which, what it's attached to (an index into the build;
 // -1: the base) and its frame in the build's space

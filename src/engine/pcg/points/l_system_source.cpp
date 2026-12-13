@@ -4,7 +4,9 @@
 
 #include <glm/gtc/quaternion.hpp>
 
+#include "engine/content/loaders/mesh_loader.h"
 #include "engine/core/logger.h"
+#include "engine/renderer/material/material_library.h"
 #include "engine/renderer/primitives/shapes.h"
 
 namespace PCG {
@@ -30,8 +32,12 @@ nlohmann::json WriteLSystem(const LSystemFile& file) {
           {"radius_scale", s.radius_scale},
           {"marks", s.marks},
           {"max_symbols", s.max_symbols},
+          {"taper", s.taper},
+          {"tropism", {s.tropism.x, s.tropism.y, s.tropism.z}},
+          {"tropism_strength", s.tropism_strength},
           {"seed", file.seed},
           {"sides", file.sides},
+          {"material", file.material},
           {"mark_models", marks}};
 }
 
@@ -61,6 +67,12 @@ bool ReadLSystem(const nlohmann::json& in, LSystemFile& file,
     s.radius_scale = in.value("radius_scale", s.radius_scale);
     s.marks = in.value("marks", s.marks);
     s.max_symbols = in.value("max_symbols", s.max_symbols);
+    s.taper = in.value("taper", s.taper);
+    if (const auto it = in.find("tropism"); it != in.end())
+      s.tropism = {it->at(0).get<float>(), it->at(1).get<float>(),
+                   it->at(2).get<float>()};
+    s.tropism_strength = in.value("tropism_strength", s.tropism_strength);
+    out.material = in.value("material", out.material);
     out.seed = in.value("seed", out.seed);
     out.sides = in.value("sides", out.sides);
     for (const nlohmann::json& m :
@@ -100,13 +112,26 @@ bool SaveLSystem(const std::filesystem::path& path, const LSystemFile& file,
   return true;
 }
 
+uint64_t LSystemSeed(uint64_t seed, int variant) {
+  if (variant == 0)
+    return seed;
+  // SplitMix64's finaliser over the pair
+  uint64_t z = seed + 0x9e3779b97f4a7c15ull * static_cast<uint64_t>(variant);
+  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+  z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+  return z ^ (z >> 31);
+}
+
 std::vector<Geometry::MeshData> LSystemMeshes(
     const std::filesystem::path& path) {
+  const auto [file_path, variant] =
+      Content::MeshLoader::SplitVariant(path.string());
   LSystemFile file;
   Math::LSystemShape shape;
   std::string error;
-  if (!LoadLSystem(path, file, error) ||
-      !Math::GrowLSystem(file.system, file.seed, shape, error)) {
+  if (!LoadLSystem(file_path, file, error) ||
+      !Math::GrowLSystem(file.system, LSystemSeed(file.seed, variant), shape,
+                         error)) {
     Logger::getInstance().Log(LogLevel::Error, "[LSystem] " + error);
     return {};
   }
@@ -115,6 +140,31 @@ std::vector<Geometry::MeshData> LSystemMeshes(
   if (mesh.indices.empty())
     return {};
   return {std::move(mesh)};
+}
+
+std::vector<Content::MaterialData> LSystemMaterials(
+    const std::filesystem::path& path) {
+  const std::filesystem::path file_path =
+      Content::MeshLoader::SplitVariant(path.string()).first;
+  LSystemFile file;
+  std::string error;
+  if (!LoadLSystem(file_path, file, error) || file.material.empty())
+    return {};
+  for (std::filesystem::path root = file_path.parent_path();
+       !root.empty(); root = root.parent_path()) {
+    if (std::filesystem::exists(root / file.material)) {
+      Content::MaterialData data;
+      if (MaterialLibrary::Read(root, file.material, data))
+        return {data};
+      break;
+    }
+    if (root == root.parent_path())
+      break;
+  }
+  Logger::getInstance().Log(LogLevel::Warning,
+                            "[LSystem] No material " + file.material +
+                                " for " + file_path.generic_string());
+  return {};
 }
 
 void LSystemPoints(const LSystemFile& file, const Math::LSystemShape& shape,
@@ -143,11 +193,12 @@ void LSystemPoints(const LSystemFile& file, const Math::LSystemShape& shape,
 }
 
 nlohmann::json LSystemSource::Write() const {
-  return {{"type", Type()}, {"system", system}};
+  return {{"type", Type()}, {"system", system}, {"variant", variant}};
 }
 
 void LSystemSource::Read(const nlohmann::json& in) {
   system = in.value("system", system);
+  variant = in.value("variant", variant);
 }
 
 bool LSystemSource::Build(const std::filesystem::path& root,
@@ -161,9 +212,12 @@ bool LSystemSource::Build(const std::filesystem::path& root,
   if (!LoadLSystem(root / system, file, error))
     return false;
   Math::LSystemShape shape;
-  if (!Math::GrowLSystem(file.system, file.seed, shape, error))
+  if (!Math::GrowLSystem(file.system, LSystemSeed(file.seed, variant), shape,
+                         error))
     return false;
-  LSystemPoints(file, shape, system, points);
+  LSystemPoints(file, shape,
+                variant == 0 ? system : system + "#" + std::to_string(variant),
+                points);
   return true;
 }
 

@@ -53,6 +53,9 @@ public:
   bool attribute_is_model = false;
   nlohmann::json models = nlohmann::json::object();
   int texture_size = 512;
+  // Made models (.lsystem) in this many variants, picked per point by its
+  // seed; 1: one
+  int model_variants = 1;
   // The profile each spawned generator starts from, project-relative
   std::string template_profile;
   // A point's attribute set into a setting, by JSON pointer ("/seed",

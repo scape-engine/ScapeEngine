@@ -217,19 +217,31 @@ void ModelEntityFactory::ReloadDrawSettings(const std::string& source,
 void ModelEntityFactory::ReloadModel(ECS& ecs, const std::string& source,
                                      const std::filesystem::path& root) {
   const std::string key = ModelKey(source, root);
+  // It and its variants ("<key>#<k>")
+  const auto matches = [&](const std::string& other) {
+    return other == key ||
+           (other.size() > key.size() + 1 && other.starts_with(key) &&
+            other[key.size()] == '#');
+  };
   // TODO: free a replaced model once nothing draws its meshes; kept for the
   // instances still made from it
   static std::vector<std::shared_ptr<Model>> replaced;
-  if (auto it = _Models().find(key); it != _Models().end()) {
+  for (auto it = _Models().begin(); it != _Models().end();) {
+    if (!matches(it->first)) {
+      ++it;
+      continue;
+    }
     replaced.push_back(std::move(it->second));
-    _Models().erase(it);
+    Content::MeshCache::Instance().Evict(it->first);
+    Content::MaterialCache::Instance().Evict(it->first);
+    it = _Models().erase(it);
   }
   Content::MeshCache::Instance().Evict(key);
   Content::MaterialCache::Instance().Evict(key);
   for (auto [entity, renderer] : ecs.View<MeshRendererComponent>().each())
     if (!renderer.source_.empty() &&
         renderer.source_.rfind(primitive_prefix, 0) != 0 &&
-        ModelKey(renderer.source_, root) == key)
+        matches(ModelKey(renderer.source_, root)))
       renderer.mesh_ = nullptr;
   BindMeshRenderers(ecs, root);
 }

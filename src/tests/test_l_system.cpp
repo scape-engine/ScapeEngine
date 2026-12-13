@@ -7,12 +7,15 @@
 #include <cassert>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 
 #include "engine/content/loaders/material_loader.h"
 #include "engine/content/loaders/mesh_loader.h"
 #include "engine/math/l_system.h"
 #include "engine/pcg/points/l_system_source.h"
+#include "engine/pcg/procworld/instancing/point_instancer.h"
+#include "engine/renderer/material/material_library.h"
 #include "engine/renderer/primitives/shapes.h"
 
 namespace Tests {
@@ -80,6 +83,27 @@ void TestLSystem() {
   assert(std::abs(glm::length(shape.segments[1].end - shape.segments[1].start) -
                   0.9f) < 1e-5f);
 
+  // Taper: each F narrows by it and the next starts there
+  turtle.axiom = "FF";
+  turtle.taper = 0.5f;
+  shape = _Grow(turtle);
+  assert(std::abs(shape.segments[0].EndRadius() - 0.05f) < 1e-6f);
+  assert(std::abs(shape.segments[1].radius - 0.05f) < 1e-6f);
+  assert(std::abs(shape.segments[1].EndRadius() - 0.025f) < 1e-6f);
+  turtle.taper = 1.0f;
+
+  // Tropism: a level branch bends down toward gravity, an upright one
+  // (already along it, or against it) doesn't
+  turtle.axiom = "+FFFF";
+  turtle.tropism = {0, -1, 0};
+  turtle.tropism_strength = 0.3f;
+  shape = _Grow(turtle);
+  assert(shape.segments.back().end.y < shape.segments.front().end.y - 0.1f);
+  turtle.axiom = "FF";
+  shape = _Grow(turtle);
+  assert(_Near(shape.segments[1].end, {0, 2, 0}));
+  turtle.tropism_strength = 0.0f;
+
   // Marks: where the turtle is, its frame y along the heading
   turtle.axiom = "F[+L]L";
   turtle.marks = "L";
@@ -108,6 +132,14 @@ void TestLSystem() {
   assert(error.find("passes 50") != std::string::npos);
   turtle.axiom = "F]";
   assert(!GrowLSystem(turtle, 1, shape, error));
+
+  // Tubes narrow to a segment's end radius
+  {
+    TurtleSegment cone{{0, 0, 0}, {0, 1, 0}, 0.4f, 0, 0.1f};
+    const Geometry::MeshData mesh = Shapes::TubesData({cone}, 4);
+    const glm::vec3 top = mesh.vertices[5].position;
+    assert(std::abs(glm::length(glm::vec2(top.x, top.z)) - 0.1f) < 1e-5f);
+  }
 
   // Tubes: a ring at each end, every vertex `radius` from its axis, faces
   // winding outward (glTF's front)
@@ -165,6 +197,53 @@ void TestLSystem() {
   assert(scene.mesh_data.size() == 1 && scene.root.mesh_indices.size() == 1);
   assert(Content::MaterialLoader::LoadFromScene(path.string()).empty());
 
+  // Variants: a number after the path, each its own seed; 0 the file's
+  assert(Content::MeshLoader::SplitVariant("a/b.lsystem#12") ==
+         std::make_pair(std::string("a/b.lsystem"), 12));
+  assert(Content::MeshLoader::SplitVariant("a/b#1.lsystem").second == 0);
+  assert(Content::MeshLoader::HasMaker(path.string() + "#3"));
+  assert(PCG::LSystemSeed(4, 0) == 4 && PCG::LSystemSeed(4, 1) != 4);
+  const auto variant = Content::MeshLoader::Load(path.string() + "#1");
+  assert(variant.size() == 1);
+  bool other_variant = false;
+  for (int k = 1; k < 6 && !other_variant; ++k)
+    other_variant = Content::MeshLoader::Load(path.string() + "#" +
+                                              std::to_string(k))[0]
+                        .vertices.size() != meshes[0].vertices.size();
+  assert(other_variant);
+  // A spawner picks one per point by its seed, for made models only
+  {
+    ProcWorld::PointInstancer::Models models;
+    models.model = "bush.lsystem";
+    models.variants = 4;
+    PCG::Point point;
+    point.attributes = {{"seed", 6}};
+    assert(ProcWorld::PointInstancer::ModelOf(point, models) ==
+           "bush.lsystem#2");
+    point.attributes = {{"seed", 8}};
+    assert(ProcWorld::PointInstancer::ModelOf(point, models) == "bush.lsystem");
+    models.model = "rock.glb";
+    assert(ProcWorld::PointInstancer::ModelOf(point, models) == "rock.glb");
+  }
+
+  // The branches' material: a .material, project-relative, found from the
+  // file's folder up
+  {
+    std::filesystem::create_directories(root / "materials");
+    std::filesystem::create_directories(root / "plants");
+    std::ofstream(root / "materials" / "bark.material")
+        << MaterialFile::Write(Content::MaterialData{}, root).dump();
+    PCG::LSystemFile barked = file;
+    barked.material = "materials/bark.material";
+    assert(PCG::SaveLSystem(root / "plants" / "bark.lsystem", barked, error));
+    Content::MeshLoader::SetMaker(".lsystem", PCG::LSystemMeshes,
+                                  PCG::LSystemMaterials);
+    assert(Content::MaterialLoader::LoadFromScene(
+               (root / "plants" / "bark.lsystem").string() + "#2")
+               .size() == 1);
+    assert(PCG::LSystemMaterials(path).empty());  // none set
+  }
+
   // The source: the branches, then a point per mark with a model
   PCG::LSystemSource source;
   source.system = "bush.lsystem";
@@ -178,6 +257,11 @@ void TestLSystem() {
   PCG::LSystemSource copy;
   copy.Read(source.Write());
   assert(copy.Write() == source.Write());
+  // A variant names its model so, and grows its own marks
+  source.variant = 3;
+  std::vector<PCG::Point> varied;
+  assert(source.Build(root, varied, error));
+  assert(varied[0].attributes["model"] == "bush.lsystem#3");
   std::filesystem::remove_all(root);
 
   std::cerr << "L-system: OK\n";

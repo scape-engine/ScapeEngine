@@ -37,8 +37,9 @@ glm::vec3 LocatorAngles(const glm::mat4& transform);
 
 // The locator type a model node's name gives with `prefix`; empty: none
 std::string LocatorType(const std::string& node, const std::string& prefix);
-// Adds each part's model's locators (model files under `root`; primitives
-// and procmodels have none)
+// Adds each part's model's locators, and its box when the part has none of
+// its own (model files under `root`; primitives have their -1..1 box and
+// no locators, procmodels neither)
 void AddModelLocators(PartGrammarFile& file, const std::filesystem::path& root);
 
 // A point per part a grown build places (Math::GrowParts), in the build's

@@ -66,10 +66,19 @@ public:
     bool by_value = false;  // the value is the model source, not a table key
     nlohmann::json table = nlohmann::json::object();
     int texture_size = 512;  // composited textures at most this a side
+    // Made models (.lsystem) in this many variants, each point's picked by
+    // its "seed" (else its name): "<source>#<k>"; 1: the model itself
+    int variants = 1;
   };
 
   // The point's model source; empty: none
   static std::string ModelOf(const PCG::Point& point, const Models& models);
+
+private:
+  // ModelOf before a variant is picked
+  static std::string _Source(const PCG::Point& point, const Models& models);
+
+public:
 
   // A model to make: its source, where it stands in the source entity's
   // space, its seed (a procmodel's parts) and its key for edits. Its

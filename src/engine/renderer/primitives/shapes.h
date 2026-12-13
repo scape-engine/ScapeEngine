@@ -35,7 +35,8 @@ Geometry::MeshData SuperShapeData(const Math::SuperFormula& longitude,
                                   const Math::SuperFormula& latitude,
                                   uint32_t segments = 96);
 
-// A tube round each segment (an L-system's branches), `sides` round, open
+// A tube round each segment (an L-system's branches), `sides` round, its
+// radius going from the segment's start radius to its end radius, open
 // at the ends: segments meeting end to start overlap at the joint. v runs
 // along each segment, u round it. Segments with no length or radius are
 // left out

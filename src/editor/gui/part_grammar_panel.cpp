@@ -16,6 +16,7 @@
 #include "engine/ecs/world.h"
 #include "engine/pcg/generator_resource.h"
 #include "engine/pcg/points/spawner_generator.h"
+#include "engine/scene/model_entity_factory.h"
 
 namespace {
 
@@ -55,8 +56,9 @@ void PartGrammarPanel::Open(const std::string& path) {
   file_ = std::move(file);
   saved_ = PCG::WritePartGrammar(file_);
   error_.clear();
-  model_locators_.clear();
+  model_data_.clear();
   preview_stale_ = true;
+  view_.Reset();
 }
 
 void PartGrammarPanel::Close() {
@@ -92,18 +94,17 @@ bool PartGrammarPanel::Save() {
   return true;
 }
 
-const std::vector<Math::PartLocator>& PartGrammarPanel::ModelLocators(
+const PCG::PartGrammarFile& PartGrammarPanel::ModelData(
     const std::string& model) {
   const std::string key = file_.locator_prefix + "|" + model;
-  auto it = model_locators_.find(key);
-  if (it == model_locators_.end()) {
+  auto it = model_data_.find(key);
+  if (it == model_data_.end()) {
     PCG::PartGrammarFile one;
     one.grammar.parts.emplace_back();
     one.models = {model};
     one.locator_prefix = file_.locator_prefix;
     PCG::AddModelLocators(one, Runtime::Project().AbsolutePath(""));
-    it = model_locators_.emplace(key, std::move(one.grammar.parts[0].locators))
-             .first;
+    it = model_data_.emplace(key, std::move(one)).first;
   }
   return it->second;
 }
@@ -196,6 +197,38 @@ bool PartGrammarPanel::DrawPart(size_t index) {
       "What a spawner places for it: a model file, a procmodel or a "
       "primitive; none: nothing, though its locators still grow others. A "
       "model's nodes named with the locator prefix are its locators");
+
+  edited |= IMComponents::Pick(
+      "Attach By", part.attach_locator,
+      [this, index] { return LocatorTypes(index); }, "",
+      "Which of its own locators meets the parent's; none: its origin does",
+      "Its Origin", "The part has no locators");
+  bool own_box = part.HasBounds();
+  if (IMComponents::Input("Own Box", own_box,
+                          "Its box for overlap checks, set here; off: its "
+                          "model's (primitives: -1..1)")) {
+    if (own_box) {
+      const Math::GrammarPart& from =
+          ModelData(file_.models[index]).grammar.parts[0];
+      part.bounds_min = from.HasBounds() ? from.bounds_min : glm::vec3(-1.0f);
+      part.bounds_max = from.HasBounds() ? from.bounds_max : glm::vec3(1.0f);
+    } else {
+      part.bounds_min = part.bounds_max = glm::vec3(0.0f);
+    }
+    edited = true;
+  }
+  if (own_box) {
+    for (auto [label, value] : {std::pair{"Box Min", &part.bounds_min},
+                                std::pair{"Box Max", &part.bounds_max}})
+      edited |= IMComponents::Row(label, [&, value = value] {
+        return ImGui::InputFloat3((std::string("##") + label).c_str(),
+                                  &value->x, "%.2f",
+                                  ImGuiInputTextFlags_EnterReturnsTrue);
+      });
+    if (!part.HasBounds())
+      IMComponents::HelpBox("Min must be below max on every axis",
+                            IMComponents::Message::Warning);
+  }
 
   // Locators: its model's, then its own
   const std::vector<Math::PartLocator>& from_model =
@@ -371,6 +404,41 @@ bool PartGrammarPanel::DrawLimits() {
   return edited;
 }
 
+PCG::PartGrammarFile PartGrammarPanel::Grown() {
+  PCG::PartGrammarFile grown = file_;
+  for (size_t i = 0; i < grown.grammar.parts.size(); ++i) {
+    const Math::GrammarPart& from = ModelData(file_.models[i]).grammar.parts[0];
+    Math::GrammarPart& part = grown.grammar.parts[i];
+    part.locators.insert(part.locators.end(), from.locators.begin(),
+                         from.locators.end());
+    if (!part.HasBounds()) {
+      part.bounds_min = from.bounds_min;
+      part.bounds_max = from.bounds_max;
+    }
+  }
+  return grown;
+}
+
+void PartGrammarPanel::Regrow() {
+  preview_stale_ = false;
+  preview_error_.clear();
+  item_.meshes.clear();
+  if (!Math::GrowParts(Grown().grammar, preview_seed_, preview_,
+                       preview_error_)) {
+    preview_.clear();
+    return;
+  }
+  const std::filesystem::path root = Runtime::Project().AbsolutePath("");
+  for (const Math::PartPlacement& p : preview_) {
+    const std::string& model = file_.models[p.part];
+    if (!model.empty())
+      for (const auto& [mesh, material] :
+           ModelEntityFactory::Meshes(model, root))
+        item_.meshes.push_back({mesh, p.transform, glm::vec4(1.0f),
+                                BGFX_INVALID_HANDLE, material});
+  }
+}
+
 void PartGrammarPanel::DrawPreview() {
   IMComponents::SectionTitle("Preview");
   bool changed = IMComponents::Row(
@@ -385,17 +453,8 @@ void PartGrammarPanel::DrawPreview() {
     ++preview_seed_;
     changed = true;
   }
-  if (changed || preview_stale_) {
-    preview_stale_ = false;
-    PCG::PartGrammarFile grown = file_;
-    for (size_t i = 0; i < grown.grammar.parts.size(); ++i)
-      for (const Math::PartLocator& l : ModelLocators(file_.models[i]))
-        grown.grammar.parts[i].locators.push_back(l);
-    preview_error_.clear();
-    if (!Math::GrowParts(grown.grammar, preview_seed_, preview_,
-                         preview_error_))
-      preview_.clear();
-  }
+  if (changed || preview_stale_)
+    Regrow();
   if (!preview_error_.empty()) {
     IMComponents::HelpBox(preview_error_, IMComponents::Message::Warning);
     return;
@@ -411,35 +470,13 @@ void PartGrammarPanel::DrawPreview() {
   if (static_cast<int>(preview_.size()) >= file_.grammar.max_parts)
     IMComponents::HelpBox("It stopped at Max Parts with locators still open",
                           IMComponents::Message::Info);
-
-  // From above: x to the right, z down, each part joined to its parent
-  glm::vec2 lo(0.0f), hi(0.0f);
-  for (const Math::PartPlacement& p : preview_) {
-    const glm::vec2 at(p.transform[3].x, p.transform[3].z);
-    lo = glm::min(lo, at);
-    hi = glm::max(hi, at);
+  if (item_.meshes.empty()) {
+    IMComponents::HelpBox("Nothing to draw: the parts placed have no models",
+                          IMComponents::Message::Info);
+    return;
   }
   const float width = ImGui::GetContentRegionAvail().x;
-  const float height = std::min(width, 260.0f);
-  const glm::vec2 extent = glm::max(hi - lo, glm::vec2(1e-3f));
-  const float scale =
-      0.9f * std::min(width / extent.x, height / extent.y);
-  const ImVec2 origin = ImGui::GetCursorScreenPos();
-  const glm::vec2 centre = 0.5f * (lo + hi);
-  const auto screen = [&](const glm::mat4& m) {
-    return ImVec2(origin.x + width * 0.5f + (m[3].x - centre.x) * scale,
-                  origin.y + height * 0.5f + (m[3].z - centre.y) * scale);
-  };
-  ImDrawList& draw = *ImGui::GetWindowDrawList();
-  draw.AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height),
-                     IM_COL32(30, 30, 30, 255));
-  for (const Math::PartPlacement& p : preview_)
-    if (p.parent >= 0)
-      draw.AddLine(screen(preview_[p.parent].transform), screen(p.transform),
-                   IM_COL32(120, 120, 120, 255));
-  for (const Math::PartPlacement& p : preview_)
-    draw.AddCircleFilled(screen(p.transform), 4.0f, _PartColour(p.part));
-  ImGui::Dummy(ImVec2(width, height));
+  view_.RenderView(item_, ImVec2(width, std::min(width, 420.0f)));
 }
 
 void PartGrammarPanel::Render() {
@@ -482,9 +519,13 @@ void PartGrammarPanel::Render() {
   if (IMComponents::InputText("Locator Prefix", file_.locator_prefix, "",
                               "Model nodes named this plus a type are "
                               "locators of that type")) {
-    model_locators_.clear();
+    model_data_.clear();
     edited = true;
   }
+  edited |= IMComponents::Input(
+      "Avoid Overlap", g.avoid_overlap,
+      "A pick whose box would overlap a placed part (its parent aside) is "
+      "passed over for the rule's other options");
   // Rules and counts name parts: two of one name are one to them
   {
     std::vector<std::string> names = PartNames();
