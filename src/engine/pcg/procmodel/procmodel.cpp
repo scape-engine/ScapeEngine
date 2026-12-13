@@ -191,12 +191,17 @@ void Subsystem::ApplyDraw(const ModelGraph& graph) {
   const DrawSettings settings = DrawSettings::Read(graph.source_path);
   draw_settings_[graph.source_path] = settings;
   std::vector<std::vector<const Mesh*>> lods;
+  auto& owners = lod_owners_[graph.source_path];
+  owners.clear();
   for (const DrawSettings::Lod& lod : settings.lods) {
     std::vector<const Mesh*>& meshes = lods.emplace_back();
     if (!lod.source.empty()) {
       for (const auto& [mesh, material] :
            ModelEntityFactory::Meshes(lod.source, root_))
         meshes.push_back(mesh);
+      // Kept past a reload of it, while this graph draws it
+      if (auto owner = ModelEntityFactory::Owner(lod.source, root_))
+        owners.push_back(std::move(owner));
       continue;
     }
     auto& generated = generated_lods_[graph.source_path + "#lod" +

@@ -14,15 +14,25 @@ namespace PCG {
 nlohmann::json WriteLSystem(const LSystemFile& file) {
   const Math::LSystem& s = file.system;
   nlohmann::json rules = nlohmann::json::array();
-  for (const Math::LSystemRule& rule : s.rules)
-    rules.push_back({{"symbol", std::string(1, rule.symbol)},
-                     {"successor", rule.successor},
-                     {"weight", rule.weight}});
+  for (const Math::LSystemRule& rule : s.rules) {
+    nlohmann::json& r = rules.emplace_back();
+    r = {{"symbol", std::string(1, rule.symbol)},
+         {"successor", rule.successor},
+         {"weight", rule.weight}};
+    if (!rule.parameters.empty())
+      r["parameters"] = rule.parameters;
+    if (!rule.condition.empty())
+      r["condition"] = rule.condition;
+  }
+  nlohmann::json constants = nlohmann::json::array();
+  for (const Math::LSystemConstant& constant : s.constants)
+    constants.push_back({{"name", constant.name}, {"value", constant.value}});
   nlohmann::json marks = nlohmann::json::array();
   for (const auto& [symbol, model] : file.mark_models)
     marks.push_back({{"symbol", std::string(1, symbol)}, {"model", model}});
   return {{"axiom", s.axiom},
           {"rules", rules},
+          {"constants", constants},
           {"iterations", s.iterations},
           {"angle", s.angle},
           {"angle_jitter", s.angle_jitter},
@@ -57,7 +67,13 @@ bool ReadLSystem(const nlohmann::json& in, LSystemFile& file,
     s.axiom = in.value("axiom", s.axiom);
     for (const nlohmann::json& r : in.value("rules", nlohmann::json::array()))
       s.rules.push_back({symbol(r), r.value("successor", std::string()),
-                         r.value("weight", 1.0f)});
+                         r.value("weight", 1.0f),
+                         r.value("parameters", std::string()),
+                         r.value("condition", std::string())});
+    for (const nlohmann::json& c :
+         in.value("constants", nlohmann::json::array()))
+      s.constants.push_back(
+          {c.value("name", std::string()), c.value("value", 0.0f)});
     s.iterations = in.value("iterations", s.iterations);
     s.angle = in.value("angle", s.angle);
     s.angle_jitter = in.value("angle_jitter", s.angle_jitter);
@@ -187,6 +203,7 @@ void LSystemPoints(const LSystemFile& file, const Math::LSystemShape& shape,
                  std::string(1, mark.symbol);
     point.position = glm::vec3(mark.transform[3]);
     point.rotation = glm::quat_cast(glm::mat3(mark.transform));
+    point.scale = glm::vec3(mark.size);
     point.attributes = {{"model", *mark_model},
                         {"symbol", std::string(1, mark.symbol)}};
   }

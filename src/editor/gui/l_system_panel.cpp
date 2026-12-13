@@ -84,7 +84,9 @@ bool LSystemPanel::DrawRules() {
       "Axiom", file_.system.axiom, "F",
       "The string it starts from. F: a branch; f: a gap; + -: turn; & ^: "
       "pitch; \\ /: roll; |: turn round; [ ]: a side branch; !: thinner; "
-      "': shorter; mark symbols: a mark");
+      "': shorter; mark symbols: a mark. A module may carry values, "
+      "A(1, 2): F(x) moves x, a turn turns x degrees, !(x) sets the radius, "
+      "'(x) the step, a mark's is its size");
   IMComponents::SectionTitle("Rules");
   if (file_.system.rules.empty())
     IMComponents::Label("No rules: the axiom is drawn as it is",
@@ -100,9 +102,18 @@ bool LSystemPanel::DrawRules() {
       rule.symbol = symbol[0];
       edited = true;
     }
+    edited |= IMComponents::InputText(
+        "Parameters", rule.parameters, "l, w",
+        "Names for the module's values (A(l, w)); it then rewrites only "
+        "modules with that many. Empty: any module of the symbol");
+    edited |= IMComponents::InputText(
+        "Condition", rule.condition, "l > 1",
+        "It applies only where this holds, from the parameters and "
+        "constants: + - * / ^ %, < <= > >= == !=, && ||. Empty: always");
     edited |= IMComponents::InputText("Becomes", rule.successor, "F[+F]F",
                                       "What each of the symbol turns into "
-                                      "every iteration");
+                                      "every iteration; values are "
+                                      "expressions, F(l*0.5)");
     edited |= IMComponents::Drag("Weight", rule.weight, 0.05f, 0.0f, 1000.0f,
                                  "%.2f",
                                  "With several rules for one symbol, how "
@@ -118,6 +129,29 @@ bool LSystemPanel::DrawRules() {
   }
   if (ImGui::Button(ICON_FA_PLUS " Add Rule")) {
     rules.push_back({'F', "F"});
+    edited = true;
+  }
+
+  IMComponents::SectionTitle("Constants");
+  auto& constants = file_.system.constants;
+  for (size_t i = 0; i < constants.size(); ++i) {
+    ImGui::PushID(static_cast<int>(1000 + i));
+    edited |= IMComponents::InputText(
+        "Name", constants[i].name, "r",
+        "Expressions anywhere (axiom, rules, conditions) may use it");
+    edited |= IMComponents::Drag("Value", constants[i].value, 0.01f, -1e6f,
+                                 1e6f, "%.3f", "Its value");
+    const bool remove = ImGui::SmallButton(ICON_FA_TRASH " Remove Constant");
+    ImGui::Separator();
+    ImGui::PopID();
+    if (remove) {
+      constants.erase(constants.begin() + i);
+      edited = true;
+      break;
+    }
+  }
+  if (ImGui::Button(ICON_FA_PLUS " Add Constant")) {
+    constants.push_back({"c", 1.0f});
     edited = true;
   }
   return edited;
@@ -239,6 +273,7 @@ bool LSystemPanel::DrawMarks() {
 
 void LSystemPanel::Regrow() {
   preview_stale_ = false;
+  reloads_ = ModelEntityFactory::Reloads();
   preview_error_.clear();
   item_.meshes.clear();
   tubes_.reset();
@@ -269,7 +304,8 @@ void LSystemPanel::Regrow() {
 
 void LSystemPanel::DrawPreview() {
   IMComponents::SectionTitle("Preview");
-  if (preview_stale_)
+  if (preview_stale_ ||
+      reloads_ != ModelEntityFactory::Reloads())
     Regrow();
   if (!preview_error_.empty()) {
     IMComponents::HelpBox(preview_error_, IMComponents::Message::Warning);

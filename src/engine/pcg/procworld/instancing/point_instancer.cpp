@@ -401,8 +401,12 @@ bool PointInstancer::Make(ECS& ecs, Entity source, Build& build,
     if (plan.descriptor.empty() && plan.voxel.empty() && !plan.animated &&
         !placement.entity) {
       auto [it, added] = build.meshes.try_emplace(id);
-      if (added)
+      if (added) {
         it->second = ModelEntityFactory::Meshes(id, build.root);
+        // Its model kept while these instances draw it, past a reload
+        if (auto owner = ModelEntityFactory::Owner(id, build.root))
+          build.owned.push_back(std::move(owner));
+      }
       if (it->second.empty()) {
         miss(id);
         continue;

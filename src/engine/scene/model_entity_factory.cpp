@@ -17,11 +17,36 @@
 
 static constexpr const char* primitive_prefix = "primitive:";
 
-// ponytail: models are never evicted, add refcounting when scenes get
-// swapped often
+// TODO: models are only dropped when reloaded; drop unused ones when scenes
+// get swapped often
 static std::unordered_map<std::string, std::shared_ptr<Model>>& _Models() {
   static std::unordered_map<std::string, std::shared_ptr<Model>> cache;
   return cache;
+}
+
+// Model materials registered once and shared by their renderers, by address
+static std::unordered_map<const void*, MaterialHandle>& _Registered() {
+  static std::unordered_map<const void*, MaterialHandle> registered;
+  return registered;
+}
+
+// Models dropped by ReloadModel that something may still draw, with their
+// registered materials: unregistered once the model is gone
+struct _Dropped {
+  std::weak_ptr<Model> model;
+  std::vector<MaterialHandle> materials;
+};
+static std::vector<_Dropped>& _DroppedModels() {
+  static std::vector<_Dropped> dropped;
+  return dropped;
+}
+
+static uint64_t reloads = 0;
+
+// Whether `other` is `key`'s own LOD model ("<key>#lod<detail>")
+static bool _IsLodOf(const std::string& other, const std::string& key) {
+  return other.size() > key.size() && other.starts_with(key) &&
+         other.compare(key.size(), 4, "#lod") == 0;
 }
 
 static const Model* _LoadModel(const std::string& source,
@@ -122,9 +147,10 @@ static bool _Bind(MeshRendererComponent& renderer,
   if (!renderer.mesh_)
     return false;
 
-  // Registered once per model material and shared by its renderers (models
-  // stay cached, so the addresses do too)
-  static std::unordered_map<const void*, MaterialHandle> registered;
+  // Registered once per model material and shared by its renderers (a
+  // reloaded model's are forgotten before it can be freed, so an address
+  // reused by another model starts afresh)
+  auto& registered = _Registered();
   const auto& materials = model->GetMaterials();
   const uint32_t material_index = renderer.mesh_->MaterialIndex();
   renderer.material_ = INVALID_MATERIAL;
@@ -223,15 +249,23 @@ void ModelEntityFactory::ReloadModel(ECS& ecs, const std::string& source,
            (other.size() > key.size() + 1 && other.starts_with(key) &&
             other[key.size()] == '#');
   };
-  // TODO: free a replaced model once nothing draws its meshes; kept for the
-  // instances still made from it
-  static std::vector<std::shared_ptr<Model>> replaced;
+  // Dropped from the cache: freed once the last Owner() of it goes (the
+  // instances made from it), at once when there's none
+  auto& registered = _Registered();
   for (auto it = _Models().begin(); it != _Models().end();) {
     if (!matches(it->first)) {
       ++it;
       continue;
     }
-    replaced.push_back(std::move(it->second));
+    if (it->second) {
+      _Dropped& dropped = _DroppedModels().emplace_back();
+      dropped.model = it->second;
+      for (const auto& material : it->second->GetMaterials())
+        if (auto found = registered.find(&material); found != registered.end()) {
+          dropped.materials.push_back(found->second);
+          registered.erase(found);
+        }
+    }
     Content::MeshCache::Instance().Evict(it->first);
     Content::MaterialCache::Instance().Evict(it->first);
     it = _Models().erase(it);
@@ -244,6 +278,35 @@ void ModelEntityFactory::ReloadModel(ECS& ecs, const std::string& source,
         matches(ModelKey(renderer.source_, root)))
       renderer.mesh_ = nullptr;
   BindMeshRenderers(ecs, root);
+  ++reloads;
+  ReleaseDropped();
+}
+
+void ModelEntityFactory::ReleaseDropped() {
+  auto& dropped = _DroppedModels();
+  std::erase_if(dropped, [](const _Dropped& model) {
+    if (!model.model.expired())
+      return false;
+    for (const MaterialHandle material : model.materials)
+      MaterialRegistry::Instance().Unregister(material);
+    return true;
+  });
+}
+
+uint64_t ModelEntityFactory::Reloads() { return reloads; }
+
+std::shared_ptr<const void> ModelEntityFactory::Owner(
+    const std::string& source, const std::filesystem::path& root) {
+  if (source.rfind(primitive_prefix, 0) == 0)
+    return nullptr;
+  const std::string key = ModelKey(source, root);
+  auto owned = std::make_shared<std::vector<std::shared_ptr<Model>>>();
+  for (const auto& [other, model] : _Models())
+    if (model && (other == key || _IsLodOf(other, key)))
+      owned->push_back(model);
+  if (owned->empty())
+    return nullptr;
+  return owned;
 }
 
 void ModelEntityFactory::AttachPrimitive(ECS& ecs, Entity entity,

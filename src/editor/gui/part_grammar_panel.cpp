@@ -421,6 +421,7 @@ PCG::PartGrammarFile PartGrammarPanel::Grown() {
 
 void PartGrammarPanel::Regrow() {
   preview_stale_ = false;
+  reloads_ = ModelEntityFactory::Reloads();
   preview_error_.clear();
   item_.meshes.clear();
   if (!Math::GrowParts(Grown().grammar, preview_seed_, preview_,
@@ -453,7 +454,8 @@ void PartGrammarPanel::DrawPreview() {
     ++preview_seed_;
     changed = true;
   }
-  if (changed || preview_stale_)
+  if (changed || preview_stale_ ||
+      reloads_ != ModelEntityFactory::Reloads())
     Regrow();
   if (!preview_error_.empty()) {
     IMComponents::HelpBox(preview_error_, IMComponents::Message::Warning);

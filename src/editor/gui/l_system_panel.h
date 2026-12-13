@@ -49,6 +49,7 @@ private:
   // The grown plant, and what the view draws of it
   void Regrow();
   bool preview_stale_ = true;
+  uint64_t reloads_ = 0;  // ModelEntityFactory::Reloads() it was grown at
   Math::LSystemShape preview_;
   std::string preview_error_;
   std::unique_ptr<Mesh> tubes_;

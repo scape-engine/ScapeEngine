@@ -208,6 +208,9 @@ private:
   // Generated LOD meshes, by source model and detail (ApplyDraw)
   std::unordered_map<std::string, std::vector<std::unique_ptr<Mesh>>>
       generated_lods_;
+  // The LOD models ApplyDraw took from files, kept by source model
+  std::unordered_map<std::string, std::vector<std::shared_ptr<const void>>>
+      lod_owners_;
   // The draw settings ApplyDraw gave each source model, for Deformed
   std::unordered_map<std::string, DrawSettings> draw_settings_;
   // Deformed's, by archetype, seed and merge; swept of expired ones as it

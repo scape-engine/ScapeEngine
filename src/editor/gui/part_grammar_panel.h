@@ -62,6 +62,7 @@ private:
   void Regrow();
   uint64_t preview_seed_ = 1;
   bool preview_stale_ = true;
+  uint64_t reloads_ = 0;  // ModelEntityFactory::Reloads() it was grown at
   std::vector<Math::PartPlacement> preview_;
   std::string preview_error_;
   MeshListInspectable item_;

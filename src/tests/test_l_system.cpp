@@ -83,6 +83,63 @@ void TestLSystem() {
   assert(std::abs(glm::length(shape.segments[1].end - shape.segments[1].start) -
                   0.9f) < 1e-5f);
 
+  // Parametric: values carried and computed, conditions pick the rule
+  {
+    LSystem p;
+    p.axiom = "A(1)";
+    p.iterations = 4;
+    p.rules = {{'A', "F(x) A(x*2)", 1.0f, "x", "x < 4"},
+               {'A', "B(x+c)", 1.0f, "x", "x >= 4"}};
+    p.constants = {{"c", 0.5f}};
+    std::string error;
+    LSystemShape grown;
+    assert(GrowLSystem(p, 1, grown, error));
+    assert(grown.symbols == "F(1)F(2)B(4.5)");
+    assert(grown.segments.size() == 2);
+    assert(_Near(grown.segments[1].end, {0, 3, 0}));  // moved 1 + 2
+    // Precedence, brackets, power, && ||, unary minus, spaces
+    p.axiom = "A( 2 )";
+    p.iterations = 1;
+    p.rules = {{'A', "X(-x + 3 * 2 ^ 2, (x + 1) * 2, x % 3, "
+                     "x > 1 && x < 3 || 0, x == 2 && !(x != 2) )",
+                1.0f, "x", ""}};
+    assert(!GrowLSystem(p, 1, grown, error));  // ! is no operator
+    p.rules[0].successor =
+        "X(-x + 3 * 2 ^ 2, (x + 1) * 2, x % 3, x > 1 && x < 3 || 0)";
+    assert(GrowLSystem(p, 1, grown, error));
+    assert(grown.symbols == "X(10,6,2,1)");
+    // A rule with parameters skips modules with another count; one
+    // without them takes any
+    p.axiom = "A A(1) A(1,2)";
+    p.rules = {{'A', "B", 1.0f, "x, y", ""}};
+    assert(GrowLSystem(p, 1, grown, error));
+    assert(grown.symbols == "AA(1)B");
+    p.rules = {{'A', "B", 1.0f, "", ""}};
+    assert(GrowLSystem(p, 1, grown, error));
+    assert(grown.symbols == "BBB");
+    // The turtle reads values: turns in degrees, radius and step set, size
+    p.axiom = "!(0.5) +(90) F(2) '(3) F L(0.25)";
+    p.iterations = 0;
+    p.marks = "L";
+    assert(GrowLSystem(p, 1, grown, error));
+    assert(_Near(grown.segments[0].end, {-2, 0, 0}));
+    assert(_Near(grown.segments[1].end, {-5, 0, 0}));
+    assert(std::abs(grown.segments[0].radius - 0.5f) < 1e-6f);
+    assert(grown.marks.size() == 1 && grown.marks[0].size == 0.25f);
+    // Wrong names and brackets say where
+    p.axiom = "A(y)";
+    assert(!GrowLSystem(p, 1, grown, error));
+    assert(error.find("axiom") != std::string::npos &&
+           error.find("\"y\"") != std::string::npos);
+    p.axiom = "A(1";
+    assert(!GrowLSystem(p, 1, grown, error));
+    p.axiom = "A(1)";
+    p.iterations = 1;
+    p.rules = {{'A', "B(z)", 1.0f, "x", ""}};
+    assert(!GrowLSystem(p, 1, grown, error));
+    assert(error.find("rule for A") != std::string::npos);
+  }
+
   // Taper: each F narrows by it and the next starts there
   turtle.axiom = "FF";
   turtle.taper = 0.5f;
@@ -174,6 +231,18 @@ void TestLSystem() {
   PCG::LSystemFile read;
   assert(PCG::ReadLSystem(PCG::WriteLSystem(file), read, error));
   assert(PCG::WriteLSystem(read) == PCG::WriteLSystem(file));
+  {
+    PCG::LSystemFile valued = file;
+    valued.system.rules.push_back({'A', "F(x)A(x+k)", 2.0f, "x", "x < 3"});
+    valued.system.constants = {{"k", 0.5f}};
+    PCG::LSystemFile back;
+    assert(PCG::ReadLSystem(PCG::WriteLSystem(valued), back, error));
+    assert(back.system.rules.back().parameters == "x" &&
+           back.system.rules.back().condition == "x < 3" &&
+           back.system.constants.size() == 1 &&
+           back.system.constants[0].value == 0.5f);
+    assert(PCG::WriteLSystem(back) == PCG::WriteLSystem(valued));
+  }
   assert(read.system.rules[3].symbol == 'X' && read.mark_models[0].first == 'L');
   assert(!PCG::ReadLSystem(nlohmann::json::object(), read, error));
 

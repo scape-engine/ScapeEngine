@@ -1,7 +1,11 @@
 #include "l_system.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -40,65 +44,408 @@ void _Turn(glm::vec3& a, glm::vec3& b, float angle) {
   a = turned;
 }
 
+// An expression compiled to a tree in a flat list; variables by index
+// (a rule's parameters, then the constants)
+class Expression {
+public:
+  // `names`: the variables it may read, by index. Empty `error`: compiled
+  bool Compile(const std::string& text, const std::vector<std::string>& names,
+               std::string& error) {
+    text_ = &text;
+    names_ = &names;
+    at_ = 0;
+    nodes_.clear();
+    error_.clear();
+    root_ = Or();
+    _Skip();
+    if (error_.empty() && at_ < text.size())
+      error_ = "Unexpected \"" + text.substr(at_, 1) + "\"";
+    if (!error_.empty()) {
+      error = "\"" + text + "\": " + error_;
+      return false;
+    }
+    return true;
+  }
+
+  float Evaluate(const float* variables) const {
+    return _Eval(root_, variables);
+  }
+
+private:
+  enum class Op { Number, Variable, Add, Sub, Mul, Div, Mod, Pow, Neg, Less,
+                  LessEqual, Greater, GreaterEqual, Equal, NotEqual, And, Or };
+  struct Node {
+    Op op = Op::Number;
+    float value = 0.0f;
+    int a = -1, b = -1;  // operands; Variable: a is the index
+  };
+
+  float _Eval(int n, const float* v) const {
+    const Node& node = nodes_[n];
+    const auto a = [&] { return _Eval(node.a, v); };
+    const auto b = [&] { return _Eval(node.b, v); };
+    switch (node.op) {
+      case Op::Number: return node.value;
+      case Op::Variable: return v[node.a];
+      case Op::Add: return a() + b();
+      case Op::Sub: return a() - b();
+      case Op::Mul: return a() * b();
+      case Op::Div: return a() / b();
+      case Op::Mod: return std::fmod(a(), b());
+      case Op::Pow: return std::pow(a(), b());
+      case Op::Neg: return -a();
+      case Op::Less: return a() < b();
+      case Op::LessEqual: return a() <= b();
+      case Op::Greater: return a() > b();
+      case Op::GreaterEqual: return a() >= b();
+      case Op::Equal: return a() == b();
+      case Op::NotEqual: return a() != b();
+      case Op::And: return a() != 0.0f && b() != 0.0f;
+      case Op::Or: return a() != 0.0f || b() != 0.0f;
+    }
+    return 0.0f;
+  }
+
+  int _Add(Op op, int a = -1, int b = -1, float value = 0.0f) {
+    nodes_.push_back({op, value, a, b});
+    return static_cast<int>(nodes_.size()) - 1;
+  }
+  void _Skip() {
+    while (at_ < text_->size() && std::isspace(
+                                      static_cast<unsigned char>((*text_)[at_])))
+      ++at_;
+  }
+  // Takes `token` if it's next
+  bool _Take(const char* token) {
+    _Skip();
+    const size_t n = std::strlen(token);
+    if (text_->compare(at_, n, token) != 0)
+      return false;
+    at_ += n;
+    return true;
+  }
+
+  int Or() {
+    int left = And();
+    while (error_.empty() && _Take("||"))
+      left = _Add(Op::Or, left, And());
+    return left;
+  }
+  int And() {
+    int left = Compare();
+    while (error_.empty() && _Take("&&"))
+      left = _Add(Op::And, left, Compare());
+    return left;
+  }
+  int Compare() {
+    const int left = Sum();
+    static const std::pair<const char*, Op> ops[] = {
+        {"<=", Op::LessEqual}, {">=", Op::GreaterEqual}, {"==", Op::Equal},
+        {"!=", Op::NotEqual},  {"<", Op::Less},          {">", Op::Greater}};
+    for (const auto& [token, op] : ops)
+      if (error_.empty() && _Take(token))
+        return _Add(op, left, Sum());
+    return left;
+  }
+  int Sum() {
+    int left = Product();
+    while (error_.empty()) {
+      if (_Take("+"))
+        left = _Add(Op::Add, left, Product());
+      else if (_Take("-"))
+        left = _Add(Op::Sub, left, Product());
+      else
+        break;
+    }
+    return left;
+  }
+  int Product() {
+    int left = Unary();
+    while (error_.empty()) {
+      if (_Take("*"))
+        left = _Add(Op::Mul, left, Unary());
+      else if (_Take("/"))
+        left = _Add(Op::Div, left, Unary());
+      else if (_Take("%"))
+        left = _Add(Op::Mod, left, Unary());
+      else
+        break;
+    }
+    return left;
+  }
+  int Unary() {
+    if (_Take("-"))
+      return _Add(Op::Neg, Unary());
+    if (_Take("+"))
+      return Unary();
+    const int base = Atom();
+    if (error_.empty() && _Take("^"))
+      return _Add(Op::Pow, base, Unary());
+    return base;
+  }
+  int Atom() {
+    _Skip();
+    if (!error_.empty())
+      return 0;
+    if (_Take("(")) {
+      const int inner = Or();
+      if (error_.empty() && !_Take(")"))
+        error_ = "A ( isn't closed";
+      return inner;
+    }
+    const char* begin = text_->c_str() + at_;
+    if (at_ < text_->size() &&
+        (std::isdigit(static_cast<unsigned char>(*begin)) || *begin == '.')) {
+      char* end = nullptr;
+      const float value = std::strtof(begin, &end);
+      at_ += end - begin;
+      return _Add(Op::Number, -1, -1, value);
+    }
+    size_t end = at_;
+    while (end < text_->size() &&
+           (std::isalnum(static_cast<unsigned char>((*text_)[end])) ||
+            (*text_)[end] == '_'))
+      ++end;
+    if (end == at_ ||
+        std::isdigit(static_cast<unsigned char>((*text_)[at_]))) {
+      error_ = at_ < text_->size() ? "Unexpected \"" + text_->substr(at_, 1) +
+                                         "\""
+                                   : "It ends too soon";
+      return 0;
+    }
+    const std::string name = text_->substr(at_, end - at_);
+    at_ = end;
+    for (size_t i = 0; i < names_->size(); ++i)
+      if ((*names_)[i] == name)
+        return _Add(Op::Variable, static_cast<int>(i));
+    error_ = "\"" + name + "\" is neither a parameter nor a constant";
+    return 0;
+  }
+
+  const std::string* text_ = nullptr;
+  const std::vector<std::string>* names_ = nullptr;
+  size_t at_ = 0;
+  std::string error_;
+  std::vector<Node> nodes_;
+  int root_ = 0;
+};
+
+// A module string compiled: each module's symbol and its value expressions
+struct ModuleTemplate {
+  char symbol = 0;
+  std::vector<Expression> values;
+};
+
+// Splits "A(x, y) B [C(1)]" into modules; their values compiled over `names`
+bool _CompileModules(const std::string& text,
+                     const std::vector<std::string>& names,
+                     std::vector<ModuleTemplate>& modules,
+                     std::string& error) {
+  modules.clear();
+  for (size_t i = 0; i < text.size();) {
+    if (std::isspace(static_cast<unsigned char>(text[i]))) {
+      ++i;
+      continue;
+    }
+    ModuleTemplate& module = modules.emplace_back();
+    module.symbol = text[i++];
+    if (i >= text.size() || text[i] != '(')
+      continue;
+    // Its values, split at commas outside brackets
+    size_t depth = 1, from = ++i;
+    for (; i < text.size() && depth > 0; ++i) {
+      const char c = text[i];
+      if (c == '(')
+        ++depth;
+      else if ((c == ')' && --depth == 0) || (c == ',' && depth == 1)) {
+        if (!module.values.emplace_back().Compile(text.substr(from, i - from),
+                                                  names, error))
+          return false;
+        from = i + 1;
+      }
+    }
+    if (depth > 0) {
+      error = "\"" + text + "\": a ( isn't closed";
+      return false;
+    }
+  }
+  return true;
+}
+
+// Rewritten modules in flat lists: module i is symbols[i] with values
+// [first[i], first[i + 1])
+struct Modules {
+  std::string symbols;
+  std::vector<uint32_t> first{0};
+  std::vector<float> values;
+
+  size_t Count(size_t i) const { return first[i + 1] - first[i]; }
+  void Add(char symbol) {
+    symbols += symbol;
+    first.push_back(static_cast<uint32_t>(values.size()));
+  }
+};
+
+// Splits "l, w" into names
+std::vector<std::string> _Names(const std::string& list) {
+  std::vector<std::string> names;
+  std::string name;
+  for (const char c : list + ",") {
+    if (c == ',') {
+      if (!name.empty())
+        names.push_back(name);
+      name.clear();
+    } else if (!std::isspace(static_cast<unsigned char>(c))) {
+      name += c;
+    }
+  }
+  return names;
+}
+
+std::string _Written(const Modules& modules) {
+  std::string text;
+  char number[32];
+  for (size_t i = 0; i < modules.symbols.size(); ++i) {
+    text += modules.symbols[i];
+    for (size_t k = 0; k < modules.Count(i); ++k) {
+      std::snprintf(number, sizeof(number), "%g",
+                    modules.values[modules.first[i] + k]);
+      text += (k == 0 ? "(" : ",") + std::string(number);
+    }
+    if (modules.Count(i) > 0)
+      text += ')';
+  }
+  return text;
+}
+
 }  // namespace
 
 bool GrowLSystem(const LSystem& system, uint64_t seed, LSystemShape& shape,
                  std::string& error) {
   Random random{seed};
   shape = {};
-  std::string symbols = system.axiom;
-  std::vector<const LSystemRule*> matches;
+  // Compiled: names are a rule's parameters then the constants
+  std::vector<std::string> constant_names;
+  std::vector<float> variables;
+  for (const LSystemConstant& constant : system.constants) {
+    constant_names.push_back(constant.name);
+    variables.push_back(constant.value);
+  }
+  struct Compiled {
+    const LSystemRule* rule;
+    size_t parameters;  // 0: any module of its symbol
+    bool conditional;
+    Expression condition;
+    std::vector<ModuleTemplate> successor;
+  };
+  std::vector<Compiled> rules;
+  for (const LSystemRule& rule : system.rules) {
+    if (rule.weight <= 0.0f)
+      continue;
+    std::vector<std::string> names = _Names(rule.parameters);
+    const size_t parameters = names.size();
+    names.insert(names.end(), constant_names.begin(), constant_names.end());
+    Compiled& compiled = rules.emplace_back();
+    compiled.rule = &rule;
+    compiled.parameters = parameters;
+    compiled.conditional = !rule.condition.empty();
+    std::string why;
+    if ((compiled.conditional &&
+         !compiled.condition.Compile(rule.condition, names, why)) ||
+        !_CompileModules(rule.successor, names, compiled.successor, why)) {
+      error = std::string("The rule for ") + rule.symbol + ": " + why;
+      return false;
+    }
+  }
+  Modules modules;
+  {
+    std::vector<ModuleTemplate> axiom;
+    if (!_CompileModules(system.axiom, constant_names, axiom, error)) {
+      error = "The axiom: " + error;
+      return false;
+    }
+    for (const ModuleTemplate& module : axiom) {
+      for (const Expression& value : module.values)
+        modules.values.push_back(value.Evaluate(variables.data()));
+      modules.Add(module.symbol);
+    }
+  }
+
+  std::vector<const Compiled*> matches;
+  std::vector<float> scope;  // a module's values, then the constants
   for (int i = 0; i < system.iterations; ++i) {
-    std::string next;
-    next.reserve(symbols.size() * 2);
-    for (const char symbol : symbols) {
+    Modules next;
+    next.symbols.reserve(modules.symbols.size() * 2);
+    for (size_t m = 0; m < modules.symbols.size(); ++m) {
+      const char symbol = modules.symbols[m];
+      const size_t count = modules.Count(m);
+      const float* values = modules.values.data() + modules.first[m];
       matches.clear();
       float total = 0.0f;
-      for (const LSystemRule& rule : system.rules)
-        if (rule.symbol == symbol && rule.weight > 0.0f) {
-          matches.push_back(&rule);
-          total += rule.weight;
-        }
+      for (const Compiled& rule : rules) {
+        if (rule.rule->symbol != symbol ||
+            (rule.parameters > 0 && rule.parameters != count))
+          continue;
+        scope.assign(values, values + rule.parameters);
+        scope.insert(scope.end(), variables.begin(), variables.end());
+        if (rule.conditional && rule.condition.Evaluate(scope.data()) == 0.0f)
+          continue;
+        matches.push_back(&rule);
+        total += rule.rule->weight;
+      }
       if (matches.empty()) {
-        next += symbol;
+        next.values.insert(next.values.end(), values, values + count);
+        next.Add(symbol);
       } else {
-        const LSystemRule* chosen = matches.back();
+        const Compiled* chosen = matches.back();
         if (matches.size() > 1) {
           float pick = static_cast<float>(random.Uniform()) * total;
-          for (const LSystemRule* rule : matches)
-            if ((pick -= rule->weight) < 0.0f) {
+          for (const Compiled* rule : matches)
+            if ((pick -= rule->rule->weight) < 0.0f) {
               chosen = rule;
               break;
             }
         }
-        next += chosen->successor;
+        scope.assign(values, values + chosen->parameters);
+        scope.insert(scope.end(), variables.begin(), variables.end());
+        for (const ModuleTemplate& module : chosen->successor) {
+          for (const Expression& value : module.values)
+            next.values.push_back(value.Evaluate(scope.data()));
+          next.Add(module.symbol);
+        }
       }
-      if (static_cast<int>(next.size()) > system.max_symbols) {
+      if (static_cast<int>(next.symbols.size()) > system.max_symbols) {
         error = "The string passes " + std::to_string(system.max_symbols) +
                 " symbols at iteration " + std::to_string(i + 1) +
                 "; fewer iterations or shorter rules";
         return false;
       }
     }
-    symbols = std::move(next);
+    modules = std::move(next);
   }
 
   const float angle = glm::radians(system.angle);
   const float jitter = glm::radians(system.angle_jitter);
-  const auto turn = [&] {
-    return angle + (jitter > 0.0f
-                        ? jitter * static_cast<float>(random.Uniform() * 2 - 1)
-                        : 0.0f);
-  };
   Turtle turtle;
   turtle.radius = system.radius;
   turtle.step = system.step;
   std::vector<Turtle> stack;
-  for (const char symbol : symbols) {
+  for (size_t m = 0; m < modules.symbols.size(); ++m) {
+    const char symbol = modules.symbols[m];
+    // Its value, if it has one
+    const bool valued = modules.Count(m) > 0;
+    const float value = valued ? modules.values[modules.first[m]] : 0.0f;
+    const auto turn = [&] {
+      const float by = valued ? glm::radians(value) : angle;
+      return by + (jitter > 0.0f
+                       ? jitter * static_cast<float>(random.Uniform() * 2 - 1)
+                       : 0.0f);
+    };
     switch (symbol) {
       case 'F':
       case 'f': {
-        const glm::vec3 end = turtle.position + turtle.heading * turtle.step;
+        const glm::vec3 end =
+            turtle.position + turtle.heading * (valued ? value : turtle.step);
         if (symbol == 'F') {
           const float end_radius = turtle.radius * system.taper;
           shape.segments.push_back(
@@ -127,8 +474,12 @@ bool GrowLSystem(const LSystem& system, uint64_t seed, LSystemShape& shape,
       case '\\': _Turn(turtle.left, turtle.up, turn()); break;
       case '/': _Turn(turtle.left, turtle.up, -turn()); break;
       case '|': _Turn(turtle.heading, turtle.left, glm::pi<float>()); break;
-      case '!': turtle.radius *= system.radius_scale; break;
-      case '\'': turtle.step *= system.step_scale; break;
+      case '!':
+        turtle.radius = valued ? value : turtle.radius * system.radius_scale;
+        break;
+      case '\'':
+        turtle.step = valued ? value : turtle.step * system.step_scale;
+        break;
       case '[':
         stack.push_back(turtle);
         ++turtle.depth;
@@ -146,6 +497,7 @@ bool GrowLSystem(const LSystem& system, uint64_t seed, LSystemShape& shape,
           TurtleMark& mark = shape.marks.emplace_back();
           mark.symbol = symbol;
           mark.radius = turtle.radius;
+          mark.size = valued ? value : 1.0f;
           mark.transform = glm::mat4(glm::vec4(-turtle.left, 0.0f),
                                      glm::vec4(turtle.heading, 0.0f),
                                      glm::vec4(turtle.up, 0.0f),
@@ -153,7 +505,7 @@ bool GrowLSystem(const LSystem& system, uint64_t seed, LSystemShape& shape,
         }
     }
   }
-  shape.symbols = std::move(symbols);
+  shape.symbols = _Written(modules);
   return true;
 }
 

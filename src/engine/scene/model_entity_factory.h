@@ -8,6 +8,7 @@
 #define MODEL_ENTITY_FACTORY_H
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,12 +47,24 @@ public:
   static void ReloadDrawSettings(const std::string& source,
                                  const std::filesystem::path& root);
 
+  // Keeps a source's loaded model (and its LOD models) alive while held:
+  // what keeps Meshes() pointers past a ReloadModel, until made again.
+  // Null for a primitive or a model not loaded
+  static std::shared_ptr<const void> Owner(const std::string& source,
+                                           const std::filesystem::path& root);
+
   // Loads a source's model and its variants again (its file changed, an
-  // L-system saved): their
-  // mesh renderers in `ecs` take the new meshes; draws made from the old
-  // ones (instances) keep them until they are made again
+  // L-system saved): their mesh renderers in `ecs` take the new meshes. The
+  // old models are freed once no Owner() holds them (the instances made
+  // from them, until they are made again); Meshes() pointers held without
+  // an owner go stale, so such holders look again when Reloads() changes
   static void ReloadModel(ECS& ecs, const std::string& source,
                           const std::filesystem::path& root);
+  // How many reloads there have been
+  static uint64_t Reloads();
+  // Unregisters the materials of dropped models now freed (each reload
+  // does it too)
+  static void ReleaseDropped();
 
   // Resolves the mesh and material of every mesh renderer that has a source
   // but no mesh
