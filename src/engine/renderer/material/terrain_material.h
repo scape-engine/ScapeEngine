@@ -23,8 +23,10 @@ struct TerrainMaterialData {
   // place of tile_images; empty: tile_images
   std::string tile_array;
   // A texture array whose layer i is tile i's normal image (tangent space,
-  // red along the image's u, green along v); empty or a missing layer: flat
+  // red along the image's u, green along v), in place of
+  // tile_normal_images; empty or a missing layer: flat
   std::string tile_normal_array;
+  std::array<std::string, tile_count> tile_normal_images{};
   // Metres a tile image repeats over
   float tile_repeat = 24.0f;
   // How much the normal images tilt the normal (0: not read); green_down:
@@ -32,12 +34,16 @@ struct TerrainMaterialData {
   float normal_strength = 1.0f;
   bool green_down = false;
   // Far away the far images show instead, faded in between far_start and
-  // far_end metres from the viewer. Their colours (tile_far_array; empty:
-  // the near ones) and normals (tile_far_normal_array; empty: the near ones)
-  // repeat over far_repeat metres; a missing layer is the near one
+  // far_end metres from the viewer. Their colours (tile_far_array, else
+  // tile_far_images) and normals (tile_far_normal_array, else
+  // tile_far_normal_images) repeat over far_repeat metres; none given: the
+  // near ones; a missing colour layer is the near one, a missing normal
+  // layer flat. Seen from space (FarTerrainMaterial) the far ones show too
   bool far_tiles = false;
   std::string tile_far_array;
+  std::array<std::string, tile_count> tile_far_images{};
   std::string tile_far_normal_array;
+  std::array<std::string, tile_count> tile_far_normal_images{};
   float far_repeat = 96.0f;
   float far_start = 40.0f;
   float far_end = 120.0f;

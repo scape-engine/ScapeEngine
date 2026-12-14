@@ -320,6 +320,7 @@ void TestTextureArray() {
     far.width = far.height = 4;
     far.layers = {"test_texture_array/b.png"};
     assert(Content::SaveTextureArray(folder / "far.texarray", far, error));
+    from_array.far_tiles = true;
     from_array.tile_far_array = "test_texture_array/far.texarray";
     from_array.tile_normal_array = "test_texture_array/far.texarray";
     TerrainTileImages z = TerrainMaterial::LoadTileImages(from_array, root,
@@ -336,8 +337,26 @@ void TestTextureArray() {
     TerrainTileImages w = TerrainMaterial::LoadTileImages(from_array, root,
                                                           error);
     assert(bgfx::isValid(w.normals) && bgfx::isValid(w.far_normals));
+    // Each tile's own files, of two sizes (the second resized to the first)
+    TerrainMaterialData own = loose;
+    own.far_tiles = true;
+    own.tile_far_images[0] = "test_texture_array/b.png";
+    own.tile_far_images[2] = "test_texture_array/a.png";
+    own.tile_normal_images[1] = "test_texture_array/a.png";
+    TerrainTileImages v = TerrainMaterial::LoadTileImages(own, root, error);
+    assert(error.empty());
+    assert(bgfx::isValid(v.far) && bgfx::isValid(v.normals) &&
+           !bgfx::isValid(v.far_normals));
+    assert(std::abs(v.far_average[0].x - 2.0f / 3.0f) < 1e-4f &&
+           v.far_average[2] == v.average[0]);  // a.png, green
+    // Far Tiles off: no far images loaded
+    own.far_tiles = false;
+    TerrainTileImages u = TerrainMaterial::LoadTileImages(own, root, error);
+    assert(!bgfx::isValid(u.far) && u.far_average == u.average);
     z.Destroy();
     w.Destroy();
+    v.Destroy();
+    u.Destroy();
     assert(!bgfx::isValid(z.texture) && !bgfx::isValid(z.far));
   }
   bgfx::shutdown();

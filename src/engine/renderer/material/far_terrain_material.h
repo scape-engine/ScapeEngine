@@ -4,6 +4,7 @@
 #include <glm/glm.hpp>
 
 #include "engine/renderer/material/material.h"
+#include "engine/renderer/material/terrain_material.h"
 
 // What a terrain seen from far looks like: its land from the tiles of its
 // TerrainMaterial, bumped by a normal map and a noise map, and its liquid
@@ -33,6 +34,9 @@ struct FarTerrainMaterialData {
   float noise_roughness = 0.3f;
   // How far the liquid's normal goes back to the sphere's (0..1)
   float liquid_flatten = 0.9f;
+  // The tile's normal image (its far one with Far Tiles), when it has one,
+  // in place of the normal map
+  bool tile_normals = true;
 
   bool operator==(const FarTerrainMaterialData&) const = default;
 };
@@ -45,13 +49,15 @@ struct FarTerrainMaterialData {
 // (RG slope, A roughness) reoriented onto the sphere, plus the noise map's
 // slope (RG; A takes off roughness), both registry textures; either missing
 // is left out. The tile textures are a TerrainMaterial's
-// (TerrainMaterial::CreateTileConstants, LoadTileImages); their owner keeps
-// them until the material goes
+// (TerrainMaterial::CreateTileConstants, LoadTileImages; `tiles` its data):
+// the far ones when it has Far Tiles. Their owner keeps them until the
+// material goes
 class FarTerrainMaterial {
 public:
   static Material Build(const FarTerrainMaterialData& data,
+                        const TerrainMaterialData& tiles,
                         bgfx::TextureHandle tile_constants,
-                        bgfx::TextureHandle tile_images,
+                        const TerrainTileImages& images,
                         TextureId height_cube, TextureId normal_map,
                         TextureId noise_map);
 };

@@ -47,7 +47,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     blend, order, far_side, hdr_layer)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
     FarTerrainMaterialData, liquid_roughness, tile, near_size, far_size, bump,
-    noise_scale, noise_strength, noise_roughness, liquid_flatten)
+    noise_scale, noise_strength, noise_roughness, liquid_flatten,
+    tile_normals)
 namespace Worldgen {
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Colour, r, g, b, a)
 // By hand: the macro's defaults can't read an array (gradient_speed)
@@ -131,6 +132,9 @@ static nlohmann::json _WriteLook(const TerrainMaterialData& look) {
           {"tile_images", look.tile_images},
           {"tile_array", look.tile_array},
           {"tile_normal_array", look.tile_normal_array},
+          {"tile_normal_images", look.tile_normal_images},
+          {"tile_far_images", look.tile_far_images},
+          {"tile_far_normal_images", look.tile_far_normal_images},
           {"tile_repeat", look.tile_repeat},
           {"normal_strength", look.normal_strength},
           {"green_down", look.green_down},
@@ -163,6 +167,9 @@ static void _ReadLook(const nlohmann::json& in, TerrainMaterialData& look) {
         list->at(i).get_to(values[i]);
   };
   read_tiles("tile_images", look.tile_images);
+  read_tiles("tile_normal_images", look.tile_normal_images);
+  read_tiles("tile_far_images", look.tile_far_images);
+  read_tiles("tile_far_normal_images", look.tile_far_normal_images);
   look.tile_array = it->value("tile_array", look.tile_array);
   look.tile_normal_array =
       it->value("tile_normal_array", look.tile_normal_array);

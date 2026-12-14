@@ -8,7 +8,8 @@ $input v_worldPos, v_normal, v_localPos, v_fade
 //
 // Terrain seen from far (FarTerrainMaterial), as the reference game draws a
 // planet from space: one tile's image projected along each axis at two
-// sizes and recoloured, its normal bumped by a normal map and a noise map,
+// sizes and recoloured (the far tile images when the look has them), its
+// normal bumped by a normal map (or the tile's normal image) and a noise map,
 // and liquid wherever its level is above the height cube map's height, read
 // along the direction from the centre
 //
@@ -17,7 +18,8 @@ uniform vec4 u_farTerrain;    // x = liquid level, y = height of a cube texel of
 uniform vec4 u_liquidColour;  // rgb = colour (linear), w = roughness
 uniform vec4 u_farTile;       // x = tile, y = near size, z = far size, w = noise repeats per image
 uniform vec4 u_farBump;       // x = bump, y = noise strength, z = noise roughness, w = liquid flatten
-uniform vec4 u_farMaps;       // x = 1: a normal map, y = 1: a noise map
+uniform vec4 u_farMaps;       // x = 1: a normal map, y = 1: a noise map, z = 1: the tile's normal image as it, w = its green's sign
+uniform vec4 u_farTileMaps;   // x = 1: the far tile images (their mean in row 3)
 
 // As TerrainMaterial's: per tile the colour (HSV), the image's mean (HSV),
 // and x = 1 where it has an image; the tile images, one layer per tile
@@ -27,6 +29,8 @@ SAMPLERCUBE(s_heightCube, 2);
 // RG the slope, A the roughness; the noise's RG slope, A off the roughness
 SAMPLER2D(s_farNormal, 3);
 SAMPLER2D(s_farNoise, 4);
+// The look's tile normal images, one layer per tile (u_farMaps.z)
+SAMPLER2DARRAY(s_tileNormals, 10);
 
 vec4 FarTileConstant(float row)
 {
@@ -39,7 +43,8 @@ vec3 FarTexel(int axis, vec3 uv)
     vec2 axis_uv = TerrainAxisUv(axis, uv);
     vec4 texel = texture2DArray(s_tileImages, vec3(axis_uv.x, axis_uv.y, u_farTile.x));
     return TerrainTexelColour(vec4(TerrainRgbToHsv(texel.xyz), texel.w),
-                              FarTileConstant(0.0), FarTileConstant(1.0),
+                              FarTileConstant(0.0),
+                              FarTileConstant(u_farTileMaps.x > 0.5 ? 3.0 : 1.0),
                               FarTileConstant(2.0).x);
 }
 
@@ -47,7 +52,14 @@ vec3 FarTexel(int axis, vec3 uv)
 // onto the sphere's normal n as the game does; `roughness` the map's
 vec3 FarBumpNormal(int axis, vec3 n, vec3 uv, vec3 noise_uv, out float roughness)
 {
-    vec4 map = mix(vec4(0.5, 0.5, 1.0, 1.0), texture2D(s_farNormal, TerrainAxisUv(axis, uv)), u_farMaps.x);
+    vec2 axis_uv = TerrainAxisUv(axis, uv);
+    vec4 map = mix(vec4(0.5, 0.5, 1.0, 1.0), texture2D(s_farNormal, axis_uv), u_farMaps.x);
+    if (u_farMaps.z > 0.5)
+    {
+        // As the normal map reads it: green down, no roughness of its own
+        vec4 tile = texture2DArray(s_tileNormals, vec3(axis_uv.x, axis_uv.y, u_farTile.x));
+        map = vec4(tile.x, u_farMaps.w < 0.0 ? tile.y : 1.0 - tile.y, 1.0, 1.0);
+    }
     vec4 noise = mix(vec4(0.5, 0.5, 1.0, 0.0), texture2D(s_farNoise, TerrainAxisUv(axis, noise_uv)), u_farMaps.y);
     vec3 t = vec3(map.x * 2.0 - 1.0, 1.0 - map.y * 2.0, 0.0);
     t.z = sqrt(clamp(1.0 - t.x * t.x - t.y * t.y, 0.0, 1.0));

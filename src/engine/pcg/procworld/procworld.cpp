@@ -600,8 +600,14 @@ MaterialHandle Subsystem::Look(Entity volume, const TerrainMaterialData& data) {
                       previous.data.tile_normal_array !=
                           data.tile_normal_array ||
                       previous.data.tile_far_array != data.tile_far_array ||
+                      previous.data.far_tiles != data.far_tiles ||
                       previous.data.tile_far_normal_array !=
                           data.tile_far_normal_array ||
+                      previous.data.tile_normal_images !=
+                          data.tile_normal_images ||
+                      previous.data.tile_far_images != data.tile_far_images ||
+                      previous.data.tile_far_normal_images !=
+                          data.tile_far_normal_images ||
                       previous.reloads != reloads;
   // TODO: after a reload, only the looks whose tiles are that file
   if (reload) {
@@ -891,8 +897,8 @@ void Subsystem::FarLook(Entity volume, const PlanetGenerator& generator,
   if (state.far_material != INVALID_MATERIAL)
     MaterialRegistry::Instance().Unregister(state.far_material);
   state.far_material = MaterialRegistry::Instance().Register(
-      FarTerrainMaterial::Build(data, look.tile_constants,
-                                look.images.texture, state.height_cube,
+      FarTerrainMaterial::Build(data, look.data, look.tile_constants,
+                                look.images, state.height_cube,
                                 state.far_normal_map, state.far_noise_map));
   state.far_look = look.material;
   state.far_applied = data;

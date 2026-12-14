@@ -155,11 +155,20 @@ static void _DrawTerrainLook(TerrainMaterialData& look) {
   IMComponents::Drag("Tile Repeat", look.tile_repeat, 0.1f, 0.1f, 4096.0f,
                      "%.1f m", "Metres a tile image repeats over");
   {
+    const auto any = [](const std::string& array,
+                        const std::array<std::string,
+                                         TerrainMaterialData::tile_count>&
+                            images) {
+      return !array.empty() ||
+             std::any_of(images.begin(), images.end(),
+                         [](const std::string& s) { return !s.empty(); });
+    };
     const bool normals =
-        !look.tile_normal_array.empty() ||
-        (look.far_tiles && !look.tile_far_normal_array.empty());
-    IMComponents::BeginDisabledIf(!normals,
-                                  "No Normal Array (or Far Normal Array)");
+        any(look.tile_normal_array, look.tile_normal_images) ||
+        (look.far_tiles &&
+         any(look.tile_far_normal_array, look.tile_far_normal_images));
+    IMComponents::BeginDisabledIf(
+        !normals, "No normal images (Normal Array or a tile's Normal Image)");
     IMComponents::Drag("Normal Strength", look.normal_strength, 0.01f, 0.0f,
                        8.0f, "%.2f",
                        "How much the normal images tilt the surface");
@@ -174,11 +183,12 @@ static void _DrawTerrainLook(TerrainMaterialData& look) {
                         "near ones repeating over Far Repeat");
     IMComponents::BeginDisabledIf(!look.far_tiles, "Far Tiles is off");
     _Path("Far Array", look.tile_far_array,
-          "Layer i is tile i's far image; none or a missing layer: the near "
-          "one",
+          "Layer i is tile i's far image, in place of each tile's own Far "
+          "Image; none or a missing layer: the near one",
           array_kind);
     _Path("Far Normal Array", look.tile_far_normal_array,
-          "Layer i is tile i's far normal image; none: the near normals",
+          "Layer i is tile i's far normal image, in place of each tile's "
+          "own Far Normal Image; none at all: the near normals",
           array_kind);
     IMComponents::Drag("Far Repeat", look.far_repeat, 0.1f, 0.1f, 4096.0f,
                        "%.1f m", "Metres a far image repeats over");
@@ -224,6 +234,33 @@ static void _DrawTerrainLook(TerrainMaterialData& look) {
           "Tile Array: this tile's image is the array's layer of its number");
       _Path("Image", look.tile_images[i], "RGB colour, alpha height",
             image);
+      IMComponents::EndDisabledIf();
+      IMComponents::BeginDisabledIf(
+          !look.tile_normal_array.empty(),
+          "Normal Array: this tile's normal image is the array's layer");
+      _Path("Normal Image", look.tile_normal_images[i],
+            "Tangent-space normals: red along the image's u, green along v "
+            "(see Green Down); none: flat",
+            image);
+      IMComponents::EndDisabledIf();
+      IMComponents::BeginDisabledIf(!look.far_tiles, "Far Tiles is off");
+      IMComponents::BeginDisabledIf(
+          !look.tile_far_array.empty(),
+          "Far Array: this tile's far image is the array's layer");
+      _Path("Far Image", look.tile_far_images[i],
+            "Shown far away (Far Tiles), RGB colour, alpha height; none: the "
+            "Image",
+            image);
+      IMComponents::EndDisabledIf();
+      IMComponents::BeginDisabledIf(
+          !look.tile_far_normal_array.empty(),
+          "Far Normal Array: this tile's far normal image is the array's "
+          "layer");
+      _Path("Far Normal Image", look.tile_far_normal_images[i],
+            "Far away normals (Far Tiles); none: flat, or the near normals "
+            "when no tile has one",
+            image);
+      IMComponents::EndDisabledIf();
       IMComponents::EndDisabledIf();
       IMComponents::Input("Height Offset", look.height_offset[i], 0.01f);
       IMComponents::Input("Height Scale", look.height_scale[i], 0.01f);
@@ -894,13 +931,18 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
                       "The tile's normal map: red and green the slope, alpha "
                       "the roughness. None: no slope from it",
                       texture);
+      edited |= IMComponents::Input(
+          "Tile Normals", look.tile_normals,
+          "The tile's normal image from the terrain look (its far one with "
+          "Far Tiles), when it has one, in place of the Normal Map");
       edited |= _Path("Noise Map", far.noise_map,
                       "Red and green a slope added on top, alpha taken off "
                       "the roughness (the game's VALUENOISE2D.NORMAL). None: "
                       "no noise",
                       texture);
       IMComponents::BeginDisabledIf(far.normal_map.empty() &&
-                                        far.noise_map.empty(),
+                                        far.noise_map.empty() &&
+                                        !look.tile_normals,
                                     "No normal or noise map to bump with");
       edited |= IMComponents::Slider("Bump", look.bump, 0.0f, 1.0f, "%.2f",
                                      "How far the land's normal bends to "

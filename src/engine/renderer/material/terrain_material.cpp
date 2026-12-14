@@ -36,19 +36,45 @@ static glm::vec3 _MeanHsv(const Content::ImageData& image) {
   return glm::vec3(sum / double(image.pixels.size() / 4));
 }
 
-// A texture array asset's layers at its size, one per tile; false (with
-// `error`) when it can't load
-static bool _ArrayLayers(
-    const std::string& file, const std::filesystem::path& root,
-    Content::TextureArray& array,
+// One image per tile: a texture array asset's layers, else each tile's own
+// file, all at one size (the array's, else the first file's: the others
+// resized to it). `shape` says how they go up (an array's compression and
+// mips). False when there are none (or the array can't load: `error`)
+static bool _TileLayers(
+    const std::string& array_file,
+    const std::array<std::string, TerrainMaterialData::tile_count>& files,
+    const std::filesystem::path& root, Content::TextureArray& shape,
     std::array<Content::ImageData, TerrainMaterialData::tile_count>& layers,
     std::string& error) {
-  if (!Content::LoadTextureArray(root / file, array, error))
-    return false;
-  for (size_t i = 0; i < layers.size() && i < array.layers.size(); ++i)
-    if (!array.layers[i].empty())
-      layers[i] = Content::LoadArrayLayer(array, i, root, error);
-  return true;
+  if (!array_file.empty()) {
+    if (!Content::LoadTextureArray(root / array_file, shape, error))
+      return false;
+    for (size_t i = 0; i < layers.size() && i < shape.layers.size(); ++i)
+      if (!shape.layers[i].empty())
+        layers[i] = Content::LoadArrayLayer(shape, i, root, error);
+    return true;
+  }
+  shape = {};
+  bool any = false;
+  for (size_t i = 0; i < layers.size(); ++i) {
+    if (files[i].empty())
+      continue;
+    const std::string path = (root / files[i]).string();
+    Content::ImageData image = Content::ImageLoader::LoadFile(path);
+    if (!image.Valid() || image.format != Content::ImageFormat::RGBA8) {
+      error += "Can't load " + path + "\n";
+      continue;
+    }
+    if (!any) {
+      shape.width = image.width;
+      shape.height = image.height;
+    } else if (image.width != shape.width || image.height != shape.height) {
+      image = Content::ResizeImage(image, shape.width, shape.height);
+    }
+    layers[i] = std::move(image);
+    any = true;
+  }
+  return any;
 }
 
 static bgfx::TextureHandle _CreateArray(
@@ -117,10 +143,11 @@ TerrainTileImages TerrainMaterial::LoadTileImages(
   images.far_average = images.average;
 
   // Far colours: a missing layer is the near one at the far array's size
-  if (!data.tile_far_array.empty()) {
+  if (data.far_tiles) {
     Content::TextureArray far;
     std::array<Content::ImageData, count> far_layers;
-    if (_ArrayLayers(data.tile_far_array, root, far, far_layers, error)) {
+    if (_TileLayers(data.tile_far_array, data.tile_far_images, root, far,
+                    far_layers, error)) {
       for (int i = 0; i < count; ++i) {
         if (!far_layers[i].Valid() && layers[i].Valid())
           far_layers[i] = Content::ResizeImage(layers[i], far.width, far.height);
@@ -131,16 +158,18 @@ TerrainTileImages TerrainMaterial::LoadTileImages(
     }
   }
   // Normals: a missing layer is flat
-  const auto normals = [&](const std::string& file) {
+  const auto normals = [&](const std::string& file,
+                           const std::array<std::string, count>& files) {
     Content::TextureArray array;
     std::array<Content::ImageData, count> normal_layers;
-    if (file.empty() ||
-        !_ArrayLayers(file, root, array, normal_layers, error))
+    if (!_TileLayers(file, files, root, array, normal_layers, error))
       return bgfx::TextureHandle{bgfx::kInvalidHandle};
     return _CreateArray(normal_layers, array, glm::u8vec4(128, 128, 255, 255));
   };
-  images.normals = normals(data.tile_normal_array);
-  images.far_normals = normals(data.tile_far_normal_array);
+  images.normals = normals(data.tile_normal_array, data.tile_normal_images);
+  if (data.far_tiles)
+    images.far_normals =
+        normals(data.tile_far_normal_array, data.tile_far_normal_images);
   // Far normals only: flat near ones
   if (!bgfx::isValid(images.normals) && bgfx::isValid(images.far_normals))
     images.normals = CreateImageArray(std::vector<Content::ImageData>(count),
