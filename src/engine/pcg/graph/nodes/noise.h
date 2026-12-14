@@ -9,7 +9,8 @@
 namespace PCG {
 // TODO: 3D noise (FN2_Simplex3D, FN2_Perlin3D), once graphs make volumes
 
-// Most noise nodes' params: the seed, and how many cycles per metre
+// Most noise nodes' params: the seed, and how many cycles per unit of
+// position (a terrain's metre, a texture's whole UV square)
 struct SeedFrequency {
   int seed;
   float frequency;
@@ -17,7 +18,7 @@ struct SeedFrequency {
 
 inline std::vector<NodeType::Param> _SeedFrequency() {
   return {{"seed", NodeType::Param::Type::Int, 12345},
-          {"frequency", NodeType::Param::Type::Float, 0.01f, 0.001f, 1.0f,
+          {"frequency", NodeType::Param::Type::Float, 0.01f, 0.001f, 100.0f,
            true}};
 }
 
@@ -64,7 +65,7 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
     t.outputs = {{"value"}, {"dx"}, {"dy"}};
     t.params = {
         {"seed", NodeType::Param::Type::Int, 12345},
-        {"frequency", NodeType::Param::Type::Float, 0.01f, 0.001f, 1.0f, true}};
+        {"frequency", NodeType::Param::Type::Float, 0.01f, 0.001f, 100.0f, true}};
 
     t.compile_func = [](CompileContext& ctx) {
       struct Params {
@@ -271,7 +272,7 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
     t.params = {
         {"seed", NodeType::Param::Type::Int, 12345},
         {"octaves", NodeType::Param::Type::Int, 6, 1, 12, true},
-        {"frequency", NodeType::Param::Type::Float, 0.01f, 0.001f, 1.0f, true},
+        {"frequency", NodeType::Param::Type::Float, 0.01f, 0.001f, 100.0f, true},
         {"lacunarity", NodeType::Param::Type::Float, 2.0f, 1.0f, 4.0f, true},
         {"gain", NodeType::Param::Type::Float, 0.5f, 0.0f, 1.0f, true},
         {"sharpness", NodeType::Param::Type::Float, 0.0f, -1.0f, 1.0f, true},

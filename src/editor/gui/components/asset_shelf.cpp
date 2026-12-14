@@ -156,6 +156,8 @@ std::string AssetShelf::Draw(const std::string& open) {
     const ImVec2 image_max(min.x + kTile, min.y + kTile);
     if (thumbnail->image.Valid()) {
       draw.AddImage(thumbnail->image.Id(), min, image_max);
+      draw.AddRect(min, image_max,
+                   path == open ? EditorColor::accent : EditorColor::line_strong);
     } else {
       draw.AddRectFilled(min, image_max, EditorColor::surface_3, 3.0f);
       const char* icon =

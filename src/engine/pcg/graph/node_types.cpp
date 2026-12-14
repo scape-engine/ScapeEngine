@@ -164,6 +164,17 @@ void NodeTypeDB::RegisterAllNodes() {
   RegisterTextureNodes(types);
   RegisterShapeNodes(types);
   // RegisterSdfNodes();
+
+  // Patterns' coordinates read the sample's position while unlinked
+  for (NodeType& type : types)
+    if (type.category == Category::NOISE ||
+        type.category == Category::TEXTURE ||
+        type.category == Category::SHAPE)
+      for (NodeType::Port& port : type.inputs)
+        if (port.type == NodeType::PortType::Float)
+          port.position = port.name == "x"   ? NodeType::Port::Position::X
+                          : port.name == "y" ? NodeType::Port::Position::Y
+                                             : port.position;
 }
 
 }  // namespace PCG

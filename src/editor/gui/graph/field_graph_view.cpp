@@ -268,9 +268,22 @@ void FieldGraphView::Draw() {
       canvas_.FrameContent();
     frame_ = false;
   }
+  // Topmost first: ImGui gives a click to the first widget under it, so a
+  // node drawn over another takes its own clicks (new nodes, not yet
+  // ordered, first)
   std::vector<uint32_t> ids;
   graph_.GetNodeIds(ids);
+  std::vector<ed::NodeId> drawn(static_cast<size_t>(ed::GetNodeCount()));
+  drawn.resize(static_cast<size_t>(
+      ed::GetOrderedNodeIds(drawn.data(), static_cast<int>(drawn.size()))));
+  std::vector<uint32_t> order;
   for (const uint32_t id : ids)
+    if (std::find(drawn.begin(), drawn.end(), ed::NodeId(id)) == drawn.end())
+      order.push_back(id);
+  for (auto it = drawn.rbegin(); it != drawn.rend(); ++it)
+    if (graph_.TryGetNode(static_cast<uint32_t>(it->Get())))
+      order.push_back(static_cast<uint32_t>(it->Get()));
+  for (const uint32_t id : order)
     DrawNode(graph_.GetNode(id));
   DrawLinks();
   HandleCreate();
@@ -328,16 +341,22 @@ void FieldGraphView::DrawNode(PCG::ProgramGraph::Node& node) {
       const bool linked = !node.inputs[row].connections.empty();
       GraphNode::InputPin(PinID::Encode(node.id, row, true),
                           port.name.c_str(), linked, _PinColour(port.type));
-      // An unlinked input takes its value here; a colour's in the Inspector
-      // (a picker can't open on the canvas)
-      if (!linked && port.type == PortType::Colour) {
+      // An unlinked input takes its value here (a colour's in a picker
+      // opened from its swatch); a coordinate is the sample's position
+      if (!linked && port.position != PCG::NodeType::Port::Position::None) {
         ImGui::SameLine();
-        ImGui::ColorButton("##default",
-                           _Swatch(PCG::InputColour(node, type, row)),
-                           ImGuiColorEditFlags_AlphaPreviewHalf,
-                           ImVec2(56.0f, ImGui::GetFrameHeight()));
-        IMComponents::Tooltip("Select the node to set its colour in the "
-                              "Inspector");
+        ImGui::AlignTextToFramePadding();
+        IMComponents::Label("position", EditorColor::text_dim);
+        IMComponents::Tooltip("Unlinked, it reads where it is sampled: the "
+                              "texture's UV, the terrain's metres");
+      } else if (!linked && port.type == PortType::Colour) {
+        ImGui::SameLine();
+        if (ImGui::ColorButton("##default",
+                               _Swatch(PCG::InputColour(node, type, row)),
+                               ImGuiColorEditFlags_AlphaPreviewHalf,
+                               ImVec2(56.0f, ImGui::GetFrameHeight())))
+          EditValue(node.id, row, true);
+        IMComponents::Tooltip("Click to pick its colour");
       } else if (!linked) {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(56.0f);
@@ -434,27 +453,29 @@ void FieldGraphView::DrawParams(PCG::ProgramGraph::Node& node) {
         }
         break;
       case Type::Curve:
-        // Edited in the node's details: the canvas only shows it
+        // Shown here, edited in a popup from a click
         CurveField::Draw("##value", std::get<Math::Curve>(node.params[i]),
                          ImVec2(field, 40.0f), false);
-        IMComponents::Tooltip("Select the node to edit its curve in the "
-                              "Inspector");
+        if (ImGui::IsItemClicked())
+          EditValue(node.id, i, false);
+        IMComponents::Tooltip("Click to edit its curve");
         break;
       case Type::Colour:
-        ImGui::ColorButton("##value",
-                           _Swatch(std::get<glm::vec4>(node.params[i])),
-                           ImGuiColorEditFlags_AlphaPreviewHalf,
-                           ImVec2(field, ImGui::GetFrameHeight()));
-        IMComponents::Tooltip("Select the node to set its colour in the "
-                              "Inspector");
+        if (ImGui::ColorButton("##value",
+                               _Swatch(std::get<glm::vec4>(node.params[i])),
+                               ImGuiColorEditFlags_AlphaPreviewHalf,
+                               ImVec2(field, ImGui::GetFrameHeight())))
+          EditValue(node.id, i, false);
+        IMComponents::Tooltip("Click to pick its colour");
         break;
       case Type::Gradient:
         GradientField::Draw("##value",
                             std::get<Math::Gradient>(node.params[i]),
                             ImVec2(field, ImGui::GetFrameHeight()), false,
                             true);
-        IMComponents::Tooltip("Select the node to edit its stops in the "
-                              "Inspector");
+        if (ImGui::IsItemClicked())
+          EditValue(node.id, i, false);
+        IMComponents::Tooltip("Click to edit its stops");
         break;
       case Type::Text: {
         // A line typed here; longer text (JSON) in the Inspector
@@ -626,6 +647,55 @@ void FieldGraphView::HandleMenus() {
         }
         break;
       }
+      case Menu::Value:
+        if (auto* node = graph_.TryGetNode(
+                static_cast<uint32_t>(menu_node_.Get()))) {
+          using Type = PCG::NodeType::Param::Type;
+          const PCG::NodeType& type =
+              PCG::NodeTypeDB::Instance().Get(node->type_id);
+          bool changed = false;
+          // Colours picked as sRGB, kept linear (Blender's)
+          const auto pick = [&](glm::vec4& colour) {
+            glm::vec4 shown = Math::LinearToSRGB(colour);
+            if (!ImGui::ColorPicker4("##pick", &shown.x,
+                                     ImGuiColorEditFlags_AlphaBar |
+                                         ImGuiColorEditFlags_AlphaPreviewHalf))
+              return false;
+            colour = Math::SRGBToLinear(shown);
+            return true;
+          };
+          if (menu_input_ && menu_param_ < type.inputs.size()) {
+            if (node->default_colours.size() < type.inputs.size())
+              node->default_colours.resize(type.inputs.size());
+            glm::vec4 colour = PCG::InputColour(*node, type, menu_param_);
+            if (pick(colour)) {
+              node->default_colours[menu_param_] = colour;
+              changed = true;
+            }
+          } else if (!menu_input_ && menu_param_ < type.params.size()) {
+            auto& value = node->params[menu_param_];
+            switch (type.params[menu_param_].type) {
+              case Type::Colour:
+                changed = pick(std::get<glm::vec4>(value));
+                break;
+              case Type::Gradient:
+                changed = GradientField::Draw(
+                    "##gradient", std::get<Math::Gradient>(value),
+                    ImVec2(320.0f, 36.0f), true, true);
+                break;
+              case Type::Curve:
+                changed = CurveField::Draw("##curve",
+                                           std::get<Math::Curve>(value),
+                                           ImVec2(320.0f, 200.0f));
+                break;
+              default:
+                break;
+            }
+          }
+          if (changed)
+            Edited();
+        }
+        break;
       case Menu::Node:
         if (PopupMenu::Item(ICON_FA_TRASH, "Delete Node"))
           ed::DeleteNode(menu_node_);
@@ -650,7 +720,23 @@ void FieldGraphView::HandleMenus() {
   ed::Resume();
 }
 
+void FieldGraphView::DrawSelected() {
+  if (details_node_ == 0 || !graph_.TryGetNode(details_node_)) {
+    IMComponents::Label("Select a node to edit it here",
+                        EditorColor::text_dim);
+    return;
+  }
+  const PCG::NodeType& type =
+      PCG::NodeTypeDB::Instance().Get(graph_.GetNode(details_node_).type_id);
+  IMComponents::Label(type.name);
+  DrawDetails(details_node_);
+}
+
 void FieldGraphView::ShowDetails(uint32_t node_id) {
+  if (!options_.inspector) {
+    details_node_ = graph_.TryGetNode(node_id) ? node_id : 0;
+    return;
+  }
   const bool shown = details_node_ != 0;
   details_node_ = node_id;
   const PCG::ProgramGraph::Node* node = graph_.TryGetNode(node_id);
@@ -710,6 +796,10 @@ void FieldGraphView::DrawDetails(uint32_t node_id) {
         IMComponents::KeyValue(type.inputs[i].name.c_str(),
                                node_name(from.node_id) + " (" + port + ")",
                                EditorColor::text_dim);
+      } else if (type.inputs[i].position !=
+                 PCG::NodeType::Port::Position::None) {
+        IMComponents::KeyValue(type.inputs[i].name.c_str(),
+                               "Position (unlinked)", EditorColor::text_dim);
       } else if (type.inputs[i].type == PortType::Colour) {
         // Nodes saved before colours had none: their type's default
         if (node->default_colours.size() < type.inputs.size())
@@ -855,10 +945,20 @@ void FieldGraphView::DrawDetails(uint32_t node_id) {
   }
 }
 
+void FieldGraphView::EditValue(uint32_t id, size_t index, bool input) {
+  menu_ = Menu::Value;
+  menu_node_ = id;
+  menu_param_ = index;
+  menu_input_ = input;
+  PopupMenu::Open();
+}
+
 void FieldGraphView::AddNode(uint32_t type_id) {
   PCG::ProgramGraph::Node& node =
       PCG::NodeTypeDB::Instance().AddNode(graph_, type_id);
   node.gui_position = glm::vec2(menu_at_.x, menu_at_.y);
+  if (options_.added)
+    options_.added(node);
   ed::SetNodePosition(node.id, menu_at_);
   Edited();
 }

@@ -36,6 +36,11 @@ public:
   // buttons, facts and the item's rows (which take what they need from the
   // bottom); with no `details`, the view alone
   void RenderView(InspectableBase& item, ImVec2 size, bool details = true);
+  // An image (`aspect`: its width over height) in the same frame, fitted,
+  // with the item's buttons on the same strip: a flat view of what the 3D
+  // one shows on a shape. The wheel zooms, dragging pans
+  void RenderImage(InspectableBase& item, ImTextureID image, float aspect,
+                   ImVec2 size);
 
   // Frames this sphere, in the item's preview space, in place of all its
   // meshes, easing there; until Unframe or Reset
@@ -62,7 +67,8 @@ public:
 private:
   // The buttons on a strip along the view's bottom, left to right: its own,
   // the item's, then resetting the camera. `lods`: its meshes' most
-  void RenderButtons(InspectableBase& item, size_t lods);
+  // `scene`: a 3D view's own buttons too (lighting, bounds, LODs)
+  void RenderButtons(InspectableBase& item, size_t lods, bool scene = true);
   // A clip-space point's place on screen
   ImVec2 _Screen(const glm::vec4& clip) const;
 
@@ -93,6 +99,9 @@ private:
   float frame_radius_ = 0.0f;
   glm::vec3 centre_{0.0f};
   float radius_ = 0.0f;
+  // The flat view's zoom and pan (in view sizes)
+  float image_zoom_ = 1.0f;
+  ImVec2 image_pan_{0.0f, 0.0f};
   // The item's rows' height last frame, kept off the view's
   float rows_height_ = 0.0f;
 };

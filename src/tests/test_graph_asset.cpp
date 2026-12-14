@@ -150,15 +150,22 @@ void TestGraphNodes() {
     assert(!result.success && result.node_id == static_cast<int>(remap.id));
   }
   {
-    // An unlinked output is its default; noise with unlinked inputs folds
+    // An unlinked output is its default; noise's unlinked coordinates read
+    // the position, as linked to Input X and Input Y
     PCG::ProgramGraph graph;
     auto& out = _Add(graph, ID::OutputHeight);
     out.default_inputs[0] = 7.0f;
     assert(_Height(graph, {}) == 7.0f);
     auto& noise = _Add(graph, ID::FN2_Simplex2D);
+    noise.params[1] = 0.3f;
     graph.Connect({noise.id, 0}, {out.id, 0});
-    const float folded = _Height(graph, {});
-    assert(!std::isnan(folded) && folded == _Height(graph, {5.0f, 5.0f}));
+    const float unlinked = _Height(graph, {5.0f, 7.0f});
+    assert(!std::isnan(unlinked) && unlinked != _Height(graph, {}));
+    auto& x = _Add(graph, ID::InputX);
+    auto& y = _Add(graph, ID::InputY);
+    graph.Connect({x.id, 0}, {noise.id, 0});
+    graph.Connect({y.id, 0}, {noise.id, 1});
+    assert(_Height(graph, {5.0f, 7.0f}) == unlinked);
   }
   {
     // No NaN from a zero divisor

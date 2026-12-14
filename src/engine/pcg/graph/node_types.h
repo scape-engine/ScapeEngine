@@ -41,8 +41,11 @@ struct NodeType {
     PortType type = PortType::Float;
     glm::vec4 default_colour{0.0f, 0.0f, 0.0f, 1.0f};
 
-    // For auto-connecting unconnected inputs to X/Y/Z
-    // TODO: AutoConnect auto_connect = AutoConnect::None;
+    // An unlinked input that reads the sample's position instead of its
+    // value (godot_voxel's auto-connect, Blender's implicit UV): a pattern
+    // left unlinked spans the texture or the terrain
+    enum class Position { None, X, Y };
+    Position position = Position::None;
     Port(std::string p_name, float p_default = 0.0f)
         : name(std::move(p_name)), default_value(p_default) {}
     Port(std::string p_name, glm::vec4 p_colour)

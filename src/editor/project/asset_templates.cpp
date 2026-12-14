@@ -55,12 +55,19 @@ const std::vector<Template>& All() {
          return PCG::GraphSerializer::SaveToFile(PCG::ProgramGraph(),
                                                  path.string());
        }},
-      // A graph whose Output Colour waits for its colour
+      // A checker into Output Colour: something to see, and to replace
       {"Texture", ICON_FA_PALETTE, "New Texture.texture",
        [](const std::filesystem::path& path) {
          PCG::ProgramGraph graph;
-         PCG::NodeTypeDB::Instance().AddNode(
+         const uint32_t checker =
+             PCG::NodeTypeDB::Instance()
+                 .AddNode(graph,
+                          static_cast<uint32_t>(PCG::NodeTypeID::Checker))
+                 .id;
+         PCG::ProgramGraph::Node& output = PCG::NodeTypeDB::Instance().AddNode(
              graph, static_cast<uint32_t>(PCG::NodeTypeID::OutputColour));
+         output.gui_position = glm::vec2(320.0f, 0.0f);
+         graph.Connect({checker, 0}, {output.id, 0});
          PCG::TextureGraph::Asset asset;
          asset.graph = PCG::GraphSerializer::ToJson(graph);
          return _WriteText(path, PCG::TextureGraph::Write(asset).dump(2));

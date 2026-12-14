@@ -33,6 +33,12 @@ public:
     const char* id;  // the canvas's
     // The node types the add menu lists
     std::function<bool(PCG::NodeTypeID, const PCG::NodeType&)> offers;
+    // The node selected alone in the Inspector; else the panel holding the
+    // view draws it (DrawSelected, Blender's sidebar)
+    bool inspector = true;
+    // A node just added from the menu, for the host's own defaults (a
+    // texture's noise scaled to its UV square)
+    std::function<void(PCG::ProgramGraph::Node&)> added;
   };
   explicit FieldGraphView(Options options);
 
@@ -62,10 +68,14 @@ public:
 
   // The canvas, in the space left
   void Draw();
+  // The node selected alone, its inputs and parameters (Options::inspector
+  // false); a hint when none is
+  void DrawSelected();
 
 private:
   // What the open menu is for
-  enum class Menu { AddNode, Node, Choice };
+  // Value: a colour, gradient or curve edited in place
+  enum class Menu { AddNode, Node, Choice, Value };
 
   // The graph as the history had it (an undo or redo)
   void Restore(const nlohmann::json& state);
@@ -100,7 +110,10 @@ private:
   Menu menu_ = Menu::AddNode;
   ImVec2 menu_at_;  // where a node added from the menu goes, canvas space
   ed::NodeId menu_node_;
-  size_t menu_param_ = 0;  // the enum parameter the menu chooses for
+  size_t menu_param_ = 0;  // the parameter (or input) the menu edits
+  bool menu_input_ = false;  // Value: an unlinked input's colour, else a param
+  // Opens the Value menu for node `id`'s parameter or input `index`
+  void EditValue(uint32_t id, size_t index, bool input);
 
   // The nodes showing their output, by node id: the image, and the values
   // it spans (a value's; none when the graph didn't run)

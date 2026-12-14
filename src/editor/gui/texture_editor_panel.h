@@ -22,19 +22,20 @@
 
 class Mesh;
 
-// Texture assets (.texture, PCG::TextureGraph) as Blender's textures: the
-// properties side (TexturePanel, in the right container, as Blender's
-// Material tab) holds the project's textures on a shelf and the open
-// one's size, exposed inputs and preview, flat or on a sphere, cube or
-// plane; its graph (TextureGraphPanel, in the bottom panels while one is
-// open) is edited as the PCG graph is, its previews over the UV square.
-// Save writes the asset and makes again the textures, materials and
-// terrains made from it. Opened from the shelf or the asset browser
-// (EditorEvents::open_texture). Shader graphs (.shadergraph,
-// PCG::ShaderGraph) open here too: the same graph ending in a Material
-// Output, its preview the base colour; Save writes it and makes its
-// shaders in the background (ShaderGraphCompiler), then the materials
-// using it again
+// Texture assets (.texture, PCG::TextureGraph) edited as Blender's
+// shading workspace: one window (Texture Editor, floating or docked) with
+// the graph on the left and a sidebar on the right: the result, flat or on
+// a sphere, cube or plane in the asset preview's frame, then the texture's
+// size and format, its exposed inputs and the selected node (Blender's
+// N panel). Every edit shows at once: in the window, on the shelf and on
+// whatever in the scene uses it (TextureRegistry::Show); Save writes the
+// asset. The Properties tab (TexturePanel) holds the project's textures on
+// a shelf, as Blender's asset shelf; picking one opens it here (also from
+// the asset browser, EditorEvents::open_texture). Shader graphs
+// (.shadergraph, PCG::ShaderGraph) open here too: the same graph ending in
+// a Material Output, shown with its own surface shader made after each
+// edit; Save writes it and makes its shaders in the background
+// (ShaderGraphCompiler), then the materials using it again
 class TextureEditor {
 public:
   TextureEditor();
@@ -44,8 +45,10 @@ public:
   // With unsaved edits it asks first
   void Close();
 
-  void RenderProperties();
-  void RenderGraph();
+  // The shelf, for the Properties tab
+  void RenderShelf();
+  // The editor window, while one is open
+  void RenderWindow();
 
 private:
   class PreviewItem;
@@ -55,8 +58,14 @@ private:
   bool Save();
   bool Dirty() const { return view_.Dirty() || settings_edited_; }
 
+  void DrawToolbar();
+  void DrawSidebar();
+  void DrawSettings();
   void DrawInputs();
-  void DrawPreview();
+  void DrawPreview(float width);
+  // Bakes the result again after an edit; once edits pause, at its own size
+  // for the scene and the shelf
+  void Bake();
   // The open shader graph as it is now, as a material for the shape preview
   // (invalid: a texture, or not made yet): its surface shader made after
   // each edit for this renderer alone, one at a time, the last edit next
@@ -98,7 +107,10 @@ private:
   ImageTexture shape_texture_;  // the same, decoded as a colour slot does
   uint64_t baked_version_ = UINT64_MAX;
   std::string bake_error_;
-  bool flat_ = true;  // the preview flat, else on a shape
+  uint64_t shown_version_ = UINT64_MAX;  // pushed to the scene
+  double edited_at_ = 0.0;
+  float sidebar_width_ = 360.0f;
+  bool focus_ = false;  // bring the window forward next frame
   std::unique_ptr<PreviewItem> item_;
   MaterialHandle shape_material_ = INVALID_MATERIAL;
   std::future<Shaders> shape_making_;
@@ -112,7 +124,7 @@ private:
   boost::signals2::scoped_connection opened_;
 };
 
-// The right container's tab
+// The Properties tab: the shelf
 class TexturePanel : public WindowBase {
 public:
   explicit TexturePanel(std::shared_ptr<TextureEditor> editor)
@@ -123,10 +135,10 @@ private:
   std::shared_ptr<TextureEditor> editor_;
 };
 
-// The bottom panels' tab, while a texture is open
-class TextureGraphPanel : public WindowBase {
+// The editor window, drawn while a texture is open
+class TextureEditorWindow : public WindowBase {
 public:
-  explicit TextureGraphPanel(std::shared_ptr<TextureEditor> editor)
+  explicit TextureEditorWindow(std::shared_ptr<TextureEditor> editor)
       : editor_(std::move(editor)) {}
   void Render() override;
 

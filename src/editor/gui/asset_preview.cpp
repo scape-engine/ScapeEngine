@@ -43,7 +43,8 @@ void AssetPreview::Frame(const glm::vec3& centre, float radius) {
   frame_radius_ = std::max(radius, 1e-4f);
 }
 
-void AssetPreview::RenderButtons(InspectableBase& item, size_t lods) {
+void AssetPreview::RenderButtons(InspectableBase& item, size_t lods,
+                                 bool scene) {
   // On a dark strip behind them, drawn once their width is known
   constexpr float pad = 4.0f;
   button_size_ = ImGui::GetFrameHeight();
@@ -55,26 +56,32 @@ void AssetPreview::RenderButtons(InspectableBase& item, size_t lods) {
   button_at_ = start;
   draw_list.ChannelsSplit(2);
   draw_list.ChannelsSetCurrent(1);
+  // Its own ID scope: the panel around may have buttons with the same icons
+  ImGui::PushID(this);
 
   if (Button(ICON_FA_CIRCLE_HALF_STROKE, light_background_,
              "Light background"))
     light_background_ = !light_background_;
-  if (Button(ICON_FA_CUBE, bounds_, "Show bounds"))
+  if (scene && Button(ICON_FA_CUBE, bounds_, "Show bounds"))
     bounds_ = !bounds_;
   // TODO: Toggling this switches the scene water's lighting instead of the
   // preview's
-  if (Button(ICON_FA_SUN, lit_, "Lighting; off: flat colours"))
+  if (scene && Button(ICON_FA_SUN, lit_, "Lighting; off: flat colours"))
     lit_ = !lit_;
   // Through its LODs, when its meshes have any
-  if (lods > 0) {
+  if (scene && lods > 0) {
     if (Button(ICON_FA_LAYER_GROUP, lod_ > 0, "Show next LOD"))
       lod_ = (lod_ + 1) % static_cast<int>(lods + 1);
   } else {
     lod_ = 0;
   }
   item.RenderPreviewButtons(*this);
-  if (Button(ICON_FA_ROTATE_LEFT, false, "Reset view"))
+  if (Button(ICON_FA_ROTATE_LEFT, false, "Reset view")) {
     Reset();
+    image_zoom_ = 1.0f;
+    image_pan_ = ImVec2(0.0f, 0.0f);
+  }
+  ImGui::PopID();
 
   draw_list.ChannelsSetCurrent(0);
   draw_list.AddRectFilled(start - ImVec2(pad, pad),
@@ -247,6 +254,52 @@ void AssetPreview::RenderView(InspectableBase& item, ImVec2 size,
   item.RenderPreviewRows(*this);
   rows_height_ = ImGui::GetCursorScreenPos().y - rows_top;
   ImGui::EndChild();
+}
+
+void AssetPreview::RenderImage(InspectableBase& item, ImTextureID image,
+                               float aspect, ImVec2 size) {
+  clicked_ = false;
+  if (size.x < 1.0f || size.y < 1.0f)
+    return;
+  const ImVec2 at = ImGui::GetCursorScreenPos();
+  view_min_ = at;
+  view_max_ = at + size;
+  ImGui::SetNextItemAllowOverlap();
+  ImGui::InvisibleButton("##preview_image", size);
+  if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+    image_pan_ += ImGui::GetIO().MouseDelta / size;
+  if (ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0.0f)
+    image_zoom_ = std::clamp(
+        image_zoom_ * std::pow(1.1f, ImGui::GetIO().MouseWheel), 0.25f, 16.0f);
+
+  ImDrawList& draw_list = *ImGui::GetWindowDrawList();
+  draw_list.AddRectFilled(view_min_, view_max_,
+                          light_background_ ? IM_COL32(170, 170, 175, 255)
+                                            : EditorColor::surface_1);
+  // Fitted with a margin, then zoomed and panned
+  const float margin = 0.9f * image_zoom_;
+  ImVec2 extent = aspect >= size.x / size.y
+                      ? ImVec2(size.x, size.x / aspect)
+                      : ImVec2(size.y * aspect, size.y);
+  extent *= margin;
+  const ImVec2 centre = at + size * 0.5f + image_pan_ * size;
+  const ImVec2 min = centre - extent * 0.5f, max = centre + extent * 0.5f;
+  draw_list.PushClipRect(view_min_, view_max_, true);
+  // A checkerboard under it shows its alpha
+  constexpr float cell = 12.0f;
+  for (float y = min.y; y < max.y; y += cell)
+    for (float x = min.x; x < max.x; x += cell)
+      if ((int((x - min.x) / cell) + int((y - min.y) / cell)) & 1)
+        draw_list.AddRectFilled(ImVec2(x, y),
+                                ImVec2(std::min(x + cell, max.x),
+                                       std::min(y + cell, max.y)),
+                                IM_COL32(255, 255, 255, 24));
+  draw_list.AddImage(image, min, max);
+  draw_list.AddRect(min, max, EditorColor::line_subtle);
+  draw_list.PopClipRect();
+  const ImVec2 under = ImGui::GetCursorScreenPos();
+  RenderButtons(item, 0, false);
+  ImGui::SetCursorScreenPos(under);
 }
 
 ImVec2 AssetPreview::Project(const glm::vec3& point) const {

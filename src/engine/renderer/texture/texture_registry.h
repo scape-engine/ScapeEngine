@@ -41,6 +41,11 @@ public:
   // decoded and uploaded again in place, keeping its id, so materials using
   // it show the new one. Counts toward Reloads
   void Reload(const std::filesystem::path& file);
+  // What was acquired from `file` shows `image` instead, until the next
+  // Reload (an editor's unsaved edits). Not a reload: whoever reads the file
+  // itself (terrain tiles) shows it once saved
+  // TODO: terrain tiles too, read through the registry
+  void Show(const std::filesystem::path& file, const Content::ImageData& image);
   // How many reloads so far: whoever reads image files itself (terrain
   // tiles) reads them again when it changes
   uint64_t Reloads() const { return reloads_; }

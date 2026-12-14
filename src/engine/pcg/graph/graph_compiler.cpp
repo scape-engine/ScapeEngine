@@ -368,6 +368,29 @@ CompilationResult ReduceConstants(ProgramGraph& graph,
   return CompilationResult::MakeSuccess();
 }
 
+// Unlinked position inputs (NodeType::Port::position) linked to one Input X
+// and one Input Y, made when first needed
+void ConnectPositions(ProgramGraph& graph, const NodeTypeDB& type_db) {
+  std::vector<ProgramGraph::PortLocation> wanted[2];
+  graph.ForEachNode([&](const ProgramGraph::Node& node) {
+    const NodeType& type = type_db.Get(node.type_id);
+    for (size_t i = 0; i < type.inputs.size() && i < node.inputs.size(); ++i)
+      if (type.inputs[i].position != NodeType::Port::Position::None &&
+          node.inputs[i].connections.empty())
+        wanted[type.inputs[i].position == NodeType::Port::Position::Y]
+            .push_back({node.id, static_cast<uint32_t>(i)});
+  });
+  const NodeTypeID ids[2] = {NodeTypeID::InputX, NodeTypeID::InputY};
+  for (int axis = 0; axis < 2; ++axis) {
+    if (wanted[axis].empty())
+      continue;
+    const uint32_t from =
+        type_db.AddNode(graph, static_cast<uint32_t>(ids[axis])).id;
+    for (const ProgramGraph::PortLocation& to : wanted[axis])
+      graph.Connect({from, 0}, to);
+  }
+}
+
 }  // namespace
 
 CompilationResult ExpandGraph(const ProgramGraph& graph,
@@ -376,6 +399,7 @@ CompilationResult ExpandGraph(const ProgramGraph& graph,
                               GraphRemappingInfo* remap_info, bool debug) {
   // Copy graph for modifications
   expanded_graph.CopyFrom(graph);
+  ConnectPositions(expanded_graph, type_db);
 
   // Fold constant expressions (skip in debug for inspection)
   if (!debug) {

@@ -511,6 +511,11 @@ public:
     const PortType want = type.inputs[i].type;
     const ProgramGraph::Port& port = node.inputs[i];
     if (port.connections.empty()) {
+      // Coordinates left unlinked are the surface's UV
+      if (type.inputs[i].position == NodeType::Port::Position::X)
+        return "v_texcoord0.x";
+      if (type.inputs[i].position == NodeType::Port::Position::Y)
+        return "v_texcoord0.y";
       if (want == PortType::Colour)
         return V4(InputColour(node, type, i));
       return F(i < node.default_inputs.size() ? node.default_inputs[i]

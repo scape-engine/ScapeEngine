@@ -80,6 +80,19 @@ void TextureRegistry::Reload(const std::filesystem::path& file) {
   }
 }
 
+void TextureRegistry::Show(const std::filesystem::path& file,
+                           const Content::ImageData& image) {
+  std::scoped_lock lock(mutex_);
+  const std::filesystem::path wanted = file.lexically_normal();
+  for (auto& [id, source] : sources_) {
+    if (std::filesystem::path(source.key).lexically_normal() != wanted)
+      continue;
+    if (auto texture =
+            Texture::Create(image, source.type, source.sampler_flags))
+      textures_[id] = std::move(texture);
+  }
+}
+
 bgfx::TextureHandle TextureRegistry::Get(TextureId id) const {
   std::scoped_lock lock(mutex_);
 
