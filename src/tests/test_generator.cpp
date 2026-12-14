@@ -519,6 +519,7 @@ void TestGraphAsset();
 void TestGraphNodes();
 void TestGraphTiling();
 void TestShapeStamps();
+void TestTextureArray();
 void TestTerrainTiles();
 void TestModelGenerator();
 void TestModelOperations();
@@ -581,6 +582,7 @@ int main(int argc, char** argv) {
   Tests::TestSkyShell();
   Tests::TestLevelBands();
   Tests::TestImageLoader();
+  Tests::TestTextureArray();
   // Before TestJobs, which shuts the workers down
   Tests::TestHeightCube();
   Tests::TestJobs();

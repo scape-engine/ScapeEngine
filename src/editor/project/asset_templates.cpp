@@ -5,6 +5,7 @@
 #include "content_json.h"
 #include "editor/runtime/runtime.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
+#include "engine/content/loaders/texture_array_loader.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/world.h"
 #include "engine/paging/level_bands.h"
@@ -81,6 +82,12 @@ const std::vector<Template>& All() {
          PCG::ShaderGraph::Asset asset;
          asset.graph = PCG::GraphSerializer::ToJson(graph);
          return _WriteText(path, PCG::ShaderGraph::Write(asset).dump(2));
+       }},
+      // No layers yet; the project adds its images
+      {"Texture Array", ICON_FA_LAYER_GROUP, "New Texture Array.texarray",
+       [](const std::filesystem::path& path) {
+         return _WriteText(
+             path, Content::WriteTextureArray(Content::TextureArray{}).dump(2));
        }},
       // One plain tile that fills any grid; the project adds its own
       {"Tile Set", ICON_FA_TABLE_CELLS, "New Tile Set.tileset",

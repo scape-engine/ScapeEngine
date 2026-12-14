@@ -822,6 +822,11 @@ bool AssetBrowserPanel::RenderNode(ImDrawList& draw_list, NodeRef node,
           std::filesystem::relative(node->path_,
                                     Runtime::Project().AbsolutePath(""))
               .generic_string());
+    } else if (node->path_.extension() == ".texarray") {
+      EditorEvents::open_texture_array(
+          std::filesystem::relative(node->path_,
+                                    Runtime::Project().AbsolutePath(""))
+              .generic_string());
     } else if (node->path_.extension() == ".texture" ||
                node->path_.extension() == ".shadergraph") {
       EditorEvents::open_texture(

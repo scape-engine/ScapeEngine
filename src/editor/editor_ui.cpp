@@ -23,6 +23,7 @@
 #include "gui/texture_editor_panel.h"
 #include "gui/l_system_panel.h"
 #include "gui/part_grammar_panel.h"
+#include "gui/texture_array_panel.h"
 #include "gui/tile_set_panel.h"
 #include "gui/profiler_window.h"
 #include "gui/scene_panel.h"
@@ -177,6 +178,15 @@ void EditorUI::Initialize() {
   property_tabs.push_back({ICON_FA_PALETTE, "Texture", "Texture",
                            std::make_unique<TexturePanel>(textures), 2});
 
+  // Only while a texture array is open (the asset browser)
+  auto texture_array = std::make_unique<TextureArrayPanel>();
+  TextureArrayPanel* texture_array_ptr = texture_array.get();
+  property_tabs.push_back(
+      {ICON_FA_LAYER_GROUP, "Texture Array", "Texture Array",
+       std::move(texture_array), 2, nullptr, nullptr,
+       [texture_array_ptr] { return texture_array_ptr->IsOpen(); },
+       [texture_array_ptr] { texture_array_ptr->Close(); }});
+
   // Only while a tile set is open (the asset browser, a Tile Solver source)
   auto tile_set = std::make_unique<TileSetPanel>();
   TileSetPanel* tile_set_ptr = tile_set.get();
@@ -255,6 +265,9 @@ void EditorUI::Initialize() {
       [properties](const std::string&) { properties->Select("L-System"); });
   EditorEvents::open_part_grammar.connect([properties](const std::string&) {
     properties->Select("Part Grammar");
+  });
+  EditorEvents::open_texture_array.connect([properties](const std::string&) {
+    properties->Select("Texture Array");
   });
   EditorEvents::open_tile_set.connect(
       [properties](const std::string&) { properties->Select("Tile Set"); });

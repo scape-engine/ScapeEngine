@@ -129,6 +129,7 @@ static nlohmann::json _WriteLook(const TerrainMaterialData& look) {
     colours.push_back(colour);
   return {{"tile_colours", colours},
           {"tile_images", look.tile_images},
+          {"tile_array", look.tile_array},
           {"height_offset", look.height_offset},
           {"height_scale", look.height_scale},
           {"roughness", look.roughness},
@@ -152,6 +153,7 @@ static void _ReadLook(const nlohmann::json& in, TerrainMaterialData& look) {
         list->at(i).get_to(values[i]);
   };
   read_tiles("tile_images", look.tile_images);
+  look.tile_array = it->value("tile_array", look.tile_array);
   read_tiles("height_offset", look.height_offset);
   read_tiles("height_scale", look.height_scale);
   look.roughness = it->value("roughness", look.roughness);

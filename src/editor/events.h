@@ -26,6 +26,8 @@ inline boost::signals2::signal<void(InputEvent)> game_inputed;
 inline boost::signals2::signal<void(const std::string&)> open_pcg_graph;
 // A texture asset (project-relative) to edit
 inline boost::signals2::signal<void(const std::string&)> open_texture;
+// A texture array asset (project-relative) to edit
+inline boost::signals2::signal<void(const std::string&)> open_texture_array;
 // A tile set asset (project-relative) to edit
 inline boost::signals2::signal<void(const std::string&)> open_tile_set;
 // A part grammar asset (project-relative) to edit

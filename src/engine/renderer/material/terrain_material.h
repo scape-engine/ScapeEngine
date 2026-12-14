@@ -19,6 +19,9 @@ struct TerrainMaterialData {
   // tile colour recolours it (hue and value over the image's mean, saturation
   // as a ceiling). Empty: the tile is its flat colour. Images share one size
   std::array<std::string, tile_count> tile_images{};
+  // A texture array asset (.texarray) whose layer i is tile i's image, in
+  // place of tile_images; empty: tile_images
+  std::string tile_array;
   // Each tile's heights, as the blends read them: shifted by the offset, then
   // scaled about 0.5 by 1 + scale
   std::array<float, tile_count> height_offset{};
@@ -45,8 +48,9 @@ struct TerrainTileImages {
 // noise. The caller owns the textures and destroys them after the material
 class TerrainMaterial {
 public:
-  // Loads data.tile_images from `root`; a tile whose image is missing or
-  // another size than the first shows its flat colour (`error` says which)
+  // Loads data.tile_array's layers, else data.tile_images, from `root`; a
+  // tile whose image is missing or another size than the first shows its
+  // flat colour (`error` says which)
   static TerrainTileImages LoadTileImages(const TerrainMaterialData& data,
                                           const std::filesystem::path& root,
                                           std::string& error);

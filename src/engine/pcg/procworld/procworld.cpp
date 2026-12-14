@@ -597,6 +597,7 @@ MaterialHandle Subsystem::Look(Entity volume, const TerrainMaterialData& data) {
   look.reloads = reloads;
   const bool reload = previous.material == INVALID_MATERIAL ||
                       previous.data.tile_images != data.tile_images ||
+                      previous.data.tile_array != data.tile_array ||
                       previous.reloads != reloads;
   // TODO: after a reload, only the looks whose tiles are that file
   if (reload) {

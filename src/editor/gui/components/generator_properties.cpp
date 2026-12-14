@@ -19,7 +19,9 @@
 #include "editor/project/asset_templates.h"
 #include "editor/runtime/runtime.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
+#include "engine/content/loaders/texture_array_loader.h"
 #include "engine/core/item_id.h"
+#include "engine/renderer/texture/texture_registry.h"
 #include "engine/context/engine_context.h"
 #include "engine/core/logger.h"
 #include "engine/ecs/components/activation_component.h"
@@ -139,13 +141,37 @@ static void _DrawTerrainLook(TerrainMaterialData& look) {
     IMComponents::Drag("Offset", noise.w, 0.01f, -1.0f, 1.0f, "%.2f",
                        "Shifts the blend toward one look or the other");
   }
+  static const IMComponents::AssetKind array_kind = {
+      "Texture Array", ICON_FA_LAYER_GROUP,
+      EditorIcons::GetAssetExtensions(EditorIcons::AssetKind::TextureArray)};
+  _Path("Tile Array", look.tile_array,
+        "A texture array whose layer i is tile i's image, in place of each "
+        "tile's own Image",
+        array_kind);
+  // Its layers, to name the tiles by (read again once it's saved)
+  static std::string read_array;
+  static uint64_t read_at = 0;
+  static Content::TextureArray array;
+  if (read_array != look.tile_array ||
+      read_at != TextureRegistry::Instance().Reloads()) {
+    read_array = look.tile_array;
+    read_at = TextureRegistry::Instance().Reloads();
+    array = {};
+    std::string error;
+    if (!look.tile_array.empty())
+      Content::LoadTextureArray(
+          Runtime::Project().AbsolutePath(look.tile_array), array, error);
+  }
   for (int i = 0; i < TerrainMaterialData::tile_count; ++i) {
     ImGui::PushID(i);
-    const std::string title = "Tile " + std::to_string(i) +
-                              (look.tile_images[i].empty()
-                                   ? std::string()
-                                   : "  " + look.tile_images[i]) +
-                              "###Tile";
+    const std::string& shown =
+        look.tile_array.empty()
+            ? look.tile_images[i]
+            : (size_t(i) < array.layers.size() ? array.layers[i]
+                                               : std::string());
+    const std::string title =
+        "Tile " + std::to_string(i) +
+        (shown.empty() ? std::string() : "  " + shown) + "###Tile";
     if (IMComponents::Foldout(title.c_str())) {
       IMComponents::ColorPicker(
           "Colour", look.tile_colours[i],
@@ -153,8 +179,12 @@ static void _DrawTerrainLook(TerrainMaterialData& look) {
       static const IMComponents::AssetKind image = {
           "Image", ICON_FA_IMAGE,
           EditorIcons::GetAssetExtensions(EditorIcons::AssetKind::Texture)};
+      IMComponents::BeginDisabledIf(
+          !look.tile_array.empty(),
+          "Tile Array: this tile's image is the array's layer of its number");
       _Path("Image", look.tile_images[i], "RGB colour, alpha height",
             image);
+      IMComponents::EndDisabledIf();
       IMComponents::Input("Height Offset", look.height_offset[i], 0.01f);
       IMComponents::Input("Height Scale", look.height_scale[i], 0.01f);
     }

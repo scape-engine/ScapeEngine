@@ -8,7 +8,16 @@
 namespace EditorIcons {
 
 // Kind of asset a file is, decided from its extension (case-insensitive)
-enum class AssetKind { Unknown, Model, Texture, Material, Audio, Font, Data };
+enum class AssetKind {
+  Unknown,
+  Model,
+  Texture,
+  TextureArray,
+  Material,
+  Audio,
+  Font,
+  Data
+};
 
 AssetKind GetAssetKind(const std::string& extension);
 // The extensions of a kind (".png", ...)

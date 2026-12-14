@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "engine/content/loaders/image_loader.h"
+#include "engine/content/loaders/texture_array_loader.h"
 #include "engine/context/engine_context.h"
 #include "engine/renderer/graphics_renderer.h"
 #include "engine/renderer/texture/image_array.h"
@@ -32,20 +33,35 @@ TerrainTileImages TerrainMaterial::LoadTileImages(
   TerrainTileImages images;
   std::array<Content::ImageData, count> layers;
   int width = 0, height = 0;
+  Content::TextureArray array;
+  const bool from_array =
+      !data.tile_array.empty() &&
+      Content::LoadTextureArray(root / data.tile_array, array, error);
   for (int i = 0; i < count; ++i) {
-    if (data.tile_images[i].empty())
-      continue;
-    const std::filesystem::path path = root / data.tile_images[i];
-    Content::ImageData image = Content::ImageLoader::LoadFile(path);
-    if (!image.Valid() || image.format != Content::ImageFormat::RGBA8) {
-      error += "Can't load " + path.string() + "\n";
-      continue;
+    Content::ImageData image;
+    std::string path;
+    if (from_array) {
+      if (size_t(i) >= array.layers.size() || array.layers[i].empty())
+        continue;
+      path = (root / array.layers[i]).string();
+      image = Content::LoadArrayLayer(array, i, root, error);
+      if (!image.Valid())
+        continue;
+    } else {
+      if (data.tile_images[i].empty())
+        continue;
+      path = (root / data.tile_images[i]).string();
+      image = Content::ImageLoader::LoadFile(path);
+      if (!image.Valid() || image.format != Content::ImageFormat::RGBA8) {
+        error += "Can't load " + path + "\n";
+        continue;
+      }
     }
     if (width == 0) {
       width = image.width;
       height = image.height;
     } else if (image.width != width || image.height != height) {
-      error += path.string() + " is not " + std::to_string(width) + " x " +
+      error += path + " is not " + std::to_string(width) + " x " +
                std::to_string(height) + "\n";
       continue;
     }

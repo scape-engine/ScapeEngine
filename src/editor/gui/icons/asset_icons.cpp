@@ -17,6 +17,7 @@ static const std::unordered_map<std::string, AssetKind>& _Kinds() {
       {".jpeg", AssetKind::Texture},      {".tga", AssetKind::Texture},
       {".hdr", AssetKind::Texture},       {".bmp", AssetKind::Texture},
       {".gif", AssetKind::Texture},       {".texture", AssetKind::Texture},
+      {".texarray", AssetKind::TextureArray},
       {".shadergraph", AssetKind::Material},
       {".mat", AssetKind::Material},
       {".material", AssetKind::Material}, {".wav", AssetKind::Audio},
@@ -49,6 +50,8 @@ const char* GetAssetIcon(AssetKind kind) {
       return ICON_FA_CUBE;
     case AssetKind::Texture:
       return ICON_FA_IMAGE;
+    case AssetKind::TextureArray:
+      return ICON_FA_LAYER_GROUP;
     case AssetKind::Material:
       return ICON_FA_CIRCLE_HALF_STROKE;
     case AssetKind::Audio:
@@ -67,6 +70,7 @@ ImU32 GetAssetColor(AssetKind kind) {
     case AssetKind::Model:
       return IM_COL32(45, 180, 200, 255);  // cyan
     case AssetKind::Texture:
+    case AssetKind::TextureArray:
       return IM_COL32(180, 45, 45, 255);  // red
     case AssetKind::Material:
       return IM_COL32(45, 200, 45, 255);  // green
