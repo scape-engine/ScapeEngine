@@ -1,5 +1,5 @@
 $input a_position, a_normal, a_texcoord0, a_texcoord2, i_data0, i_data1, i_data2, i_data3, i_data4
-$output v_worldPos, v_normal, v_tiles, v_centrePos, v_up, v_centreNormal, v_fade
+$output v_worldPos, v_normal, v_tiles, v_centrePos, v_up, v_centreNormal, v_fade, v_axisX, v_axisY
 
 #include "../common/common.sh"
 #include "../includes/fade.sh"
@@ -17,6 +17,9 @@ void main()
     v_centreNormal = a_normal;
     // Away from the centre, in world space
     v_up = normalize((i_data0 * a_texcoord2.x + i_data1 * a_texcoord2.y + i_data2 * a_texcoord2.z).xyz);
+    // The centre space's x and y in world space (tile normals turn by them)
+    v_axisX = normalize(i_data0.xyz);
+    v_axisY = normalize(i_data1.xyz);
     v_fade = FadeAmount(i_data4.xyz);
 
     gl_Position = mul(u_viewProj, worldPos);

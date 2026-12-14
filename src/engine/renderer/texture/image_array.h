@@ -4,6 +4,7 @@
 #include <bgfx/bgfx.h>
 #include <glm/glm.hpp>
 
+#include <cstdint>
 #include <vector>
 
 #include "engine/content/image_data.h"
@@ -13,6 +14,11 @@
 // (when the renderer can). An invalid image's layer is `fill`. Colours are
 // stored as they are (not sRGB): shaders convert them. The caller destroys
 // it
+// `chain` (width x height, `channels` per texel, bytes or half floats when
+// `half`) followed by its mips down to 1 x 1, as bgfx takes a mip chain
+std::vector<uint8_t> MipChain(std::vector<uint8_t> chain, uint32_t width,
+                              uint32_t height, uint32_t channels, bool half);
+
 bgfx::TextureHandle CreateImageArray(
     const std::vector<Content::ImageData>& layers, int width, int height,
     glm::u8vec4 fill,

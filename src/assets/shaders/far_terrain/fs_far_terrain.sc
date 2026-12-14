@@ -30,7 +30,7 @@ SAMPLER2D(s_farNoise, 4);
 
 vec4 FarTileConstant(float row)
 {
-    return texture2DLod(s_tileConstants, vec2((u_farTile.x + 0.5) / 23.0, (row + 0.5) / 3.0), 0.0);
+    return texture2DLod(s_tileConstants, vec2((u_farTile.x + 0.5) / 23.0, (row + 0.5) / 4.0), 0.0);
 }
 
 // The tile's colour (sRGB values) read along `axis` at `uv`

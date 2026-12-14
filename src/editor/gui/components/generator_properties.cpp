@@ -148,6 +148,46 @@ static void _DrawTerrainLook(TerrainMaterialData& look) {
         "A texture array whose layer i is tile i's image, in place of each "
         "tile's own Image",
         array_kind);
+  _Path("Normal Array", look.tile_normal_array,
+        "A texture array whose layer i is tile i's normal image (red along "
+        "the image's u, green along v); none or a missing layer: flat",
+        array_kind);
+  IMComponents::Drag("Tile Repeat", look.tile_repeat, 0.1f, 0.1f, 4096.0f,
+                     "%.1f m", "Metres a tile image repeats over");
+  {
+    const bool normals =
+        !look.tile_normal_array.empty() ||
+        (look.far_tiles && !look.tile_far_normal_array.empty());
+    IMComponents::BeginDisabledIf(!normals,
+                                  "No Normal Array (or Far Normal Array)");
+    IMComponents::Drag("Normal Strength", look.normal_strength, 0.01f, 0.0f,
+                       8.0f, "%.2f",
+                       "How much the normal images tilt the surface");
+    IMComponents::Input("Green Down", look.green_down,
+                        "Green points down the image (DirectX's convention); "
+                        "off: up (OpenGL's)");
+    IMComponents::EndDisabledIf();
+  }
+  if (IMComponents::Foldout("Far Tiles")) {
+    IMComponents::Input("Enabled", look.far_tiles,
+                        "Far away other images show: the far arrays, or the "
+                        "near ones repeating over Far Repeat");
+    IMComponents::BeginDisabledIf(!look.far_tiles, "Far Tiles is off");
+    _Path("Far Array", look.tile_far_array,
+          "Layer i is tile i's far image; none or a missing layer: the near "
+          "one",
+          array_kind);
+    _Path("Far Normal Array", look.tile_far_normal_array,
+          "Layer i is tile i's far normal image; none: the near normals",
+          array_kind);
+    IMComponents::Drag("Far Repeat", look.far_repeat, 0.1f, 0.1f, 4096.0f,
+                       "%.1f m", "Metres a far image repeats over");
+    IMComponents::DragRange("Fade", look.far_start, look.far_end, 0.5f, 0.0f,
+                            100000.0f, "%.0f m",
+                            "From the viewer: the far images fade in "
+                            "between these distances");
+    IMComponents::EndDisabledIf();
+  }
   // Its layers, to name the tiles by (read again once it's saved)
   static std::string read_array;
   static uint64_t read_at = 0;

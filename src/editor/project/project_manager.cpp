@@ -17,7 +17,8 @@
 #include "engine/scene/scene_template.h"
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(EngineSettings, frame_budget_ms,
-                                                max_anisotropy)
+                                                max_anisotropy,
+                                                texture_cache_mb)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Project::Config, name, author,
                                                 tags, version, startup_scene,
                                                 engine)

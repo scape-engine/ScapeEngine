@@ -97,12 +97,17 @@ void TerrainTileWeights(float attribute0, float attribute1, float blend,
                     TerrainRead(level1 * flat1, share1));
 }
 
-// Tile images are projected along each axis, repeating every 24 m (positions
-// relative to the terrain's centre)
+// Tile images are projected along each axis, repeating every `repeat`
+// metres (positions relative to the terrain's centre)
+vec3 TerrainUvAt(vec3 centre_position, float repeat)
+{
+    vec3 p = centre_position / repeat;
+    return p - 2048.0 * floor(p / 2048.0);
+}
+
 vec3 TerrainUv(vec3 centre_position)
 {
-    vec3 p = centre_position / 24.0;
-    return p - 2048.0 * floor(p / 2048.0);
+    return TerrainUvAt(centre_position, 24.0);
 }
 
 // The axis' image coordinates: x reads (y, z), y (z, x), z (x, y)
@@ -204,17 +209,67 @@ float TerrainSlot(vec4 slots0, vec4 slots1, int k)
     return slots[k < 4 ? k : k - 4];
 }
 
-// The terrain's colour (sRGB values) at a point. The includer defines
-// TERRAIN_SAMPLE(tile, u, v): a tile image's RGB and height (wrapping), and
-// TERRAIN_TARGET(tile), TERRAIN_AVERAGE(tile), TERRAIN_HAS_IMAGE(tile): the
-// tile colour as HSV and its height offset, the image's mean HSV and its
-// height scale, and 1 where the tile has an image
-// TODO: read only what the blends keep (needs explicit gradients), and light
-// with the images' normals
-vec3 TerrainShade(float attribute0, float attribute1, float blend, vec3 normal,
-                  float up_dot_normal, float noise_weight, vec3 centre_position)
+// A tile texel near (far 0), far (1) or mixed between them. dx, dy: the
+// image coordinates' screen gradients for each
+vec4 TerrainTexel(float tile, vec2 near_uv, vec2 far_uv, vec4 near_d, vec4 far_d,
+                  float far)
 {
-    vec3 uv = TerrainUv(centre_position);
+    vec4 texel = vec4(0.0, 0.0, 0.0, 0.0);
+    if (far < 1.0)
+        texel = TERRAIN_SAMPLE(tile, near_uv.x, near_uv.y, vec2(near_d.x, near_d.y),
+                               vec2(near_d.z, near_d.w), 0.0);
+    if (far > 0.0)
+        texel = mix(texel, TERRAIN_SAMPLE(tile, far_uv.x, far_uv.y, vec2(far_d.x, far_d.y),
+                                          vec2(far_d.z, far_d.w), 1.0), far);
+    return texel;
+}
+
+#ifdef TERRAIN_NORMAL_SAMPLE
+// A tile's normal texel as a slope: x, y in -1..1 along the image's u, v
+vec2 TerrainSlope(float tile, vec2 near_uv, vec2 far_uv, vec4 near_d, vec4 far_d,
+                  float far)
+{
+    vec4 texel = vec4(0.5, 0.5, 1.0, 1.0);
+    if (far < 1.0)
+        texel = TERRAIN_NORMAL_SAMPLE(tile, near_uv.x, near_uv.y, vec2(near_d.x, near_d.y),
+                                      vec2(near_d.z, near_d.w), 0.0);
+    if (far > 0.0)
+        texel = mix(texel, TERRAIN_NORMAL_SAMPLE(tile, far_uv.x, far_uv.y, vec2(far_d.x, far_d.y),
+                                                 vec2(far_d.z, far_d.w), 1.0), far);
+    return vec2(texel.x * 2.0 - 1.0, texel.y * 2.0 - 1.0);
+}
+#endif
+
+// An axis' image slope as an offset in centre space: the image's u, v run
+// along the axes TerrainAxisUv reads
+vec3 TerrainAxisOffset(int axis, vec2 slope)
+{
+    if (axis == 0) return vec3(0.0, slope.x, slope.y);
+    if (axis == 1) return vec3(slope.y, 0.0, slope.x);
+    return vec3(slope.x, slope.y, 0.0);
+}
+
+// The terrain's colour (sRGB values) at a point. The includer defines
+// TERRAIN_SAMPLE(tile, u, v, dx, dy, far): a tile image's RGB and height
+// (wrapping) at coordinates with those screen gradients, from the near images
+// (far 0) or the far ones (1), and TERRAIN_TARGET(tile),
+// TERRAIN_AVERAGE(tile), TERRAIN_FAR_AVERAGE(tile), TERRAIN_HAS_IMAGE(tile):
+// the tile colour as HSV and its height offset, the near and far images' mean
+// HSV and the height scale, and 1 where the tile has an image. Optionally
+// TERRAIN_NORMAL_SAMPLE(tile, u, v, dx, dy, far): the tile's normal image,
+// whose slopes, times `normal_scale` (x; y scales green), add up in
+// `normal_offset` (centre space; add it to the normal)
+//   far: 0 the near images, 1 the far ones, between: mixed
+//   dpdx, dpdy: centre_position's screen gradients (zero: the top mip)
+//   repeat: x near, y far, the metres an image repeats over
+// Only what the blends keep is read
+vec3 TerrainShadeAt(float attribute0, float attribute1, float blend, vec3 normal,
+                    float up_dot_normal, float noise_weight, vec3 centre_position,
+                    float far, vec3 dpdx, vec3 dpdy, vec2 repeat, vec2 normal_scale,
+                    TERRAIN_OUT(vec3) normal_offset)
+{
+    vec3 near_uv = TerrainUvAt(centre_position, repeat.x);
+    vec3 far_uv = TerrainUvAt(centre_position, repeat.y);
     vec3 projection = TerrainProjection(normal);
     float tile0 = TerrainTileIndex(attribute0);
     float tile1 = TerrainTileIndex(attribute1);
@@ -228,21 +283,28 @@ vec3 TerrainShade(float attribute0, float attribute1, float blend, vec3 normal,
     vec4 heights1 = vec4(0.0, 0.0, 0.0, 0.0);
     for (int a = 0; a < 3; a++)
     {
-        vec2 axis_uv = TerrainAxisUv(a, uv);
-        float h[8];
-        for (int k = 0; k < 8; k++)
-        {
-            float tile = TerrainSlot(slots0, slots1, k);
-            vec4 texel = TERRAIN_SAMPLE(tile, axis_uv.x, axis_uv.y);
-            texels[a * 8 + k] = vec4(TerrainRgbToHsv(vec3(texel.x, texel.y, texel.z)), texel.w);
-            h[k] = TerrainHeight(texel.w, TERRAIN_TARGET(tile), TERRAIN_AVERAGE(tile));
-        }
-        // a nearly unused axis keeps 0.5 for all
+        // a nearly unused axis keeps 0.5 for all, and isn't read
         vec4 axis0 = vec4(0.5, 0.5, 0.5, 0.5);
         vec4 axis1 = vec4(0.5, 0.5, 0.5, 0.5);
         if (projection[a] > 0.003)
+        {
+            vec2 n_uv = TerrainAxisUv(a, near_uv);
+            vec2 f_uv = TerrainAxisUv(a, far_uv);
+            vec2 dx = TerrainAxisUv(a, dpdx);
+            vec2 dy = TerrainAxisUv(a, dpdy);
+            vec4 n_d = vec4(dx.x, dx.y, dy.x, dy.y) / repeat.x;
+            vec4 f_d = vec4(dx.x, dx.y, dy.x, dy.y) / repeat.y;
+            float h[8];
+            for (int k = 0; k < 8; k++)
+            {
+                float tile = TerrainSlot(slots0, slots1, k);
+                vec4 texel = TerrainTexel(tile, n_uv, f_uv, n_d, f_d, far);
+                texels[a * 8 + k] = vec4(TerrainRgbToHsv(vec3(texel.x, texel.y, texel.z)), texel.w);
+                h[k] = TerrainHeight(texel.w, TERRAIN_TARGET(tile), TERRAIN_AVERAGE(tile));
+            }
             TerrainAxisHeights(vec4(h[0], h[1], h[2], h[3]), vec4(h[4], h[5], h[6], h[7]),
                                noise_weight, flat0, flat1, blend, axis0, axis1);
+        }
         heights0 += projection[a] * axis0;
         heights1 += projection[a] * axis1;
     }
@@ -252,18 +314,44 @@ vec3 TerrainShade(float attribute0, float attribute1, float blend, vec3 normal,
                        heights0, heights1, tiles0, tiles1, weights0, weights1);
 
     vec3 colour = vec3(0.0, 0.0, 0.0);
+    normal_offset = vec3(0.0, 0.0, 0.0);
     for (int a = 0; a < 3; a++)
     {
         if (projection[a] <= 0.003) continue;
+        vec2 dx = TerrainAxisUv(a, dpdx);
+        vec2 dy = TerrainAxisUv(a, dpdy);
+        vec4 n_d = vec4(dx.x, dx.y, dy.x, dy.y) / repeat.x;
+        vec4 f_d = vec4(dx.x, dx.y, dy.x, dy.y) / repeat.y;
         for (int k = 0; k < 8; k++)
         {
             float tile = TerrainSlot(slots0, slots1, k);
             float weight = TerrainSlot(weights0, weights1, k);
+            if (weight <= 0.0) continue;
+            vec4 average = mix(TERRAIN_AVERAGE(tile), TERRAIN_FAR_AVERAGE(tile), far);
             colour += (projection[a] * weight) *
                       TerrainTexelColour(texels[a * 8 + k], TERRAIN_TARGET(tile),
-                                         TERRAIN_AVERAGE(tile), TERRAIN_HAS_IMAGE(tile));
+                                         average, TERRAIN_HAS_IMAGE(tile));
+#ifdef TERRAIN_NORMAL_SAMPLE
+            if (normal_scale.x != 0.0)
+            {
+                vec2 slope = TerrainSlope(tile, TerrainAxisUv(a, near_uv), TerrainAxisUv(a, far_uv),
+                                          n_d, f_d, far);
+                normal_offset += (projection[a] * weight * normal_scale.x) *
+                                 TerrainAxisOffset(a, vec2(slope.x, slope.y * normal_scale.y));
+            }
+#endif
         }
     }
     return colour;
+}
+
+// Near images only, repeating every 24 m, their top mips, no normals
+vec3 TerrainShade(float attribute0, float attribute1, float blend, vec3 normal,
+                  float up_dot_normal, float noise_weight, vec3 centre_position)
+{
+    vec3 unused;
+    return TerrainShadeAt(attribute0, attribute1, blend, normal, up_dot_normal,
+                          noise_weight, centre_position, 0.0, vec3(0.0, 0.0, 0.0),
+                          vec3(0.0, 0.0, 0.0), vec2(24.0, 24.0), vec2(0.0, 1.0), unused);
 }
 #endif

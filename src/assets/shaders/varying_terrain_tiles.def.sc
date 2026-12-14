@@ -5,6 +5,8 @@ vec3 v_centrePos : TEXCOORD3 = vec3(0.0, 0.0, 0.0);
 vec3 v_up        : TEXCOORD4 = vec3(0.0, 1.0, 0.0);
 vec3 v_centreNormal : TEXCOORD5 = vec3(0.0, 1.0, 0.0);
 float v_fade     : TEXCOORD6 = 1.0;
+vec3 v_axisX    : TEXCOORD7 = vec3(1.0, 0.0, 0.0);
+vec3 v_axisY    : TEXCOORD8 = vec3(0.0, 1.0, 0.0);
 
 vec3 a_position  : POSITION;
 vec3 a_normal    : NORMAL;

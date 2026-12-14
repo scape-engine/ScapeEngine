@@ -130,6 +130,16 @@ static nlohmann::json _WriteLook(const TerrainMaterialData& look) {
   return {{"tile_colours", colours},
           {"tile_images", look.tile_images},
           {"tile_array", look.tile_array},
+          {"tile_normal_array", look.tile_normal_array},
+          {"tile_repeat", look.tile_repeat},
+          {"normal_strength", look.normal_strength},
+          {"green_down", look.green_down},
+          {"far_tiles", look.far_tiles},
+          {"tile_far_array", look.tile_far_array},
+          {"tile_far_normal_array", look.tile_far_normal_array},
+          {"far_repeat", look.far_repeat},
+          {"far_start", look.far_start},
+          {"far_end", look.far_end},
           {"height_offset", look.height_offset},
           {"height_scale", look.height_scale},
           {"roughness", look.roughness},
@@ -154,6 +164,18 @@ static void _ReadLook(const nlohmann::json& in, TerrainMaterialData& look) {
   };
   read_tiles("tile_images", look.tile_images);
   look.tile_array = it->value("tile_array", look.tile_array);
+  look.tile_normal_array =
+      it->value("tile_normal_array", look.tile_normal_array);
+  look.tile_repeat = it->value("tile_repeat", look.tile_repeat);
+  look.normal_strength = it->value("normal_strength", look.normal_strength);
+  look.green_down = it->value("green_down", look.green_down);
+  look.far_tiles = it->value("far_tiles", look.far_tiles);
+  look.tile_far_array = it->value("tile_far_array", look.tile_far_array);
+  look.tile_far_normal_array =
+      it->value("tile_far_normal_array", look.tile_far_normal_array);
+  look.far_repeat = it->value("far_repeat", look.far_repeat);
+  look.far_start = it->value("far_start", look.far_start);
+  look.far_end = it->value("far_end", look.far_end);
   read_tiles("height_offset", look.height_offset);
   read_tiles("height_scale", look.height_scale);
   look.roughness = it->value("roughness", look.roughness);

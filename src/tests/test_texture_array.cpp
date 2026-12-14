@@ -2,6 +2,8 @@
 #undef NDEBUG
 #include <cassert>
 
+#include <chrono>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -19,6 +21,7 @@
 #include "engine/pcg/graph/node_types.h"
 #include "engine/pcg/texture/texture_graph.h"
 #include "engine/renderer/material/terrain_material.h"
+#include "engine/renderer/texture/image_array.h"
 #include "engine/renderer/texture/texture_encoding.h"
 
 namespace Tests {
@@ -105,8 +108,59 @@ void TestTextureArray() {
     second = chain;
     assert(CompressChain(second, 6, 6, levels, 2, Content::Compression::BC1) &&
            second == first);
+
+    // In the background: left as it is meanwhile, then read from the cache
+    {
+      std::vector<uint8_t> other = chain;
+      other[0] = 7;
+      const std::vector<uint8_t> before = other;
+      const uint64_t done = CompressionsDone();
+      bool queued = false;
+      assert(!CompressChain(other, 6, 6, levels, 2,
+                            Content::Compression::BC1, &queued) &&
+             queued && other == before);
+      WaitForCompressions();
+      assert(CompressionsDone() == done + 1);
+      queued = false;
+      assert(CompressChain(other, 6, 6, levels, 2, Content::Compression::BC1,
+                           &queued) &&
+             !queued && other.size() == first.size());
+    }
+    // Pruned to a size: the longest unused go first
+    {
+      std::vector<std::filesystem::path> files;
+      for (const auto& item : std::filesystem::directory_iterator(cache))
+        files.push_back(item.path());
+      assert(files.size() == 2);
+      const auto now = std::filesystem::file_time_type::clock::now();
+      std::filesystem::last_write_time(files[0], now - std::chrono::hours(1));
+      std::filesystem::last_write_time(files[1], now);
+      assert(PruneCompressionCache(0) == 0);  // no limit
+      assert(PruneCompressionCache(std::filesystem::file_size(files[1])) ==
+             1);
+      assert(!std::filesystem::exists(files[0]) &&
+             std::filesystem::exists(files[1]));
+    }
     SetCompressionCache({});
     std::filesystem::remove_all(cache);
+
+    // Mips of half floats and of each cube face: 2 x 2 of 1 and 3 is 2
+    {
+      std::vector<uint8_t> halves;
+      for (const float v : {1.0f, 3.0f, 1.0f, 3.0f}) {
+        const uint16_t h = bx::halfFromFloat(v);
+        halves.insert(halves.end(), reinterpret_cast<const uint8_t*>(&h),
+                      reinterpret_cast<const uint8_t*>(&h) + 2);
+      }
+      const std::vector<uint8_t> mipped = MipChain(halves, 2, 2, 1, true);
+      assert(mipped.size() == 10);
+      uint16_t top;
+      std::memcpy(&top, &mipped[8], 2);
+      assert(bx::halfToFloat(top) == 2.0f);
+      // 3 x 1 bytes: odd edges repeat their last texel
+      assert(MipChain({10, 20, 30}, 3, 1, 1, false) ==
+             (std::vector<uint8_t>{10, 20, 30, 15}));
+    }
 
     // BC6H from 16-bit floats past 1
     {
@@ -256,8 +310,35 @@ void TestTextureArray() {
     assert(error.empty());
     assert(x.loaded == y.loaded && x.loaded[0] && !x.loaded[1] &&
            x.loaded[2] && x.average == y.average);
-    bgfx::destroy(x.texture);
-    bgfx::destroy(y.texture);
+    assert(!bgfx::isValid(x.normals) && !bgfx::isValid(x.far) &&
+           x.far_average == x.average);
+    x.Destroy();
+    y.Destroy();
+
+    // Normal and far arrays: a far layer missing is the near one
+    Content::TextureArray far;
+    far.width = far.height = 4;
+    far.layers = {"test_texture_array/b.png"};
+    assert(Content::SaveTextureArray(folder / "far.texarray", far, error));
+    from_array.tile_far_array = "test_texture_array/far.texarray";
+    from_array.tile_normal_array = "test_texture_array/far.texarray";
+    TerrainTileImages z = TerrainMaterial::LoadTileImages(from_array, root,
+                                                          error);
+    assert(error.empty());
+    assert(bgfx::isValid(z.far) && bgfx::isValid(z.normals) &&
+           !bgfx::isValid(z.far_normals));
+    // b.png is blue: hue 2/3
+    assert(std::abs(z.far_average[0].x - 2.0f / 3.0f) < 1e-4f &&
+           z.far_average[2] == z.average[2] && z.average == y.average);
+    // Far normals only: flat near ones made
+    from_array.tile_normal_array.clear();
+    from_array.tile_far_normal_array = "test_texture_array/far.texarray";
+    TerrainTileImages w = TerrainMaterial::LoadTileImages(from_array, root,
+                                                          error);
+    assert(bgfx::isValid(w.normals) && bgfx::isValid(w.far_normals));
+    z.Destroy();
+    w.Destroy();
+    assert(!bgfx::isValid(z.texture) && !bgfx::isValid(z.far));
   }
   bgfx::shutdown();
   std::filesystem::remove_all(folder);

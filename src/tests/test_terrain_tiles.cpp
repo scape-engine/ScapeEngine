@@ -22,12 +22,14 @@ vec4 TestSample(float tile, float u, float v);
 vec4 TestTarget(float tile);
 vec4 TestAverage(float tile);
 #define TERRAIN_OUT(T) T&
-#define TERRAIN_SAMPLE(tile, u, v) TestSample(tile, u, v)
+#define TERRAIN_SAMPLE(tile, u, v, dx, dy, far) TestSample(tile, u, v)
 #define TERRAIN_TARGET(tile) TestTarget(tile)
 #define TERRAIN_AVERAGE(tile) TestAverage(tile)
+#define TERRAIN_FAR_AVERAGE(tile) TestAverage(tile)
 #define TERRAIN_HAS_IMAGE(tile) 1.0
 #include "assets/shaders/includes/terrain_tiles.sh"
 #undef TERRAIN_HAS_IMAGE
+#undef TERRAIN_FAR_AVERAGE
 #undef TERRAIN_AVERAGE
 #undef TERRAIN_TARGET
 #undef TERRAIN_SAMPLE

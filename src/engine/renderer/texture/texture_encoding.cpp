@@ -3,7 +3,12 @@
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <atomic>
+#include <condition_variable>
+#include <deque>
 #include <mutex>
+#include <thread>
+#include <unordered_set>
 
 #include <bimg/encode.h>
 #include <bx/allocator.h>
@@ -36,11 +41,137 @@ std::filesystem::path _CacheFile(uint64_t hash) {
                               : cache_folder / name;
 }
 
+// One compression to make in the background
+struct Job {
+  std::vector<uint8_t> chain;
+  int width, height, levels, layers;
+  Content::Compression compression;
+  uint64_t hash;
+};
+
+// Background compressions, made one at a time on its own thread
+class Worker {
+public:
+  ~Worker() {
+    {
+      std::scoped_lock lock(mutex_);
+      stop_ = true;
+    }
+    wake_.notify_all();
+    if (thread_.joinable())
+      thread_.join();
+  }
+
+  // False when the same one is already waiting or running
+  bool Add(Job job) {
+    std::scoped_lock lock(mutex_);
+    if (!queued_.insert(job.hash).second)
+      return false;
+    jobs_.push_back(std::move(job));
+    if (!thread_.joinable())
+      thread_ = std::thread([this] { Run(); });
+    wake_.notify_all();
+    return true;
+  }
+
+  void Wait() {
+    std::unique_lock lock(mutex_);
+    idle_.wait(lock, [this] { return jobs_.empty() && !busy_; });
+  }
+
+  std::atomic<uint64_t> done{0};
+
+private:
+  void Run() {
+    for (;;) {
+      Job job;
+      {
+        std::unique_lock lock(mutex_);
+        wake_.wait(lock, [this] { return stop_ || !jobs_.empty(); });
+        if (stop_)
+          return;
+        job = std::move(jobs_.front());
+        jobs_.pop_front();
+        busy_ = true;
+      }
+      CompressChain(job.chain, job.width, job.height, job.levels, job.layers,
+                    job.compression);
+      {
+        std::scoped_lock lock(mutex_);
+        queued_.erase(job.hash);
+        busy_ = false;
+      }
+      ++done;
+      idle_.notify_all();
+    }
+  }
+
+  std::mutex mutex_;
+  std::condition_variable wake_, idle_;
+  std::deque<Job> jobs_;
+  std::unordered_set<uint64_t> queued_;
+  bool busy_ = false;
+  bool stop_ = false;
+  std::thread thread_;
+};
+
+Worker& _Worker() {
+  static Worker worker;
+  return worker;
+}
+
 }  // namespace
 
 void SetCompressionCache(const std::filesystem::path& folder) {
   std::scoped_lock lock(cache_mutex);
   cache_folder = folder;
+}
+
+int PruneCompressionCache(uint64_t max_bytes) {
+  std::filesystem::path folder;
+  {
+    std::scoped_lock lock(cache_mutex);
+    folder = cache_folder;
+  }
+  std::error_code ec;
+  if (max_bytes == 0 || folder.empty() ||
+      !std::filesystem::is_directory(folder, ec))
+    return 0;
+  struct Entry {
+    std::filesystem::path path;
+    std::filesystem::file_time_type used;
+    uint64_t size;
+  };
+  std::vector<Entry> entries;
+  uint64_t total = 0;
+  for (const auto& item : std::filesystem::directory_iterator(folder, ec)) {
+    if (!item.is_regular_file(ec) || item.path().extension() != ".bc")
+      continue;
+    Entry entry{item.path(), item.last_write_time(ec), item.file_size(ec)};
+    total += entry.size;
+    entries.push_back(std::move(entry));
+  }
+  // Oldest use first (a read marks a file used: its write time)
+  std::sort(entries.begin(), entries.end(),
+            [](const Entry& a, const Entry& b) { return a.used < b.used; });
+  int removed = 0;
+  for (const Entry& entry : entries) {
+    if (total <= max_bytes)
+      break;
+    if (std::filesystem::remove(entry.path, ec)) {
+      total -= entry.size;
+      ++removed;
+    }
+  }
+  return removed;
+}
+
+uint64_t CompressionsDone() {
+  return _Worker().done.load();
+}
+
+void WaitForCompressions() {
+  _Worker().Wait();
 }
 
 bgfx::TextureFormat::Enum CompressedFormat(Content::Compression compression) {
@@ -59,7 +190,8 @@ bgfx::TextureFormat::Enum CompressedFormat(Content::Compression compression) {
 }
 
 bool CompressChain(std::vector<uint8_t>& chain, int width, int height,
-                   int levels, int layers, Content::Compression compression) {
+                   int levels, int layers, Content::Compression compression,
+                   bool* queued) {
   const bgfx::TextureFormat::Enum format = CompressedFormat(compression);
   if (format == bgfx::TextureFormat::RGBA8)
     return false;
@@ -88,16 +220,28 @@ bool CompressChain(std::vector<uint8_t>& chain, int width, int height,
   const uint32_t shape[5] = {uint32_t(width), uint32_t(height),
                              uint32_t(levels), uint32_t(layers),
                              uint32_t(format)};
-  const std::filesystem::path cached = _CacheFile(_Hash(chain, shape));
+  const uint64_t hash = _Hash(chain, shape);
+  const std::filesystem::path cached = _CacheFile(hash);
   if (!cached.empty()) {
     std::ifstream in(cached, std::ios::binary);
     std::vector<uint8_t> blocks(total);
     if (in && in.read(reinterpret_cast<char*>(blocks.data()),
                       std::streamsize(total)) &&
         in.peek() == std::char_traits<char>::eof()) {
+      in.close();
+      // Used now: pruning removes the longest unused first
+      std::error_code ec;
+      std::filesystem::last_write_time(
+          cached, std::filesystem::file_time_type::clock::now(), ec);
       chain = std::move(blocks);
       return true;
     }
+  }
+  // Made in the background, into the cache, when it can be kept there
+  if (queued && !cached.empty()) {
+    _Worker().Add({chain, width, height, levels, layers, compression, hash});
+    *queued = true;
+    return false;
   }
 
   static bx::DefaultAllocator allocator;

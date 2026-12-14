@@ -4,28 +4,53 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 
-// Half the size (at least 1), each texel the mean of up to 2 x 2
-static std::vector<uint8_t> _HalfSize(const std::vector<uint8_t>& texels,
-                                      int width, int height) {
-  const int w = std::max(width / 2, 1), h = std::max(height / 2, 1);
-  std::vector<uint8_t> out(static_cast<size_t>(w) * h * 4);
-  for (int y = 0; y < h; ++y) {
-    for (int x = 0; x < w; ++x) {
-      const int x0 = std::min(x * 2, width - 1);
-      const int x1 = std::min(x * 2 + 1, width - 1);
-      const int y0 = std::min(y * 2, height - 1);
-      const int y1 = std::min(y * 2 + 1, height - 1);
-      for (int c = 0; c < 4; ++c) {
-        auto at = [&](int xx, int yy) {
-          return texels[(static_cast<size_t>(yy) * width + xx) * 4 + c];
-        };
-        out[(static_cast<size_t>(y) * w + x) * 4 + c] = static_cast<uint8_t>(
-            (at(x0, y0) + at(x1, y0) + at(x0, y1) + at(x1, y1) + 2) / 4);
-      }
-    }
+#include <bx/math.h>
+
+// `texels` (width x height, `channels` per texel, bytes or half floats when
+// `half`) followed by its mips down to 1 x 1, each a box filter of the one
+// before (odd edges repeat their last texel), as bgfx takes a mip chain;
+// averaged as stored, sRGB too
+std::vector<uint8_t> MipChain(std::vector<uint8_t> chain, uint32_t width,
+                              uint32_t height, uint32_t channels, bool half) {
+  size_t from = 0;
+  const uint32_t size = half ? 2 : 1;
+  const auto read = [&](size_t at) {
+    if (!half)
+      return float(chain[at]);
+    uint16_t h;
+    std::memcpy(&h, &chain[at], 2);
+    return bx::halfToFloat(h);
+  };
+  while (width > 1 || height > 1) {
+    const uint32_t w = std::max(width / 2, 1u), h = std::max(height / 2, 1u);
+    const size_t to = chain.size();
+    chain.resize(to + size_t(w) * h * channels * size);
+    for (uint32_t y = 0; y < h; ++y)
+      for (uint32_t x = 0; x < w; ++x)
+        for (uint32_t c = 0; c < channels; ++c) {
+          float sum = 0.0f;
+          for (uint32_t dy = 0; dy < 2; ++dy)
+            for (uint32_t dx = 0; dx < 2; ++dx) {
+              const uint32_t sx = std::min(x * 2 + dx, width - 1);
+              const uint32_t sy = std::min(y * 2 + dy, height - 1);
+              sum += read(from + ((size_t(sy) * width + sx) * channels + c) *
+                                     size);
+            }
+          const size_t at = to + ((size_t(y) * w + x) * channels + c) * size;
+          if (half) {
+            const uint16_t value = bx::halfFromFloat(sum * 0.25f);
+            std::memcpy(&chain[at], &value, 2);
+          } else {
+            chain[at] = uint8_t((uint32_t(sum) + 2) / 4);
+          }
+        }
+    from = to;
+    width = w;
+    height = h;
   }
-  return out;
+  return chain;
 }
 
 bgfx::TextureHandle CreateImageArray(
@@ -51,20 +76,18 @@ bgfx::TextureHandle CreateImageArray(
       for (size_t t = 0; t < layer_size; t += 4)
         std::copy_n(&fill.x, 4, level.begin() + t);
     }
-    int w = width, h = height;
-    for (int m = 0; m < mips; ++m) {
-      texels.insert(texels.end(), level.begin(), level.end());
-      if (m + 1 < mips) {
-        level = _HalfSize(level, w, h);
-        w = std::max(w / 2, 1);
-        h = std::max(h / 2, 1);
-      }
-    }
+    const std::vector<uint8_t> mipped =
+        use_mips ? MipChain(std::move(level), width, height, 4, false)
+                 : std::move(level);
+    texels.insert(texels.end(), mipped.begin(), mipped.end());
   }
+  // Not cached yet: uncompressed meanwhile; TextureRegistry::Reloads counts
+  // up once it is, and whoever made it makes it again
   bgfx::TextureFormat::Enum format = bgfx::TextureFormat::RGBA8;
+  bool queued = false;
   if (!Content::CompressionForHalf(compression) &&
       CompressChain(texels, width, height, mips, int(layers.size()),
-                    compression))
+                    compression, &queued))
     format = CompressedFormat(compression);
   return bgfx::createTexture2D(
       static_cast<uint16_t>(width), static_cast<uint16_t>(height), use_mips,

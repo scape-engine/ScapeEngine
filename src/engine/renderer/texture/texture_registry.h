@@ -9,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "engine/renderer/texture/texture2d.h"
 
@@ -47,8 +48,14 @@ public:
   // TODO: terrain tiles too, read through the registry
   void Show(const std::filesystem::path& file, const Content::ImageData& image);
   // How many reloads so far: whoever reads image files itself (terrain
-  // tiles) reads them again when it changes
+  // tiles) reads them again when it changes. Also counts up when background
+  // compressions finish (see Update)
   uint64_t Reloads() const { return reloads_; }
+
+  // Once a frame: textures uploaded uncompressed while their compression
+  // was made in the background are made again from the cache once it's
+  // done, and Reloads counts up so arrays (terrain tiles) are made again too
+  void Update();
 
   // GPU handle, invalid for unknown ids
   bgfx::TextureHandle Get(TextureId id) const;
@@ -73,6 +80,9 @@ private:
   std::unordered_map<TextureId, Source> sources_;
   uint64_t reloads_ = 0;
   TextureId next_id_{1};
+  // Uploaded uncompressed while compressed in the background
+  std::unordered_set<TextureId> compressing_;
+  uint64_t compressions_seen_ = 0;  // CompressionsDone at the last Update
 };
 
 #endif  // TEXTURE_REGISTRY_H

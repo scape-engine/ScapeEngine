@@ -1,9 +1,11 @@
 #include "texture2d.h"
 
+#include "engine/renderer/texture/image_array.h"
 #include "engine/renderer/texture/texture_encoding.h"
 
 #include <algorithm>
 #include <vector>
+
 
 #include "engine/core/logger.h"
 
@@ -15,37 +17,6 @@
 // (glTF 2.0 spec, Materials: base color and emissive textures are sRGB)
 static bool IsSRGB(TextureType type) {
   return type == TextureType::ALBEDO || type == TextureType::EMISSIVE;
-}
-
-// The image followed by its mips down to 1 x 1, each a box filter of the one
-// before (odd edges repeat their last texel), as bgfx takes a mip chain;
-// averaged as stored, sRGB too
-static std::vector<uint8_t> WithMips(const Content::ImageData& image,
-                                     uint32_t texel) {
-  std::vector<uint8_t> chain(image.pixels);
-  uint32_t width = image.width, height = image.height;
-  size_t from = 0;
-  while (width > 1 || height > 1) {
-    const uint32_t w = std::max(width / 2, 1u), h = std::max(height / 2, 1u);
-    const size_t to = chain.size();
-    chain.resize(to + size_t(w) * h * texel);
-    for (uint32_t y = 0; y < h; ++y)
-      for (uint32_t x = 0; x < w; ++x)
-        for (uint32_t c = 0; c < texel; ++c) {
-          uint32_t sum = 0;
-          for (uint32_t dy = 0; dy < 2; ++dy)
-            for (uint32_t dx = 0; dx < 2; ++dx) {
-              const uint32_t sx = std::min(x * 2 + dx, width - 1);
-              const uint32_t sy = std::min(y * 2 + dy, height - 1);
-              sum += chain[from + (size_t(sy) * width + sx) * texel + c];
-            }
-          chain[to + (size_t(y) * w + x) * texel + c] = uint8_t((sum + 2) / 4);
-        }
-    from = to;
-    width = w;
-    height = h;
-  }
-  return chain;
 }
 
 // Private constructors used to create textures with existing GPU handles
@@ -84,7 +55,8 @@ Texture& Texture::operator=(Texture&& other) noexcept {
 // Uploads a decoded image to the GPU
 std::shared_ptr<Texture> Texture::Create(const Content::ImageData& image,
                                          TextureType type,
-                                         uint64_t sampler_flags) {
+                                         uint64_t sampler_flags,
+                                         bool* compressing) {
   if (!image.Valid())
     return {};
 
@@ -98,55 +70,51 @@ std::shared_ptr<Texture> Texture::Create(const Content::ImageData& image,
       sampler_flags |
       (IsSRGB(type) && !hdr && !r8 ? BGFX_TEXTURE_SRGB : 0ULL);
 
-  // TODO: mips of HDR images and cube maps
+  // Each face (one, or a cube's six) followed by its mips, so a texture
+  // seen small averages rather than skips texels: the file's own when it
+  // has them; none when its asset says so
+  const int faces = image.faces == 6 ? 6 : 1;
   bgfx::TextureHandle handle = BGFX_INVALID_HANDLE;
-  const auto memory = [&] {
-    return bgfx::copy(image.pixels.data(), uint32_t(image.pixels.size()));
-  };
-  if (image.faces == 6) {
-    if (image.width == image.height)
-      handle = bgfx::createTextureCube(image.width, false, 1, format, flags,
-                                       memory());
-  } else if (hdr) {
-    // BC6H when its asset asks and the renderer can
-    std::vector<uint8_t> blocks = image.pixels;
-    if (Content::CompressionForHalf(image.compression) &&
-        CompressChain(blocks, image.width, image.height, 1, 1,
-                      image.compression))
-      handle = bgfx::createTexture2D(
-          image.width, image.height, false, 1,
-          CompressedFormat(image.compression), flags,
-          bgfx::copy(blocks.data(), uint32_t(blocks.size())));
-    else
-      handle = bgfx::createTexture2D(image.width, image.height, false, 1,
-                                     format, flags, memory());
-  } else {
-    // Mips, so a texture seen small averages rather than skips texels: the
-    // file's own when it has them; none when its asset says so
-    std::vector<uint8_t> chain;
-    int levels = 1;
-    if (!image.use_mips) {
-      chain = image.pixels;
-    } else {
-      while ((std::max(image.width, image.height) >> levels) > 0)
-        ++levels;
-      if (image.mips.empty()) {
-        chain = WithMips(image, r8 ? 1 : 4);
-      } else {
-        chain = image.pixels;
-        chain.insert(chain.end(), image.mips.begin(), image.mips.end());
-      }
-    }
-    // Block compressed when its asset asks and the renderer can
-    bgfx::TextureFormat::Enum upload = format;
-    if (!r8 && !Content::CompressionForHalf(image.compression) &&
-        CompressChain(chain, image.width, image.height, levels, 1,
-                      image.compression))
-      upload = CompressedFormat(image.compression);
-    handle = bgfx::createTexture2D(
-        image.width, image.height, image.use_mips, 1, upload, flags,
-        bgfx::copy(chain.data(), uint32_t(chain.size())));
+  if (faces == 6 && image.width != image.height) {
+    Logger::getInstance().Log(LogLevel::Error,
+                              "Texture2D: a cube map's faces must be square");
+    return {};
   }
+  const uint32_t channels = r8 ? 1 : 4;
+  const size_t face_size = image.pixels.size() / faces;
+  int levels = 1;
+  while (image.use_mips &&
+         (std::max(image.width, image.height) >> levels) > 0)
+    ++levels;
+  std::vector<uint8_t> chain;
+  for (int f = 0; f < faces; ++f) {
+    std::vector<uint8_t> face(image.pixels.begin() + f * face_size,
+                              image.pixels.begin() + (f + 1) * face_size);
+    if (!image.use_mips) {
+      chain.insert(chain.end(), face.begin(), face.end());
+    } else if (faces == 1 && !image.mips.empty()) {
+      chain = std::move(face);
+      chain.insert(chain.end(), image.mips.begin(), image.mips.end());
+    } else {
+      const std::vector<uint8_t> mipped =
+          MipChain(std::move(face), image.width, image.height, channels, hdr);
+      chain.insert(chain.end(), mipped.begin(), mipped.end());
+    }
+  }
+  // Block compressed when its asset asks, it fits its texels and the
+  // renderer can
+  bgfx::TextureFormat::Enum upload = format;
+  if (!r8 && Content::CompressionForHalf(image.compression) == hdr &&
+      CompressChain(chain, image.width, image.height, levels, faces,
+                    image.compression, compressing))
+    upload = CompressedFormat(image.compression);
+  const bgfx::Memory* memory =
+      bgfx::copy(chain.data(), uint32_t(chain.size()));
+  handle = faces == 6 ? bgfx::createTextureCube(image.width, image.use_mips,
+                                                1, upload, flags, memory)
+                      : bgfx::createTexture2D(image.width, image.height,
+                                              image.use_mips, 1, upload,
+                                              flags, memory);
 
   if (!bgfx::isValid(handle)) {
     Logger::getInstance().Log(LogLevel::Error,

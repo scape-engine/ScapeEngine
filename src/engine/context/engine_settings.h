@@ -10,6 +10,9 @@ struct EngineSettings {
   // Anisotropic samplers filter at the GPU's highest level; off, at the
   // lowest, as plain ones
   bool max_anisotropy = true;
+  // Compressed textures kept between runs, at most this many megabytes: the
+  // longest unused are removed past it (0: no limit)
+  int texture_cache_mb = 2048;
 
   bool operator==(const EngineSettings&) const = default;
 };

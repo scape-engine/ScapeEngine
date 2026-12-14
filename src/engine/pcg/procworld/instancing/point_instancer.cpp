@@ -89,7 +89,7 @@ std::shared_ptr<const VoxelLook> _VoxelLook() {
   auto look = std::make_shared<VoxelLook>();
   look->constants = TerrainMaterial::CreateTileConstants(data, images);
   look->material = MaterialRegistry::Instance().Register(
-      TerrainMaterial::Build(data, look->constants, images.texture));
+      TerrainMaterial::Build(data, look->constants, images));
   return look;
 }
 

@@ -47,10 +47,13 @@ public:
   [[nodiscard]] uint16_t Width() const { return width_; }
 
   // Upload a decoded image (color space and format follow the type); one of
-  // six faces (ImageData::faces) makes a cube texture
+  // six faces (ImageData::faces) makes a cube texture. Given `compressing`
+  // and its compression isn't cached yet: uploaded uncompressed meanwhile,
+  // with `compressing` set (see CompressChain)
   static std::shared_ptr<Texture> Create(
       const Content::ImageData& image, TextureType type,
-      uint64_t sampler_flags = BGFX_SAMPLER_NONE);
+      uint64_t sampler_flags = BGFX_SAMPLER_NONE,
+      bool* compressing = nullptr);
 
   // An empty texture compute shaders write and other shaders sample; more
   // than one layer makes it a texture array

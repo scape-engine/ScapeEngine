@@ -61,6 +61,15 @@ void InfoPanel::RenderConfiguration() {
       "Max Anisotropy", settings.max_anisotropy,
       "Anisotropic textures filter at the GPU's highest level; off, as plain "
       "ones");
+  float cache_mb = float(settings.texture_cache_mb);
+  if (IMComponents::Drag("Texture Cache", cache_mb, 16.0f, 0.0f, 65536.0f,
+                         "%.0f MB",
+                         "Compressed textures kept between runs (the "
+                         "project's .cache/textures), at most this size; the "
+                         "longest unused are removed past it. 0: no limit")) {
+    settings.texture_cache_mb = int(cache_mb);
+    edited = true;
+  }
   if (edited)
     project.SetEngineSettings(settings);
 }

@@ -580,8 +580,7 @@ void Subsystem::Release(TerrainLook& look) {
     MaterialRegistry::Instance().Unregister(look.material);
   if (bgfx::isValid(look.tile_constants))
     bgfx::destroy(look.tile_constants);
-  if (bgfx::isValid(look.images.texture))
-    bgfx::destroy(look.images.texture);
+  look.images.Destroy();
   look = TerrainLook();
 }
 
@@ -598,6 +597,11 @@ MaterialHandle Subsystem::Look(Entity volume, const TerrainMaterialData& data) {
   const bool reload = previous.material == INVALID_MATERIAL ||
                       previous.data.tile_images != data.tile_images ||
                       previous.data.tile_array != data.tile_array ||
+                      previous.data.tile_normal_array !=
+                          data.tile_normal_array ||
+                      previous.data.tile_far_array != data.tile_far_array ||
+                      previous.data.tile_far_normal_array !=
+                          data.tile_far_normal_array ||
                       previous.reloads != reloads;
   // TODO: after a reload, only the looks whose tiles are that file
   if (reload) {
@@ -608,7 +612,7 @@ MaterialHandle Subsystem::Look(Entity volume, const TerrainMaterialData& data) {
   }
   look.tile_constants = TerrainMaterial::CreateTileConstants(data, look.images);
   look.material = MaterialRegistry::Instance().Register(TerrainMaterial::Build(
-      data, look.tile_constants, look.images.texture));
+      data, look.tile_constants, look.images));
   if (previous.material == INVALID_MATERIAL)
     return look.material;
   if (!reload)

@@ -30,6 +30,8 @@
 
 #include "engine_context.h"
 
+#include <algorithm>
+
 #include <bgfx/bgfx.h>
 
 #include "engine/animation/animation.h"
@@ -50,6 +52,8 @@
 #include "engine/paging/viewers.h"
 #include "engine/renderer/imposter/imposter.h"
 #include "engine/renderer/shaders/shader_manager.h"
+#include "engine/renderer/texture/texture_encoding.h"
+#include "engine/renderer/texture/texture_registry.h"
 #include "platform/input/input.h"
 #include "platform/platform_utils.h"
 #include "platform/window_manager.h"
@@ -114,6 +118,8 @@ static uint32_t g_frame = 0;
 
 void SubmitFrame() {
   g_frame = bgfx::frame();
+  // Background compressions that finished go up
+  TextureRegistry::Instance().Update();
 }
 
 uint32_t Frame() {
@@ -123,6 +129,7 @@ uint32_t Frame() {
 void ApplySettings(const EngineSettings& settings) {
   FrameBudget::SetTotal(settings.frame_budget_ms);
   Platform::SetResetFlag(BGFX_RESET_MAXANISOTROPY, settings.max_anisotropy);
+  PruneCompressionCache(uint64_t(std::max(settings.texture_cache_mb, 0)) << 20);
   if (SDL_Window* window = WindowManager::GetWindow())
     Platform::ResetBackBuffer(window);
 }
