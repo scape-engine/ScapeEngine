@@ -518,6 +518,7 @@ void TestDescriptorEdits();
 void TestGraphAsset();
 void TestGraphNodes();
 void TestGraphTiling();
+void TestShapeStamps();
 void TestTerrainTiles();
 void TestModelGenerator();
 void TestModelOperations();
@@ -558,6 +559,7 @@ int main(int argc, char** argv) {
   Tests::TestDescriptorEdits();
   Tests::TestGraphAsset();
   Tests::TestGraphNodes();
+  Tests::TestShapeStamps();
   Tests::TestGraphTiling();
   Tests::TestTerrainTiles();
   Tests::TestModelGenerator();

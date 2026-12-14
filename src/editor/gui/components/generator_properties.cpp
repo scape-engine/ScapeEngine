@@ -457,6 +457,83 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
       InspectableComponents::DrawAnimatorSettings(herd.animation);
   }
 
+  // Turned on or off, the ground changes: regenerated
+  const bool stamping = planet.stamps.enabled;
+  const bool stamps_open = _BeginStage(planet.stamps, "stamps", only, titled,
+                  "The coarsest regions stamped; coarser ones show the plain "
+                  "ground",
+                  0, 5, nullptr, true, changed);
+  if (planet.stamps.enabled != stamping)
+    changed = true;
+  if (stamps_open) {
+    // Each edit regenerates the planet
+    ProcWorld::StampScatter& s = planet.stamps.scatter;
+    static const char* const kShapes[] = {"Sphere", "Box", "Supershape"};
+    static const char* const kOperations[] = {"Add", "Carve"};
+    int shape = static_cast<int>(s.shape);
+    if (IMComponents::Choice("Shape", shape, kShapes, 3)) {
+      s.shape = static_cast<Math::ShapeStamp::Shape>(shape);
+      changed = true;
+    }
+    int operation = static_cast<int>(s.operation);
+    if (IMComponents::Choice("Operation", operation, kOperations, 2,
+                             "Add: solid ground in the shape (boulders, "
+                             "arches). Carve: the shape dug out (pits, "
+                             "hollows)")) {
+      s.operation = static_cast<Math::ShapeStamp::Operation>(operation);
+      changed = true;
+    }
+    changed |= IMComponents::Row("Seed", [&] {
+      ImGui::DragScalar("##seed", ImGuiDataType_U64, &s.seed);
+      return ImGui::IsItemDeactivatedAfterEdit();
+    });
+    char cell[64];
+    std::snprintf(cell, sizeof(cell), "Scattered on cells %d m across",
+                  32 << s.cell_level);
+    changed |= IMComponents::Slider("Cell Level", s.cell_level, 0, 9, cell);
+    changed |= IMComponents::Drag("Per Cell", s.per_cell, 0.05f, 0.0f, 64.0f,
+                                  "%.2f",
+                                  "Stamps on a cell on average; a fraction "
+                                  "is the chance of one more");
+    changed |= IMComponents::DragRange("Size", s.size.min, s.size.max, 0.1f,
+                                       0.1f, 500.0f, "%.1f m",
+                                       "Half its width");
+    changed |= IMComponents::DragRange("Height", s.height.min, s.height.max,
+                                       0.01f, 0.05f, 10.0f, "%.2f",
+                                       "Times its size");
+    changed |= IMComponents::Drag("Sink", s.sink, 0.01f, -1.0f, 1.0f, "%.2f",
+                                  "Share of its height under the ground: 0 "
+                                  "stands on it, 0.5 half in");
+    changed |= IMComponents::Drag("Tilt", s.tilt, 0.5f, 0.0f, 90.0f,
+                                  "%.0f deg", "How far it may lean");
+    changed |= IMComponents::Drag("Blend", s.blend, 0.05f, 0.0f, 50.0f,
+                                  "%.1f m",
+                                  "How far it melts into the ground");
+    changed |= IMComponents::Slider(
+        "Material", s.material, -1, 15,
+        "The voxel material where it adds ground; -1: the region's commonest");
+    if (s.shape == Math::ShapeStamp::Shape::SuperShape) {
+      const auto curve = [&](const char* title,
+                             ProcWorld::StampScatter::CurveRange& c) {
+        if (!IMComponents::Foldout(title))
+          return;
+        ImGui::PushID(title);
+        changed |= IMComponents::DragRange(
+            "Symmetry (m)", c.m.min, c.m.max, 0.1f, 0.0f, 24.0f, "%.0f",
+            "Lobes or corners round it, rounded to whole");
+        changed |= IMComponents::DragRange("n1", c.n1.min, c.n1.max, 0.05f,
+                                           0.05f, 20.0f);
+        changed |= IMComponents::DragRange("n2", c.n2.min, c.n2.max, 0.05f,
+                                           0.05f, 20.0f);
+        changed |= IMComponents::DragRange("n3", c.n3.min, c.n3.max, 0.05f,
+                                           0.05f, 20.0f);
+        ImGui::PopID();
+      };
+      curve("Longitude (round)", s.longitude);
+      curve("Latitude (pole to pole)", s.latitude);
+    }
+  }
+
   if (_BeginStage(planet.sea, "sea", only, titled, nullptr, 0, 0, nullptr,
                   true, changed)) {
     // The surface is made again on regenerating
@@ -1213,8 +1290,8 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
 
 // The planet's stages, grouped by type
 static void _DrawStages(ProcWorld::PlanetGenerator& planet, bool& changed) {
-  static constexpr const char* ids[] = {"terrain", "buildings", "objects",
-                                        "herds", "sea", "sky",
+  static constexpr const char* ids[] = {"terrain", "stamps", "buildings",
+                                        "objects", "herds", "sea", "sky",
                                         "far_terrain", "far_sky"};
   ImGui::Indent(12.0f);
   for (const PCG::StageType type :

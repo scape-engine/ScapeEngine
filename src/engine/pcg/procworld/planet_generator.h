@@ -14,6 +14,7 @@
 #include "engine/pcg/generator_base.h"
 #include "engine/pcg/stage.h"
 #include "engine/pcg/procworld/herd_movement.h"
+#include "engine/pcg/procworld/region_stamps.h"
 #include "engine/pcg/procworld/terrain_look.h"
 #include "engine/pcg/water/water_subsystem.h"
 #include "engine/renderer/material/far_terrain_material.h"
@@ -59,6 +60,14 @@ struct TerrainStage : PCG::Stage {
   float cell_margin = 1.5f;
   // The regions' meshes share the renderer's buffers, in pages this big
   MeshPool::Settings buffers;
+};
+
+// Shapes added to or carved from the terrain's voxels where its scatter puts
+// them (boulders, arches, pits), on each region of `grid` or finer before
+// its mesh is made. TODO: the navmesh, objects and creatures don't see them
+// yet; regions coarser than the grid show the plain ground
+struct StampStage : PCG::Stage {
+  StampScatter scatter;
 };
 
 // Object kinds (.object assets, project-relative) placed after the region
@@ -366,6 +375,8 @@ public:
       return &buildings;
     if (name == "objects")
       return &objects;
+    if (name == "stamps")
+      return &stamps;
     if (name == "herds")
       return &herds;
     if (name == "sea")
@@ -388,6 +399,8 @@ public:
   PCG::Stage buildings{PCG::StageType::InstanceSpawner, "Buildings", true, 9,
                        0.0f};
   ObjectStage objects{{PCG::StageType::InstanceSpawner, "Objects"}};
+  // Off until asked for: it changes the ground
+  StampStage stamps{{PCG::StageType::Surface, "Stamps", false, 3}};
   // The game's herd level: 1
   HerdStage herds{{PCG::StageType::EntitySpawner, "Creatures", true, 1}};
   SeaStage sea{{PCG::StageType::Surface, "Sea"}};

@@ -1,6 +1,7 @@
 #include "procworld.h"
 
 #include <algorithm>
+#include <optional>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -2516,8 +2517,14 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
            edits = state.edits, x = centre[0], y = centre[1], z = centre[2],
            level, root = root_, archetypes = state.archetypes,
            meshing = generator.worker_meshing,
+           stamps = generator.stamps.enabled && level <= generator.stamps.grid
+                        ? std::optional<StampScatter>(generator.stamps.scatter)
+                        : std::nullopt,
            &procmodel = EngineContext::PCG().GetProcModel()] {
             RegionBuild build{Worldgen::BuildRegion(*content, x, y, z, level)};
+            if (stamps)
+              StampRegion(RegionStamps(*stamps, *content, build.region),
+                          *content, build.region);
             if (meshing && !build.region.mesh.empty())
               build.mesh = RegionMesher(
                                build.region.mesh,

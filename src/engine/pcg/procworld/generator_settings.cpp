@@ -288,6 +288,9 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
         std::max(buffers->value("page_indices", pool.page_indices), 1u);
   }
   read("buildings", planet.buildings);
+  ReadStampScatter(read("stamps", planet.stamps).value("scatter",
+                                                      nlohmann::json()),
+                   planet.stamps.scatter);
   planet.objects.assets =
       read("objects", planet.objects).value("assets", planet.objects.assets);
   _ReadCreatures(read("herds", planet.herds), planet.herds.creatures);
@@ -411,6 +414,8 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       terrain["buffers"] = {
           {"page_vertices", planet.terrain.buffers.page_vertices},
           {"page_indices", planet.terrain.buffers.page_indices}};
+      nlohmann::json stamps = PCG::WriteStage(planet.stamps);
+      stamps["scatter"] = WriteStampScatter(planet.stamps.scatter);
       nlohmann::json objects = PCG::WriteStage(planet.objects);
       objects["assets"] = planet.objects.assets;
       nlohmann::json herds = PCG::WriteStage(planet.herds);
@@ -490,6 +495,7 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
                 {"objects", objects},
                 {"herds", herds},
                 {"sea", sea},
+                {"stamps", stamps},
                 {"weather", weather},
                 {"sky", sky},
                 {"far_terrain", far_terrain},
