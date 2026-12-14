@@ -12,6 +12,7 @@
 #include "editor/events.h"
 #include "editor/gui/components/im_components.h"
 #include "editor/gui/inspectables/inspectable_base.h"
+#include "editor/gui/utils/gui_utils.h"
 #include "editor/runtime/runtime.h"
 #include "editor/vendor/IconFontCppHeaders/IconsFontAwesome6.h"
 #include "engine/content/io/json.h"
@@ -395,9 +396,10 @@ void TextureEditor::RenderWindow() {
       " - Texture Editor###TextureEditor";
   bool open = true;
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-  const bool visible = ImGui::Begin(title.c_str(), &open,
-                                    ImGuiWindowFlags_NoScrollbar |
-                                        ImGuiWindowFlags_NoScrollWithMouse);
+  // The Asset Viewer's floating style: its own background and title bar
+  const bool visible = GUIUtils::BeginFloatingWindow(
+      title.c_str(), &open,
+      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
   ImGui::PopStyleVar();
   if (visible) {
     DrawToolbar();
@@ -572,7 +574,9 @@ void TextureEditor::DrawPreview(float width) {
     if (PCG::ShaderGraph::Generate(view_.Graph(), code, shader_error_))
       MakeShapeShader(code);
   }
-  const ImVec2 size(width, std::max(160.0f, width));
+  // A thumbnail, not the whole sidebar: as tall as wide up to 200
+  const ImVec2 size(width, std::clamp(width, 120.0f, 200.0f));
+  const ImVec2 at = ImGui::GetCursorScreenPos();
   if (preview_.Valid() && bake_error_.empty()) {
     if (item_->shape == PreviewItem::Shape::Flat) {
       shape_view_.RenderImage(*item_, preview_.Id(),
@@ -588,10 +592,21 @@ void TextureEditor::DrawPreview(float width) {
     }
   } else {
     // Its frame, empty, with why
-    const ImVec2 at = ImGui::GetCursorScreenPos();
     ImGui::GetWindowDrawList()->AddRectFilled(at, at + size,
                                               EditorColor::surface_1);
     ImGui::Dummy(size);
+  }
+  // Its name in the top left corner, on a dark see-through tag
+  {
+    const std::string name = std::filesystem::path(path_).stem().string();
+    constexpr float pad = 4.0f;
+    const ImVec2 text = ImGui::CalcTextSize(name.c_str());
+    ImDrawList& draw = *ImGui::GetWindowDrawList();
+    draw.AddRectFilled(at + ImVec2(pad, pad),
+                       at + ImVec2(3.0f * pad, 2.0f * pad) + text,
+                       IM_COL32(0, 0, 0, 150), 3.0f);
+    draw.AddText(at + ImVec2(2.0f * pad, 1.5f * pad), EditorColor::text_bright,
+                 name.c_str());
   }
   if (shader_ && !shader_error_.empty())
     IMComponents::HelpBox("Not a shader yet: " + shader_error_,
