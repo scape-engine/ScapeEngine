@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "editor/systems/editor_asset.h"
+#include "engine/content/loaders/image_loader.h"
 #include "engine/renderer/icons/icon_loader.h"
 #include "engine/renderer/texture/texture2d.h"
 
@@ -33,7 +34,8 @@ public:
 
   explicit TextureAsset(std::filesystem::path file); // constructor
 
-  void OnDefaultLoad(const std::filesystem::path& meta_path) override {}
+  // Its GPU settings from its .meta (Content::ReadImageSettings)
+  void OnDefaultLoad(const std::filesystem::path& meta_path) override;
   void OnUnload() override {}
   void OnReload() override {}
   void DrawInspectorUI() override;
@@ -48,6 +50,7 @@ private:
 
   std::filesystem::path file_path_;
   Meta meta_{};
+  Content::ImageSettings settings_;
   std::shared_ptr<Texture> texture_;  // nullptr until loaded
 };
 

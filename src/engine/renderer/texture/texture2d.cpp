@@ -108,8 +108,18 @@ std::shared_ptr<Texture> Texture::Create(const Content::ImageData& image,
       handle = bgfx::createTextureCube(image.width, false, 1, format, flags,
                                        memory());
   } else if (hdr) {
-    handle = bgfx::createTexture2D(image.width, image.height, false, 1,
-                                   format, flags, memory());
+    // BC6H when its asset asks and the renderer can
+    std::vector<uint8_t> blocks = image.pixels;
+    if (Content::CompressionForHalf(image.compression) &&
+        CompressChain(blocks, image.width, image.height, 1, 1,
+                      image.compression))
+      handle = bgfx::createTexture2D(
+          image.width, image.height, false, 1,
+          CompressedFormat(image.compression), flags,
+          bgfx::copy(blocks.data(), uint32_t(blocks.size())));
+    else
+      handle = bgfx::createTexture2D(image.width, image.height, false, 1,
+                                     format, flags, memory());
   } else {
     // Mips, so a texture seen small averages rather than skips texels: the
     // file's own when it has them; none when its asset says so
@@ -129,8 +139,9 @@ std::shared_ptr<Texture> Texture::Create(const Content::ImageData& image,
     }
     // Block compressed when its asset asks and the renderer can
     bgfx::TextureFormat::Enum upload = format;
-    if (!r8 && CompressChain(chain, image.width, image.height, levels, 1,
-                             image.compression))
+    if (!r8 && !Content::CompressionForHalf(image.compression) &&
+        CompressChain(chain, image.width, image.height, levels, 1,
+                      image.compression))
       upload = CompressedFormat(image.compression);
     handle = bgfx::createTexture2D(
         image.width, image.height, image.use_mips, 1, upload, flags,

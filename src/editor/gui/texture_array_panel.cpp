@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <utility>
 
+#include "editor/gui/components/compression_fields.h"
 #include "editor/events.h"
 #include "editor/gui/icons/asset_icons.h"
 #include "engine/core/logger.h"
@@ -272,19 +273,8 @@ void TextureArrayPanel::Render() {
       },
       "Every layer's width and height in texels; layers of another size are "
       "resized to it");
-  int compression = static_cast<int>(array_.compression);
-  if (IMComponents::Choice(
-          "Compression", compression, Content::kCompressionNames,
-          Content::kCompressionCount,
-          "Block compression on the GPU, made when it loads: BC1 colour (an "
-          "eighth of the memory, no alpha: terrain tiles keep heights in "
-          "alpha), BC3 colour and alpha (a quarter), BC5 two channels "
-          "(normals). None: as it is"))
-    array_.compression = static_cast<Content::Compression>(compression);
-  IMComponents::Checkbox("Mips", &array_.mips);
-  IMComponents::Tooltip(
-      "Smaller copies of each layer for when it's seen small or far, so it "
-      "averages rather than shimmers. Off: only full size");
+  IMComponents::CompressionFields(array_.compression, array_.mips, false,
+                                  "once saved");
 
   DrawLayers();
   DrawPreview();

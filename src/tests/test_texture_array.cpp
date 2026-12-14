@@ -3,11 +3,14 @@
 #include <cassert>
 
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <iostream>
 
 #include <bgfx/bgfx.h>
 #include <bimg/bimg.h>
 #include <bx/allocator.h>
+#include <bx/math.h>
 
 #include "engine/content/io/json.h"
 #include "engine/content/loaders/image_loader.h"
@@ -76,6 +79,58 @@ void TestTextureArray() {
       for (int c = 0; c < channels; ++c)
         assert(std::abs(int(rgba[(5 * 8 + 5) * 4 + c]) - colours[1][c]) <= 8);
     }
+    // Made once: the second time read from the cache, the same blocks
+    const std::filesystem::path cache =
+        std::filesystem::temp_directory_path() / "test_compression_cache";
+    std::filesystem::remove_all(cache);
+    SetCompressionCache(cache);
+    std::vector<uint8_t> first = chain, second = chain;
+    assert(CompressChain(first, 6, 6, levels, 2, Content::Compression::BC1));
+    assert(std::distance(std::filesystem::directory_iterator(cache),
+                         std::filesystem::directory_iterator()) == 1);
+    // A cached file read back, not made again: one marked as such is kept
+    const std::filesystem::path file =
+        std::filesystem::directory_iterator(cache)->path();
+    {
+      std::vector<uint8_t> marked = first;
+      marked[0] ^= 0xff;
+      std::ofstream out(file, std::ios::binary);
+      out.write(reinterpret_cast<const char*>(marked.data()),
+                std::streamsize(marked.size()));
+    }
+    assert(CompressChain(second, 6, 6, levels, 2, Content::Compression::BC1));
+    assert(second.size() == first.size() && second[0] == (first[0] ^ 0xff));
+    // A cut-short file is made again
+    std::filesystem::resize_file(file, 4);
+    second = chain;
+    assert(CompressChain(second, 6, 6, levels, 2, Content::Compression::BC1) &&
+           second == first);
+    SetCompressionCache({});
+    std::filesystem::remove_all(cache);
+
+    // BC6H from 16-bit floats past 1
+    {
+      std::vector<uint8_t> hdr;
+      for (int t = 0; t < 8 * 8; ++t)
+        for (const float v : {4.0f, 0.5f, 0.25f, 1.0f}) {
+          const uint16_t h = bx::halfFromFloat(v);
+          hdr.insert(hdr.end(), reinterpret_cast<const uint8_t*>(&h),
+                     reinterpret_cast<const uint8_t*>(&h) + 2);
+        }
+      assert(CompressChain(hdr, 8, 8, 1, 1, Content::Compression::BC6H));
+      assert(hdr.size() == 4 * 16);
+      std::vector<float> back(8 * 8 * 4);
+      static bx::DefaultAllocator allocator;
+      bimg::imageDecodeToRgba32f(&allocator, back.data(), hdr.data(), 8, 8, 1,
+                                 8 * 16, bimg::TextureFormat::BC6H);
+      assert(std::abs(back[0] - 4.0f) < 0.1f &&
+             std::abs(back[1] - 0.5f) < 0.05f);
+      // Not for 8-bit texels, nor 8-bit compressions for halves
+      std::vector<uint8_t> eight = chain;
+      assert(!CompressChain(eight, 6, 6, levels, 2,
+                            Content::Compression::BC6H));
+    }
+
     std::vector<uint8_t> same = chain;
     assert(!CompressChain(same, 6, 6, levels, 2, Content::Compression::None) &&
            same == chain);
@@ -155,6 +210,28 @@ void TestTextureArray() {
     assert(PCG::TextureGraph::Read({{"graph", nlohmann::json::object()}},
                                    back) &&
            back.compression == Content::Compression::None && back.mips);
+  }
+
+  // An image file's settings in its .meta, the header kept; LoadFile reads
+  // them
+  {
+    const std::filesystem::path image = folder / "a.png";
+    {
+      std::ofstream meta(folder / "a.png.meta", std::ios::binary);
+      meta << "guid: 0123\n---\n{\"type\": \"Image\"}";
+    }
+    assert(Content::ReadImageSettings(image) == Content::ImageSettings{});
+    const Content::ImageSettings settings{Content::Compression::BC3, false};
+    assert(Content::WriteImageSettings(image, settings));
+    assert(Content::ReadImageSettings(image) == settings);
+    std::ifstream meta(folder / "a.png.meta", std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(meta)),
+                           std::istreambuf_iterator<char>());
+    assert(text.rfind("guid: 0123\n---\n", 0) == 0 &&
+           text.find("\"type\": \"Image\"") != std::string::npos);
+    const Content::ImageData loaded = Content::ImageLoader::LoadFile(image);
+    assert(loaded.compression == Content::Compression::BC3 &&
+           !loaded.use_mips);
   }
 
   // Terrain tiles: tiles 0 and 2 from an array, then from loose files

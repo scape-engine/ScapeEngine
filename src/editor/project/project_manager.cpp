@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "editor/events.h"
+#include "engine/renderer/texture/texture_encoding.h"
 #include "engine/pcg/texture/texture_graph.h"
 #include "engine/content/io/json.h"
 #include "engine/context/engine_context.h"
@@ -85,6 +86,8 @@ bool ProjectManager::Load(const std::filesystem::path& directory) {
   EngineContext::PCG().GetProcWorld().SetRoot(directory);
   EngineContext::PCG().GetProcModel().SetRoot(directory);
   PCG::TextureGraph::SetRoot(directory);
+  // Compressed textures kept between runs, out of the asset browser
+  SetCompressionCache(directory / ".cache" / "textures");
 
   // Ensure project configuration is valid
   if (!EnsureConfig()) {

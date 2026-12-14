@@ -9,6 +9,7 @@
 
 #include <imgui_internal.h>
 
+#include "editor/gui/components/compression_fields.h"
 #include "editor/events.h"
 #include "editor/gui/components/im_components.h"
 #include "editor/gui/inspectables/inspectable_base.h"
@@ -549,26 +550,10 @@ void TextureEditor::DrawSettings() {
       "whole cycles across it (its frequency rounds); patterns tile when "
       "their own scale is whole");
   // How the scene's copy goes to the GPU, once saved
-  IMComponents::BeginDisabledIf(format_.precision == Format::Precision::Half,
-                                "Precision: 8-bit only");
-  int compression = static_cast<int>(compression_);
-  if (IMComponents::Choice(
-          "Compression", compression, Content::kCompressionNames,
-          Content::kCompressionCount,
-          "Block compression on the GPU, made when it loads: BC1 colour "
-          "(an eighth of the memory, no alpha), BC3 colour and alpha (a "
-          "quarter), BC5 two channels (normals: red and green). None: as "
-          "it is. Shows in the scene once saved")) {
-    compression_ = static_cast<Content::Compression>(compression);
+  if (IMComponents::CompressionFields(
+          compression_, mips_, format_.precision == Format::Precision::Half,
+          "in the scene once saved"))
     settings_edited_ = true;
-  }
-  IMComponents::EndDisabledIf();
-  if (IMComponents::Checkbox("Mips", &mips_))
-    settings_edited_ = true;
-  IMComponents::Tooltip(
-      "Smaller copies of it for when it's seen small or far, so it averages "
-      "rather than shimmers. Off: only its full size (UI images, textures "
-      "always seen close). Shows in the scene once saved");
   char size[64];
   std::snprintf(size, sizeof(size), "%d x %d", width_, height_);
   IMComponents::KeyValue("Pixels", size, EditorColor::text_dim);

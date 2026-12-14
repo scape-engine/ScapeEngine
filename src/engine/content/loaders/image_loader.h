@@ -13,10 +13,25 @@ namespace Content {
 // Decodes image files with stb_image (PNG, JPG, TGA, BMP, HDR, ...), and
 // DDS and KTX with bimg. Images
 // are always expanded to 4 channels, so the renderer gets one layout
+// An image file's GPU settings (ImageData::compression, use_mips), kept in
+// the body of its .meta as Unity keeps import settings: "compression" and
+// "mips"; defaults when it has none
+struct ImageSettings {
+  Compression compression = Compression::None;
+  bool mips = true;
+
+  bool operator==(const ImageSettings&) const = default;
+};
+ImageSettings ReadImageSettings(const std::filesystem::path& image);
+// Into its .meta, keeping its header (the guid) and other values
+bool WriteImageSettings(const std::filesystem::path& image,
+                        const ImageSettings& settings);
+
 class ImageLoader {
 public:
   // hdr: keep the full range as RGBA16F (e.g. .hdr). LDR files load too,
-  // converted to linear floats by stb
+  // converted to linear floats by stb. Its GPU settings come from its .meta
+  // (ReadImageSettings)
   static ImageData LoadFile(const std::filesystem::path& path,
                             bool hdr = false);
 

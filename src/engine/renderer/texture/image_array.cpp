@@ -62,7 +62,8 @@ bgfx::TextureHandle CreateImageArray(
     }
   }
   bgfx::TextureFormat::Enum format = bgfx::TextureFormat::RGBA8;
-  if (CompressChain(texels, width, height, mips, int(layers.size()),
+  if (!Content::CompressionForHalf(compression) &&
+      CompressChain(texels, width, height, mips, int(layers.size()),
                     compression))
     format = CompressedFormat(compression);
   return bgfx::createTexture2D(

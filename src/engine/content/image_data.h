@@ -20,12 +20,17 @@ enum class ImageFormat {
 
 // Block compression an image is uploaded with (its asset's setting, as
 // Unity's import format or UE's compression settings): BC1 colour, BC3
-// colour and alpha, BC5 two channels (normals). 8-bit RGBA images only;
-// others upload as they are. TODO: BC7 (bimg's encoder has none)
-enum class Compression { None, BC1, BC3, BC5 };
-inline constexpr int kCompressionCount = 4;
+// colour and alpha, BC5 two channels (normals), for 8-bit images; BC6H
+// colour past 0 to 1, for 16-bit float ones. One that doesn't fit the
+// image's format uploads it as it is. TODO: BC7 (bimg's encoder has none)
+enum class Compression { None, BC1, BC3, BC5, BC6H };
+inline constexpr int kCompressionCount = 5;
 inline constexpr const char* kCompressionNames[kCompressionCount] = {
-    "None", "BC1", "BC3", "BC5"};
+    "None", "BC1", "BC3", "BC5", "BC6H"};
+// Whether it compresses images of 16-bit floats (BC6H) or of 8 bits
+inline bool CompressionForHalf(Compression compression) {
+  return compression == Compression::BC6H;
+}
 // By name (kCompressionNames); None when unknown
 inline Compression CompressionNamed(const std::string& name) {
   for (int i = 0; i < kCompressionCount; ++i)

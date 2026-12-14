@@ -49,7 +49,15 @@
  **************************************************************************************************/
 
 #include "texture_asset.h"
+
+#include <algorithm>
+#include <cctype>
+
+#include "editor/gui/components/compression_fields.h"
+#include "editor/gui/components/im_components.h"
+#include "editor/runtime/runtime.h"
 #include "engine/core/logger.h"
+#include "engine/renderer/texture/texture_registry.h"
 
 TextureAsset::TextureAsset() : meta_() {}
 
@@ -86,8 +94,27 @@ uint32_t TextureAsset::GpuHandle() const {
   return IconLoader::GetIconHandle("texture");
 }
 
+void TextureAsset::OnDefaultLoad(const std::filesystem::path&) {
+  settings_ = Content::ReadImageSettings(
+      Runtime::Project().AbsolutePath(GetPath()));
+}
+
 void TextureAsset::DrawInspectorUI() {
-  ImGui::TextUnformatted("TODO: texture inspector UI");
+  // How it goes to the GPU, kept in its .meta; the scene shows it at once
+  IMComponents::SectionTitle("Import");
+  const std::filesystem::path file = Runtime::Project().AbsolutePath(GetPath());
+  std::string extension = GetPath().extension().string();
+  std::transform(extension.begin(), extension.end(), extension.begin(),
+                 [](unsigned char c) { return char(std::tolower(c)); });
+  if (IMComponents::CompressionFields(settings_.compression, settings_.mips,
+                                      extension == ".hdr", "at once")) {
+    if (Content::WriteImageSettings(file, settings_))
+      TextureRegistry::Instance().Reload(file);
+    else
+      Logger::getInstance().Log(LogLevel::Error,
+                                "TextureAsset: can't write " +
+                                    file.string() + ".meta");
+  }
 
   // quick preview if there's a texture
   if (texture_ && texture_->Valid()) {

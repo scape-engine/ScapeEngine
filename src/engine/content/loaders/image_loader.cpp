@@ -3,6 +3,7 @@
 #include <unordered_map>
 
 #include <bimg/decode.h>
+#include <nlohmann/json.hpp>
 #include <bx/allocator.h>
 #include <bx/math.h>
 #include <stb/stb_image.h>
@@ -12,6 +13,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "engine/core/logger.h"
@@ -129,8 +131,68 @@ ImageData ImageLoader::LoadFile(const std::filesystem::path& path, bool hdr) {
     Logger::getInstance().Log(LogLevel::Error,
                               "[ImageLoader] Failed to load '" + file +
                                   "': " + FailureReason());
+    return image;
   }
+  const ImageSettings settings = ReadImageSettings(path);
+  image.compression = settings.compression;
+  image.use_mips = settings.mips;
   return image;
+}
+
+namespace {
+
+// A .meta's text split at its header ("guid: ...", "---") and the rest
+std::pair<std::string, std::string> _MetaParts(const std::string& text) {
+  const size_t separator = text.find("---");
+  if (separator == std::string::npos)
+    return {std::string(), text};
+  const size_t body = text.find('\n', separator);
+  if (body == std::string::npos)
+    return {text + "\n", std::string()};
+  return {text.substr(0, body + 1), text.substr(body + 1)};
+}
+
+std::filesystem::path _MetaOf(const std::filesystem::path& image) {
+  std::filesystem::path meta = image;
+  meta += ".meta";
+  return meta;
+}
+
+}  // namespace
+
+ImageSettings ReadImageSettings(const std::filesystem::path& image) {
+  ImageSettings settings;
+  std::ifstream in(_MetaOf(image), std::ios::binary);
+  if (!in)
+    return settings;
+  const std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+  const nlohmann::json body =
+      nlohmann::json::parse(_MetaParts(text).second, nullptr, false);
+  if (!body.is_object())
+    return settings;
+  settings.compression =
+      CompressionNamed(body.value("compression", std::string("None")));
+  settings.mips = body.value("mips", true);
+  return settings;
+}
+
+bool WriteImageSettings(const std::filesystem::path& image,
+                        const ImageSettings& settings) {
+  std::string text;
+  if (std::ifstream in(_MetaOf(image), std::ios::binary); in)
+    text.assign(std::istreambuf_iterator<char>(in),
+                std::istreambuf_iterator<char>());
+  auto [header, rest] = _MetaParts(text);
+  nlohmann::json body = nlohmann::json::parse(rest, nullptr, false);
+  if (!body.is_object())
+    body = nlohmann::json::object();
+  body["compression"] =
+      kCompressionNames[static_cast<int>(settings.compression)];
+  body["mips"] = settings.mips;
+  std::ofstream out(_MetaOf(image), std::ios::binary);
+  out << header << body.dump(4);
+  return bool(out);
 }
 
 ImageData ImageLoader::LoadMemory(const void* data, size_t size) {
