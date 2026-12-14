@@ -50,6 +50,10 @@ struct StampScatter {
   float tilt = 15.0f;
   float blend = 1.0f;  // metres
   int material = -1;   // the voxel material it adds (0-15); -1: the ground's
+  // A region shows a stamp only when the stamp is at least this many of its
+  // voxels across: coarser regions leave out what they couldn't draw, and
+  // it shows as the viewer nears, as small objects fade in
+  float min_voxels = 1.0f;
   CurveRange longitude;
   CurveRange latitude;
 
@@ -73,12 +77,14 @@ std::vector<Math::ShapeStamp> RegionStamps(
 
 // `stamps` applied to the region's voxels (a voxel at row r, layer y,
 // column k stands at region-local ((r - 1) sx, y sy, (k - 1) sx), placed on
-// the terrain as the polygoniser places it), then its mesh made again from
-// them. Its navmesh and the voxel surface heights stay as built. False when
-// no voxel changed
+// the terrain as the polygoniser places it), then what BuildRegion makes
+// from them made again: its mesh, navmesh, herds and objects (as
+// Worldgen::BuildRegion does, for the region of cell centre `centre` at
+// `level`). Its buildings and voxel surface heights stay as built. False
+// when no voxel changed
 bool StampRegion(std::span<const Math::ShapeStamp> stamps,
                  const Worldgen::RegionContent& content,
-                 Worldgen::Region& region);
+                 Worldgen::Region& region, const int centre[3], int level);
 
 }  // namespace ProcWorld
 

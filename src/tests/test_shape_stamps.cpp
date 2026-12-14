@@ -7,6 +7,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <span>
 #include <sstream>
 #include <vector>
 
@@ -28,6 +29,24 @@ Worldgen::Region _Region(const Worldgen::RegionContent& content,
   Worldgen::PlanetGrid::CellCentre(cell, content.radius, centre);
   return Worldgen::BuildRegion(content, centre[0], centre[1], centre[2],
                                cell.level);
+}
+
+// `stamps` applied to the region of `cell`
+bool _Stamp(std::span<const Math::ShapeStamp> stamps,
+            const Worldgen::RegionContent& content, Worldgen::Region& region,
+            const Worldgen::PlanetCell& cell) {
+  int centre[3];
+  Worldgen::PlanetGrid::CellCentre(cell, content.radius, centre);
+  return ProcWorld::StampRegion(stamps, content, region, centre, cell.level);
+}
+
+// The planet positions of the region's object instances
+std::vector<glm::vec3> _Objects(const Worldgen::Region& region) {
+  std::vector<glm::vec3> out;
+  for (const auto& kind : region.objects)
+    for (const auto& m : kind.matrices)
+      out.push_back(glm::vec3(m[12], m[13], m[14]));
+  return out;
 }
 
 std::vector<glm::vec3> _Vertices(const Worldgen::Region& region) {
@@ -152,8 +171,23 @@ void TestShapeStamps() {
   boulder.position = spot;
   boulder.size = glm::vec3(6.0f);
   boulder.blend = 1.0f;
-  assert(ProcWorld::StampRegion(std::span(&boulder, 1), content, a));
-  assert(ProcWorld::StampRegion(std::span(&boulder, 1), content, b));
+  const int navmesh_before = a.navmesh.polygons;
+  const std::vector<glm::vec3> objects_before = _Objects(a);
+  assert(_Stamp(std::span(&boulder, 1), content, a, {0, 40, 50, 0}));
+  assert(_Stamp(std::span(&boulder, 1), content, b, {0, 41, 50, 0}));
+  // Its navmesh and objects made again from the stamped ground: none left
+  // inside the boulder
+  int inside_before = 0, inside_after = 0;
+  for (const glm::vec3& o : objects_before)
+    inside_before += Math::StampDistance(boulder, o) < -1.0f;
+  for (const glm::vec3& o : _Objects(a))
+    inside_after += Math::StampDistance(boulder, o) < -1.0f;
+  assert(a.navmesh.polygons != navmesh_before && inside_after == 0);
+  assert(a.herds.size() == content.herds.size());
+  std::cout << "  navmesh " << navmesh_before << " -> " << a.navmesh.polygons
+            << " polygons; objects " << objects_before.size() << " -> "
+            << _Objects(a).size() << ", inside " << inside_before << " -> "
+            << inside_after << std::endl;
   const std::vector<glm::vec3> a_after = _Vertices(a), b_after = _Vertices(b);
   float highest = 0.0f;
   for (const glm::vec3& v : a_after)
@@ -166,7 +200,7 @@ void TestShapeStamps() {
   Worldgen::Region c = _Region(content, {0, 40, 50, 0});
   Math::ShapeStamp hole = boulder;
   hole.operation = Math::ShapeStamp::Operation::Carve;
-  assert(ProcWorld::StampRegion(std::span(&hole, 1), content, c));
+  assert(_Stamp(std::span(&hole, 1), content, c, {0, 40, 50, 0}));
   float lowest = 0.0f;
   for (const glm::vec3& v : _Vertices(c))
     if (glm::length(v - spot) < 8.0f)
@@ -177,16 +211,37 @@ void TestShapeStamps() {
   many.per_cell = 6.0f;
   many.cell_level = 2;
   assert(!ProcWorld::RegionStamps(many, content, a).empty());
+  // A coarse region leaves out stamps smaller than its voxels
+  {
+    Worldgen::Region coarse = _Region(content, {0, 5, 6, 3});
+    ProcWorld::StampScatter small = many;
+    small.cell_level = 3;
+    small.size = {1.0f, 2.0f};
+    assert(ProcWorld::RegionStamps(small, content, coarse).empty());
+    small.min_voxels = 0.0f;
+    assert(!ProcWorld::RegionStamps(small, content, coarse).empty());
+  }
   // What stamping costs a finest region (worker time)
-  Worldgen::Region timed = _Region(content, {0, 40, 50, 0});
-  const auto start = std::chrono::steady_clock::now();
-  const auto near = ProcWorld::RegionStamps(many, content, timed);
-  ProcWorld::StampRegion(near, content, timed);
-  const double ms = std::chrono::duration<double, std::milli>(
-                        std::chrono::steady_clock::now() - start)
-                        .count();
-  std::cout << "Shape stamps: OK (" << near.size() << " stamps on a finest "
-            << "region in " << ms << " ms)" << std::endl;
+  // against building it, per streamed level
+  for (int level = 0; level <= 5; ++level) {
+    const Worldgen::PlanetCell at = Worldgen::PlanetGrid::CellAt(
+        &spot.x, content.radius, level);
+    const auto built = std::chrono::steady_clock::now();
+    Worldgen::Region timed = _Region(content, at);
+    const auto start = std::chrono::steady_clock::now();
+    ProcWorld::StampScatter scatter_at = many;
+    scatter_at.cell_level = 3;
+    const auto near = ProcWorld::RegionStamps(scatter_at, content, timed);
+    _Stamp(near, content, timed, at);
+    const auto end = std::chrono::steady_clock::now();
+    const auto ms = [](auto a, auto b) {
+      return std::chrono::duration<double, std::milli>(b - a).count();
+    };
+    std::cout << "  level " << level << ": built in " << ms(built, start)
+              << " ms, " << near.size() << " stamps in " << ms(start, end)
+              << " ms" << std::endl;
+  }
+  std::cout << "Shape stamps: OK" << std::endl;
 }
 
 }  // namespace Tests

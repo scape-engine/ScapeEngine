@@ -53,6 +53,18 @@
 
 namespace ProcWorld {
 
+// The region (of cell centre x, y, z at `level`) with the stamps of
+// `scatter` that reach it, when there is one
+static void _Stamp(const std::optional<StampScatter>& scatter,
+                   const Worldgen::RegionContent& content,
+                   Worldgen::Region& region, int x, int y, int z, int level) {
+  if (!scatter)
+    return;
+  const int centre[3] = {x, y, z};
+  StampRegion(RegionStamps(*scatter, content, region), content, region,
+              centre, level);
+}
+
 using Clock = std::chrono::steady_clock;
 
 // A planet region's skirt: deep enough to cover the height differences
@@ -2499,6 +2511,12 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     return buildings.enabled && (buildings.generation_radius <= 0.0f ||
                                  w.distance <= buildings.generation_radius);
   };
+  // The stamp scatter regions of `level` take, when they take one
+  const auto stamps_at = [&](int level) {
+    return generator.stamps.enabled && level <= generator.stamps.grid
+               ? std::optional<StampScatter>(generator.stamps.scatter)
+               : std::nullopt;
+  };
   Paging::StartQueue starts;
   for (const Wanted& w : wanted)
     starts.Add(w.distance, [&, w] {
@@ -2517,14 +2535,10 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
            edits = state.edits, x = centre[0], y = centre[1], z = centre[2],
            level, root = root_, archetypes = state.archetypes,
            meshing = generator.worker_meshing,
-           stamps = generator.stamps.enabled && level <= generator.stamps.grid
-                        ? std::optional<StampScatter>(generator.stamps.scatter)
-                        : std::nullopt,
+           stamps = stamps_at(level),
            &procmodel = EngineContext::PCG().GetProcModel()] {
             RegionBuild build{Worldgen::BuildRegion(*content, x, y, z, level)};
-            if (stamps)
-              StampRegion(RegionStamps(*stamps, *content, build.region),
-                          *content, build.region);
+            _Stamp(stamps, *content, build.region, x, y, z, level);
             if (meshing && !build.region.mesh.empty())
               build.mesh = RegionMesher(
                                build.region.mesh,
@@ -2552,9 +2566,11 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
       state.herd_building.Start(
           key, [content = state.herd_content, x = centre[0], y = centre[1],
                 z = centre[2], level = cell.level,
+                stamps = stamps_at(cell.level),
                 archetypes = state.archetypes, planet = state.textures,
                 &procmodel = EngineContext::PCG().GetProcModel()] {
             RegionBuild build{Worldgen::BuildRegion(*content, x, y, z, level)};
+            _Stamp(stamps, *content, build.region, x, y, z, level);
             build.objects = RegionInstancer::GenerateObjects(
                 build.region, *content, true, archetypes, procmodel, &planet);
             return build;
@@ -2579,10 +2595,12 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
                edits = edits ? *edits : PCG::CellEdits(),
                x = centre[0], y = centre[1], z = centre[2],
                level = placement.cell.level,
+               stamps = stamps_at(placement.cell.level),
                archetypes = state.object_archetypes,
                &procmodel = EngineContext::PCG().GetProcModel()] {
                 RegionBuild build{
                     Worldgen::BuildRegion(*content, x, y, z, level)};
+                _Stamp(stamps, *content, build.region, x, y, z, level);
                 // Keyed even unedited, so the first edit finds its object
                 build.orphan_edits = _EditObjects(
                     edits, *instancing, *edit_objects, build.region,

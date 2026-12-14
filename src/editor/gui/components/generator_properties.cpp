@@ -461,7 +461,8 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
   const bool stamping = planet.stamps.enabled;
   const bool stamps_open = _BeginStage(planet.stamps, "stamps", only, titled,
                   "The coarsest regions stamped; coarser ones show the plain "
-                  "ground",
+                  "ground. Each level shows only stamps big enough for its "
+                  "voxels (Min Voxels)",
                   0, 5, nullptr, true, changed);
   if (planet.stamps.enabled != stamping)
     changed = true;
@@ -512,6 +513,11 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
     changed |= IMComponents::Slider(
         "Material", s.material, -1, 15,
         "The voxel material where it adds ground; -1: the region's commonest");
+    changed |= IMComponents::Drag(
+        "Min Voxels", s.min_voxels, 0.05f, 0.0f, 16.0f, "%.2f",
+        "A region shows a stamp only when it is at least this many of the "
+        "region's voxels across: far, coarse regions leave small stamps out "
+        "and they show as you near, as small objects do");
     if (s.shape == Math::ShapeStamp::Shape::SuperShape) {
       const auto curve = [&](const char* title,
                              ProcWorld::StampScatter::CurveRange& c) {

@@ -1,6 +1,7 @@
 #include "region_stamps.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <set>
@@ -79,6 +80,93 @@ glm::vec3 _Local(const Worldgen::Region& region,
   return local;
 }
 
+// What Worldgen::BuildRegion makes from a region's voxels, made again from
+// them as it makes it (worldgen's api/region.cpp): the mesh, the navmesh,
+// the herds and the objects of the region's size
+void _Remake(const Worldgen::RegionContent& c, Worldgen::Region& r,
+             const int centre[3], int level) {
+  const int n = r.input.columns;
+  const Worldgen::BuildingGridSettings* buildings =
+      c.buildings.Enabled() ? &c.buildings : nullptr;
+  Worldgen::VoxelRegionOutput out = r.Voxels();
+  r.mesh.clear();
+  if (!Worldgen::Polygonizer::Polygonize(r.input, out, c.terrain, r.mesh))
+    r.mesh.clear();
+
+  Worldgen::NavMesh::Inputs nav;
+  nav.region = &r.input;
+  nav.data = &c.terrain;
+  nav.output = &out;
+  nav.sea = c.terrain.sea_level;
+  nav.radius = c.radius;
+  nav.buildings = buildings;
+  r.navmesh = {};
+  Worldgen::NavMesh::Build(nav, r.navmesh);
+
+  r.herds.clear();
+  if (!c.herds.empty() && r.navmesh.polygons > 0) {
+    std::vector<std::vector<uint8_t>> cells;
+    std::vector<Worldgen::HerdPlacement::NavLayer> layers;
+    const Worldgen::HerdPlacement::NavMeshView view =
+        Worldgen::HerdView(r.navmesh, r.input, cells, layers);
+    Worldgen::HerdPlacement::World world;
+    world.region = &r.input;
+    world.data = &c.terrain;
+    world.detail = r.detail.data();
+    world.stride = n;
+    for (int k = 0; k < 3; ++k)
+      world.region_centre[k] = static_cast<float>(centre[k]);
+    world.young_share = c.young_share;
+    world.young_scale = c.young_scale;
+    Worldgen::HerdPlacement::HerdStream stream = Worldgen::HerdPlacement::Seed(
+        centre[0], centre[1], centre[2], static_cast<int>(c.herds.size()));
+    Worldgen::HerdPlacement::RegionSeed(stream);
+    Worldgen::HerdPlacement::Place(stream, world, view, c.herds, c.herd_sizes,
+                                   r.herds);
+  }
+
+  r.objects.clear();
+  std::vector<Worldgen::PlanetObject> list;
+  std::vector<int> index;
+  for (size_t i = 0; i < c.objects.size(); ++i)
+    if (level >= 0 && c.objects[i].placement_size == 32 << level) {
+      Worldgen::PlanetObject o;
+      o.spawn = &c.objects[i].spawn;
+      o.tile_type = c.objects[i].tile_type;
+      o.allow_limiting = c.objects[i].allow_limiting;
+      list.push_back(o);
+      index.push_back(static_cast<int>(i));
+    }
+  if (list.empty() || r.mesh.empty())
+    return;
+  float density_sum = 0.0f;
+  const std::vector<Worldgen::FoliageNode> nodes =
+      Worldgen::ObjectPlacement::InitNodes(list, true, level, c.densities,
+                                           &density_sum);
+  Worldgen::ObjectPlacement::RegionInputs in;
+  in.region = &r.input;
+  in.data = &c.terrain;
+  in.detail = r.detail.data();
+  in.vertices = r.mesh.data();
+  in.vertex_count = static_cast<int>(r.mesh.size());
+  in.list = &list;
+  in.nodes = &nodes;
+  in.density_sum = density_sum;
+  in.tier = level;
+  in.offset[3] = 1.0f;
+  in.centre[3] = 1.0f;
+  in.radius = c.radius;
+  in.sea_level = c.terrain.sea_level;
+  in.buildings = buildings;
+  in.building_globals = &c.clearance;
+  in.thin_capacity = c.object_capacity;
+  std::vector<std::vector<std::array<float, 16>>> instances;
+  Worldgen::ObjectPlacement::DecorateRegion(in, instances);
+  for (size_t k = 0; k < nodes.size(); ++k)
+    if (!instances[k].empty())
+      r.objects.push_back({index[nodes[k].entry], std::move(instances[k])});
+}
+
 }  // namespace
 
 nlohmann::json WriteStampScatter(const StampScatter& s) {
@@ -105,6 +193,7 @@ nlohmann::json WriteStampScatter(const StampScatter& s) {
           {"tilt", s.tilt},
           {"blend", s.blend},
           {"material", s.material},
+          {"min_voxels", s.min_voxels},
           {"longitude", curve(s.longitude)},
           {"latitude", curve(s.latitude)}};
 }
@@ -149,6 +238,7 @@ void ReadStampScatter(const nlohmann::json& in, StampScatter& s) {
   s.tilt = in.value("tilt", s.tilt);
   s.blend = std::max(0.0f, in.value("blend", s.blend));
   s.material = std::clamp(in.value("material", s.material), -1, 15);
+  s.min_voxels = std::max(0.0f, in.value("min_voxels", s.min_voxels));
   curve("longitude", s.longitude);
   curve("latitude", s.latitude);
 }
@@ -227,10 +317,15 @@ std::vector<Math::ShapeStamp> CellStamps(const StampScatter& scatter,
 std::vector<Math::ShapeStamp> RegionStamps(
     const StampScatter& scatter, const Worldgen::RegionContent& content,
     const Worldgen::Region& region) {
-  if (scatter.per_cell <= 0.0f)
-    return {};
   const Worldgen::VoxelRegionInput& in = region.input;
   const float lod = static_cast<float>(in.lod_scale);
+  // Too small for its voxels: left out
+  const float voxel = lod * float(in.width) / float(in.columns - in.border);
+  if (scatter.per_cell <= 0.0f ||
+      2.0f * scatter.size.max *
+              std::max({1.0f, scatter.height.max, scatter.height.min}) <
+          scatter.min_voxels * voxel)
+    return {};
   // How far a stamp of the scatter may reach, in metres: its box's corner
   const float reach =
       scatter.size.max *
@@ -262,15 +357,17 @@ std::vector<Math::ShapeStamp> RegionStamps(
   for (const auto& [face, i, j] : cells)
     for (const Math::ShapeStamp& stamp :
          CellStamps(scatter, content, {face, i, j, scatter.cell_level}))
-      if (glm::length(stamp.position - middle) <=
-          Math::StampReach(stamp) + half)
+      if (2.0f * std::max({stamp.size.x, stamp.size.y, stamp.size.z}) >=
+              scatter.min_voxels * voxel &&
+          glm::length(stamp.position - middle) <=
+              Math::StampReach(stamp) + half)
         near.push_back(stamp);
   return near;
 }
 
 bool StampRegion(std::span<const Math::ShapeStamp> stamps,
                  const Worldgen::RegionContent& content,
-                 Worldgen::Region& region) {
+                 Worldgen::Region& region, const int centre[3], int level) {
   if (stamps.empty() || region.voxels.empty())
     return false;
   const Worldgen::VoxelRegionInput& in = region.input;
@@ -333,11 +430,7 @@ bool StampRegion(std::span<const Math::ShapeStamp> stamps,
   }
   if (!changed)
     return false;
-  region.mesh.clear();
-  Worldgen::VoxelRegionOutput out = region.Voxels();
-  if (!Worldgen::Polygonizer::Polygonize(in, out, content.terrain,
-                                         region.mesh))
-    region.mesh.clear();
+  _Remake(content, region, centre, level);
   return true;
 }
 

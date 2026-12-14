@@ -63,9 +63,10 @@ struct TerrainStage : PCG::Stage {
 };
 
 // Shapes added to or carved from the terrain's voxels where its scatter puts
-// them (boulders, arches, pits), on each region of `grid` or finer before
-// its mesh is made. TODO: the navmesh, objects and creatures don't see them
-// yet; regions coarser than the grid show the plain ground
+// them (boulders, arches, pits), on each region of `grid` or finer (those
+// big enough for its voxels, StampScatter::min_voxels); the region's mesh,
+// navmesh, creatures and objects are made from the stamped voxels. Regions
+// coarser than the grid show the plain ground
 struct StampStage : PCG::Stage {
   StampScatter scatter;
 };
@@ -400,7 +401,7 @@ public:
                        0.0f};
   ObjectStage objects{{PCG::StageType::InstanceSpawner, "Objects"}};
   // Off until asked for: it changes the ground
-  StampStage stamps{{PCG::StageType::Surface, "Stamps", false, 3}};
+  StampStage stamps{{PCG::StageType::Surface, "Stamps", false, 5}};
   // The game's herd level: 1
   HerdStage herds{{PCG::StageType::EntitySpawner, "Creatures", true, 1}};
   SeaStage sea{{PCG::StageType::Surface, "Sea"}};
