@@ -12,6 +12,9 @@ namespace Content {
 nlohmann::json WriteTextureArray(const TextureArray& array) {
   return {{"width", array.width},
           {"height", array.height},
+          {"compression",
+           kCompressionNames[static_cast<int>(array.compression)]},
+          {"mips", array.mips},
           {"layers", array.layers}};
 }
 
@@ -20,6 +23,10 @@ bool ReadTextureArray(const nlohmann::json& in, TextureArray& array) {
     return false;
   array.width = std::clamp(in.value("width", array.width), 1, 8192);
   array.height = std::clamp(in.value("height", array.height), 1, 8192);
+  array.compression = CompressionNamed(in.value(
+      "compression",
+      std::string(kCompressionNames[static_cast<int>(array.compression)])));
+  array.mips = in.value("mips", array.mips);
   array.layers.clear();
   for (const nlohmann::json& layer : in["layers"])
     array.layers.push_back(layer.is_string() ? layer.get<std::string>()

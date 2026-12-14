@@ -1,5 +1,7 @@
 #include "texture2d.h"
 
+#include "engine/renderer/texture/texture_encoding.h"
+
 #include <algorithm>
 #include <vector>
 
@@ -110,16 +112,28 @@ std::shared_ptr<Texture> Texture::Create(const Content::ImageData& image,
                                    format, flags, memory());
   } else {
     // Mips, so a texture seen small averages rather than skips texels: the
-    // file's own when it has them
+    // file's own when it has them; none when its asset says so
     std::vector<uint8_t> chain;
-    if (image.mips.empty()) {
-      chain = WithMips(image, r8 ? 1 : 4);
-    } else {
+    int levels = 1;
+    if (!image.use_mips) {
       chain = image.pixels;
-      chain.insert(chain.end(), image.mips.begin(), image.mips.end());
+    } else {
+      while ((std::max(image.width, image.height) >> levels) > 0)
+        ++levels;
+      if (image.mips.empty()) {
+        chain = WithMips(image, r8 ? 1 : 4);
+      } else {
+        chain = image.pixels;
+        chain.insert(chain.end(), image.mips.begin(), image.mips.end());
+      }
     }
+    // Block compressed when its asset asks and the renderer can
+    bgfx::TextureFormat::Enum upload = format;
+    if (!r8 && CompressChain(chain, image.width, image.height, levels, 1,
+                             image.compression))
+      upload = CompressedFormat(image.compression);
     handle = bgfx::createTexture2D(
-        image.width, image.height, true, 1, format, flags,
+        image.width, image.height, image.use_mips, 1, upload, flags,
         bgfx::copy(chain.data(), uint32_t(chain.size())));
   }
 

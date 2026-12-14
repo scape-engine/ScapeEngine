@@ -205,6 +205,8 @@ void TextureEditor::Open(const std::string& texture) {
   height_ = asset.height;
   format_ = asset.format;
   tiling_ = asset.tiling;
+  compression_ = asset.compression;
+  mips_ = asset.mips;
   view_.SetDomain({tiling_ ? 1.0f : 0.0f});
   error_.clear();
   settings_edited_ = false;
@@ -252,6 +254,8 @@ bool TextureEditor::Save() {
   asset.height = height_;
   asset.format = format_;
   asset.tiling = tiling_;
+  asset.compression = compression_;
+  asset.mips = mips_;
   asset.graph = PCG::GraphSerializer::ToJson(view_.Graph());
   const std::filesystem::path file = Runtime::Project().AbsolutePath(path_);
   if (!Content::WriteJsonFile(file.string(),
@@ -389,12 +393,18 @@ void TextureEditor::RenderWindow() {
   ImGui::SetNextWindowSize(ImVec2(main->WorkSize.x * 0.7f,
                                   main->WorkSize.y * 0.7f),
                            ImGuiCond_FirstUseEver);
+  // Opening one (or Show Editor) brings it over the editor, centred: one
+  // left outside it, in its own OS window, comes back in rather than
+  // staying hidden behind it
+  const bool shown = std::exchange(focus_, false);
   ImGui::SetNextWindowPos(
       ImVec2(main->WorkPos.x + main->WorkSize.x * 0.5f,
              main->WorkPos.y + main->WorkSize.y * 0.5f),
-      ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
-  if (std::exchange(focus_, false))
+      shown ? ImGuiCond_Always : ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
+  if (shown) {
+    ImGui::SetNextWindowViewport(main->ID);
     ImGui::SetNextWindowFocus();
+  }
   const std::string title =
       std::filesystem::path(path_).filename().string() + (Dirty() ? " *" : "") +
       " - Texture Editor###TextureEditor";
@@ -538,6 +548,27 @@ void TextureEditor::DrawSettings() {
       "without seams (terrain tiles, anything repeated). Noise then makes "
       "whole cycles across it (its frequency rounds); patterns tile when "
       "their own scale is whole");
+  // How the scene's copy goes to the GPU, once saved
+  IMComponents::BeginDisabledIf(format_.precision == Format::Precision::Half,
+                                "Precision: 8-bit only");
+  int compression = static_cast<int>(compression_);
+  if (IMComponents::Choice(
+          "Compression", compression, Content::kCompressionNames,
+          Content::kCompressionCount,
+          "Block compression on the GPU, made when it loads: BC1 colour "
+          "(an eighth of the memory, no alpha), BC3 colour and alpha (a "
+          "quarter), BC5 two channels (normals: red and green). None: as "
+          "it is. Shows in the scene once saved")) {
+    compression_ = static_cast<Content::Compression>(compression);
+    settings_edited_ = true;
+  }
+  IMComponents::EndDisabledIf();
+  if (IMComponents::Checkbox("Mips", &mips_))
+    settings_edited_ = true;
+  IMComponents::Tooltip(
+      "Smaller copies of it for when it's seen small or far, so it averages "
+      "rather than shimmers. Off: only its full size (UI images, textures "
+      "always seen close). Shows in the scene once saved");
   char size[64];
   std::snprintf(size, sizeof(size), "%d x %d", width_, height_);
   IMComponents::KeyValue("Pixels", size, EditorColor::text_dim);

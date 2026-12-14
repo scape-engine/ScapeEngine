@@ -44,6 +44,9 @@ struct Asset {
   // at the edges, so it tiles without seams (a terrain tile). Files from
   // before it was a setting read false
   bool tiling = true;
+  // How it goes to the GPU (Content::ImageData::compression, use_mips)
+  Content::Compression compression = Content::Compression::None;
+  bool mips = true;
   nlohmann::json graph;
 };
 nlohmann::json Write(const Asset& asset);

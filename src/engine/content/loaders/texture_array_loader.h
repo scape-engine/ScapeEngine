@@ -19,6 +19,9 @@ struct TextureArray {
   int width = 512;
   int height = 512;
   std::vector<std::string> layers;
+  // How it goes to the GPU (ImageData::compression, use_mips)
+  Compression compression = Compression::None;
+  bool mips = true;
 
   bool operator==(const TextureArray&) const = default;
 };

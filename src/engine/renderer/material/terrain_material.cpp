@@ -84,7 +84,9 @@ TerrainTileImages TerrainMaterial::LoadTileImages(
   images.texture = CreateImageArray(
       std::vector<Content::ImageData>(std::make_move_iterator(layers.begin()),
                                       std::make_move_iterator(layers.end())),
-      width, height, glm::u8vec4(255, 255, 255, 128));
+      width, height, glm::u8vec4(255, 255, 255, 128),
+      from_array ? array.compression : Content::Compression::None,
+      from_array ? array.mips : true);
   return images;
 }
 

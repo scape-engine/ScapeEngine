@@ -2,6 +2,7 @@
 #define IMAGE_DATA_H
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 //
@@ -17,6 +18,22 @@ enum class ImageFormat {
   R8       // one 8-bit channel (heights, masks), read as linear
 };
 
+// Block compression an image is uploaded with (its asset's setting, as
+// Unity's import format or UE's compression settings): BC1 colour, BC3
+// colour and alpha, BC5 two channels (normals). 8-bit RGBA images only;
+// others upload as they are. TODO: BC7 (bimg's encoder has none)
+enum class Compression { None, BC1, BC3, BC5 };
+inline constexpr int kCompressionCount = 4;
+inline constexpr const char* kCompressionNames[kCompressionCount] = {
+    "None", "BC1", "BC3", "BC5"};
+// By name (kCompressionNames); None when unknown
+inline Compression CompressionNamed(const std::string& name) {
+  for (int i = 0; i < kCompressionCount; ++i)
+    if (name == kCompressionNames[i])
+      return static_cast<Compression>(i);
+  return Compression::None;
+}
+
 struct ImageData {
   uint16_t width = 0;
   uint16_t height = 0;
@@ -30,6 +47,10 @@ struct ImageData {
   // to 1 x 1, in `format`; empty when the file has none or stops short,
   // and the renderer builds them
   std::vector<uint8_t> mips;
+  // How it goes to the GPU, as its asset asks: block compressed, and with
+  // mips (false: only its full size, as a UI image)
+  Compression compression = Compression::None;
+  bool use_mips = true;
 
   bool Valid() const { return width > 0 && height > 0 && !pixels.empty(); }
 };

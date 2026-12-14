@@ -86,7 +86,9 @@ private:
   int height_ = 512;
   PCG::TextureGraph::Format format_;
   bool tiling_ = true;  // TextureGraph::Asset::tiling
-  bool settings_edited_ = false;  // size, format or tiling
+  Content::Compression compression_ = Content::Compression::None;
+  bool mips_ = true;
+  bool settings_edited_ = false;  // size, format, tiling, compression, mips
   bool shader_ = false;  // a shader graph, not a texture
   std::string shader_error_;  // why the graph can't be a shader
   uint64_t checked_version_ = UINT64_MAX;

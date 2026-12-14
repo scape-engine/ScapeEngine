@@ -39,6 +39,9 @@ nlohmann::json Write(const Asset& asset) {
                             ? "16-bit float"
                             : "8-bit"},
           {"tiling", asset.tiling},
+          {"compression",
+           Content::kCompressionNames[static_cast<int>(asset.compression)]},
+          {"mips", asset.mips},
           {"graph", asset.graph}};
 }
 
@@ -54,6 +57,9 @@ bool Read(const nlohmann::json& in, Asset& asset) {
                                ? Format::Precision::Half
                                : Format::Precision::Byte;
   asset.tiling = in.value("tiling", false);
+  asset.compression =
+      Content::CompressionNamed(in.value("compression", std::string("None")));
+  asset.mips = in.value("mips", true);
   asset.graph = in["graph"];
   return true;
 }
@@ -180,6 +186,8 @@ Content::ImageData LoadFileAt(const std::filesystem::path& file, int width,
     Bake(graph, width > 0 ? width : asset.width,
          height > 0 ? height : asset.height, {}, image, error, asset.format,
          asset.tiling);
+  image.compression = asset.compression;
+  image.use_mips = asset.mips;
   if (!image.Valid())
     Logger::getInstance().Log(
         LogLevel::Error,

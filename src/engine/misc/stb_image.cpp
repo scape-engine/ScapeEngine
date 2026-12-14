@@ -14,8 +14,7 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb/stb_image_write.h"
 
-#define STB_IMAGE_RESIZE_IMPLEMENTATION
-#include "stb/stb_image_resize2.h"
+// stb_image_resize2 is built into bimg_encode (linked), not here
 
 #if defined(__clang__)
 #pragma clang diagnostic pop

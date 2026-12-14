@@ -1,5 +1,7 @@
 #include "image_array.h"
 
+#include "engine/renderer/texture/texture_encoding.h"
+
 #include <algorithm>
 #include <cstdint>
 
@@ -28,15 +30,15 @@ static std::vector<uint8_t> _HalfSize(const std::vector<uint8_t>& texels,
 
 bgfx::TextureHandle CreateImageArray(
     const std::vector<Content::ImageData>& layers, int width, int height,
-    glm::u8vec4 fill) {
+    glm::u8vec4 fill, Content::Compression compression, bool use_mips) {
   int mips = 1;
-  while ((std::max(width, height) >> mips) > 0)
+  while (use_mips && (std::max(width, height) >> mips) > 0)
     ++mips;
   const size_t layer_size = size_t(width) * height * 4;
   std::vector<uint8_t> texels;
   for (const Content::ImageData& image : layers) {
     std::vector<uint8_t> level;
-    if (image.Valid() && image.pixels.size() == layer_size &&
+    if (use_mips && image.Valid() && image.pixels.size() == layer_size &&
         !image.mips.empty()) {  // the file's own mips
       texels.insert(texels.end(), image.pixels.begin(), image.pixels.end());
       texels.insert(texels.end(), image.mips.begin(), image.mips.end());
@@ -59,9 +61,13 @@ bgfx::TextureHandle CreateImageArray(
       }
     }
   }
+  bgfx::TextureFormat::Enum format = bgfx::TextureFormat::RGBA8;
+  if (CompressChain(texels, width, height, mips, int(layers.size()),
+                    compression))
+    format = CompressedFormat(compression);
   return bgfx::createTexture2D(
-      static_cast<uint16_t>(width), static_cast<uint16_t>(height), true,
-      static_cast<uint16_t>(layers.size()), bgfx::TextureFormat::RGBA8,
+      static_cast<uint16_t>(width), static_cast<uint16_t>(height), use_mips,
+      static_cast<uint16_t>(layers.size()), format,
       BGFX_TEXTURE_NONE,
       bgfx::copy(texels.data(), static_cast<uint32_t>(texels.size())));
 }

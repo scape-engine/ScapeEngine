@@ -6,6 +6,8 @@
 #include <iostream>
 
 #include <bgfx/bgfx.h>
+#include <bimg/bimg.h>
+#include <bx/allocator.h>
 
 #include "engine/content/io/json.h"
 #include "engine/content/loaders/image_loader.h"
@@ -14,6 +16,7 @@
 #include "engine/pcg/graph/node_types.h"
 #include "engine/pcg/texture/texture_graph.h"
 #include "engine/renderer/material/terrain_material.h"
+#include "engine/renderer/texture/texture_encoding.h"
 
 namespace Tests {
 
@@ -40,6 +43,44 @@ glm::u8vec4 _Pixel(const Content::ImageData& image, int x, int y) {
 // tiles read from an array as from the same images given one by one.
 // After TestTextureGraph: the .texture maker
 void TestTextureArray() {
+  // Compressed level by level, two layers of 6 x 6 with their mips (6, 3,
+  // 1): each level whole blocks, and decoded the colour it was
+  {
+    const int levels = 3;
+    std::vector<uint8_t> chain;
+    const glm::u8vec4 colours[2] = {{200, 40, 40, 255}, {40, 40, 200, 255}};
+    for (const glm::u8vec4& colour : colours)
+      for (int m = 0; m < levels; ++m) {
+        const int side = m == 0 ? 6 : m == 1 ? 3 : 1;
+        for (int t = 0; t < side * side; ++t)
+          chain.insert(chain.end(), &colour.x, &colour.x + 4);
+      }
+    for (const auto compression :
+         {Content::Compression::BC1, Content::Compression::BC3,
+          Content::Compression::BC5}) {
+      std::vector<uint8_t> packed = chain;
+      assert(CompressChain(packed, 6, 6, levels, 2, compression));
+      const auto format =
+          bimg::TextureFormat::Enum(CompressedFormat(compression));
+      const size_t block = bimg::imageGetSize(nullptr, 4, 4, 1, false, false,
+                                              1, format);
+      // 6 x 6: 4 blocks, 3 x 3 and 1 x 1: one each
+      assert(packed.size() == 2 * 6 * block);
+      static bx::DefaultAllocator allocator;
+      std::vector<uint8_t> rgba(8 * 8 * 4);
+      // The second layer's top level
+      bimg::imageDecodeToRgba8(&allocator, rgba.data(),
+                               packed.data() + 6 * block, 8, 8, 8 * 4, format);
+      // BC5 keeps red and green
+      const int channels = compression == Content::Compression::BC5 ? 2 : 3;
+      for (int c = 0; c < channels; ++c)
+        assert(std::abs(int(rgba[(5 * 8 + 5) * 4 + c]) - colours[1][c]) <= 8);
+    }
+    std::vector<uint8_t> same = chain;
+    assert(!CompressChain(same, 6, 6, levels, 2, Content::Compression::None) &&
+           same == chain);
+  }
+
   const std::filesystem::path root = std::filesystem::temp_directory_path();
   const std::filesystem::path folder = root / "test_texture_array";
   std::filesystem::create_directories(folder);
@@ -68,6 +109,8 @@ void TestTextureArray() {
 
   Content::TextureArray array;
   array.width = array.height = 4;
+  array.compression = Content::Compression::BC3;
+  array.mips = false;
   array.layers = {"test_texture_array/a.png", "", "test_texture_array/b.png",
                   "test_texture_array/copy.texture",
                   "test_texture_array/missing.png"};
@@ -100,6 +143,19 @@ void TestTextureArray() {
   const Content::ImageData extracted =
       Content::ImageLoader::LoadFile(folder / "extracted.png");
   assert(extracted.pixels == b.pixels);
+
+  // A texture asset's GPU settings round trip, and default for old files
+  {
+    PCG::TextureGraph::Asset asset, back;
+    asset.graph = nlohmann::json::object();
+    asset.compression = Content::Compression::BC5;
+    asset.mips = false;
+    assert(PCG::TextureGraph::Read(PCG::TextureGraph::Write(asset), back) &&
+           back.compression == Content::Compression::BC5 && !back.mips);
+    assert(PCG::TextureGraph::Read({{"graph", nlohmann::json::object()}},
+                                   back) &&
+           back.compression == Content::Compression::None && back.mips);
+  }
 
   // Terrain tiles: tiles 0 and 2 from an array, then from loose files
   error.clear();
