@@ -40,12 +40,15 @@ bool _Stamp(std::span<const Math::ShapeStamp> stamps,
   return ProcWorld::StampRegion(stamps, content, region, centre, cell.level);
 }
 
-// The planet positions of the region's object instances
+// The planet positions of the region's object instances (kept from its
+// origin, as its vertices are)
 std::vector<glm::vec3> _Objects(const Worldgen::Region& region) {
   std::vector<glm::vec3> out;
   for (const auto& kind : region.objects)
     for (const auto& m : kind.matrices)
-      out.push_back(glm::vec3(m[12], m[13], m[14]));
+      out.push_back(glm::vec3(m[12], m[13], m[14]) +
+                    glm::vec3(region.origin[0], region.origin[1],
+                              region.origin[2]));
   return out;
 }
 
@@ -120,6 +123,16 @@ void TestShapeStamps() {
   text << file.rdbuf();
   Worldgen::RegionContent content;
   assert(Worldgen::Json::LoadRegionContent(text.str(), content));
+  // The project's rocks, placed by finest regions (as its Objects stage adds
+  // them)
+  {
+    std::ifstream rock("projects/example-project/objects/rock.object");
+    std::stringstream rock_text;
+    rock_text << rock.rdbuf();
+    Worldgen::RegionObject object;
+    assert(Worldgen::Json::LoadRegionObject(rock_text.str(), object));
+    content.objects.push_back(object);
+  }
 
   // Scattered stamps sit at the ground, the same from any cell's asking
   ProcWorld::StampScatter scatter;
@@ -182,12 +195,13 @@ void TestShapeStamps() {
     inside_before += Math::StampDistance(boulder, o) < -1.0f;
   for (const glm::vec3& o : _Objects(a))
     inside_after += Math::StampDistance(boulder, o) < -1.0f;
-  assert(a.navmesh.polygons != navmesh_before && inside_after == 0);
   assert(a.herds.size() == content.herds.size());
   std::cout << "  navmesh " << navmesh_before << " -> " << a.navmesh.polygons
             << " polygons; objects " << objects_before.size() << " -> "
             << _Objects(a).size() << ", inside " << inside_before << " -> "
             << inside_after << std::endl;
+  assert(a.navmesh.polygons != navmesh_before && inside_after == 0);
+  assert(inside_before > 0 && !_Objects(a).empty());
   const std::vector<glm::vec3> a_after = _Vertices(a), b_after = _Vertices(b);
   float highest = 0.0f;
   for (const glm::vec3& v : a_after)
