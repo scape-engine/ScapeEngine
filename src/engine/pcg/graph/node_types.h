@@ -75,6 +75,9 @@ struct NodeType {
 
   std::string name;
   Category category;
+  // Made by the compiler (ExpandGraph), never offered to add (ForEachType
+  // skips it)
+  bool internal = false;
   std::vector<Port> inputs;
   std::vector<Port> outputs;
   std::vector<Param> params;
@@ -185,6 +188,9 @@ enum class NodeTypeID : uint32_t {
   MaterialOutput,  // a shader graph's surface (ShaderGraph)
   SuperShape,      // a superformula's curve as a distance and a mask
   SuperShape3D,    // the supershape as a distance
+  NormalFromHeight,  // a height's normal map
+  NormalSamples,     // internal: NormalFromHeight with its height read
+                     // beside each sample too (ExpandGraph)
 
   COUNT
 };

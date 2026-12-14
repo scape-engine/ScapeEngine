@@ -65,6 +65,9 @@ public:
   // The previews' square: from `min`, `side` across; `over` says what it
   // is in a preview's caption ("256 m")
   void SetPreviewSquare(glm::vec2 min, float side, std::string over);
+  // Where its positions live (a tileable texture's repeat): what it
+  // compiles with
+  void SetDomain(PCG::GraphRuntime::Domain domain);
 
   // The canvas, in the space left
   void Draw();
@@ -99,6 +102,7 @@ private:
   PCG::ProgramGraph graph_;
   bool dirty_ = false;
   uint64_t version_ = 0;
+  PCG::GraphRuntime::Domain domain_;
   std::string error_;
   bool place_ = false;  // nodes go to their saved places on the next frame
   bool frame_ = false;  // and the view frames them (a graph just loaded)

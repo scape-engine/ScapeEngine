@@ -34,12 +34,16 @@ struct Format {
 };
 
 // A .texture file: {"version": 1, "width", "height", "colour_space":
-// "sRGB" | "Linear", "precision": "8-bit" | "16-bit float", "graph": the
-// graph (GraphSerializer's JSON)}
+// "sRGB" | "Linear", "precision": "8-bit" | "16-bit float", "tiling":
+// bool, "graph": the graph (GraphSerializer's JSON)}
 struct Asset {
   int width = 512;
   int height = 512;
   Format format{Format::ColourSpace::sRGB, Format::Precision::Byte};
+  // Its UV square repeats (GraphRuntime::Domain period 1): its noise wraps
+  // at the edges, so it tiles without seams (a terrain tile). Files from
+  // before it was a setting read false
+  bool tiling = true;
   nlohmann::json graph;
 };
 nlohmann::json Write(const Asset& asset);
@@ -55,11 +59,11 @@ const std::filesystem::path& Root();
 using Inputs = std::unordered_map<std::string, ParamValue>;
 
 // `graph` as a width x height image stored as `format` says (8-bit
-// clamped to 0 to 1; RGBA8 or RGBA16F); false and `error` when it doesn't
-// compile or has no Output Colour
+// clamped to 0 to 1; RGBA8 or RGBA16F), seamless when `tiling` (Asset);
+// false and `error` when it doesn't compile or has no Output Colour
 bool Bake(const ProgramGraph& graph, int width, int height,
           const Inputs& inputs, Content::ImageData& out, std::string& error,
-          Format format = {});
+          Format format = {}, bool tiling = false);
 
 // A .texture file baked with its own inputs; invalid (logged) when it
 // can't be. Content::ImageLoader's maker for ".texture"

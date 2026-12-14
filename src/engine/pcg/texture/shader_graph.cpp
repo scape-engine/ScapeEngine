@@ -361,6 +361,22 @@ float graphSuperShape3D(vec3 p, float radius, vec3 lonA, vec3 lonB, vec3 latA,
     float lat = atan2(p.y * r1, length(p.xz));
     return len - radius * length(graphSuperPoint(lon, lat, lonA, lonB, latA, latB));
 }
+
+// Normal From Height: the height's slope over the UV from the screen's
+// derivatives (Blender's Bump), as the baked node's packed normal
+vec4 graphNormalFromHeight(float h, vec2 uv, float strength, float green)
+{
+    vec2 du = dFdx(uv);
+    vec2 dv = dFdy(uv);
+    float hx = dFdx(h);
+    float hy = dFdy(h);
+    float det = du.x * dv.y - du.y * dv.x;
+    vec2 g = abs(det) > 1e-12
+        ? vec2(hx * dv.y - du.y * hy, du.x * hy - hx * dv.x) / det
+        : vec2(0.0, 0.0);
+    vec3 n = normalize(vec3(-g.x * strength, green * g.y * strength, 1.0));
+    return vec4(n * 0.5 + 0.5, 1.0);
+}
 )";
 
 // OpenSimplex2S's 2D noise with its derivatives (value, dx, dy), reading
@@ -1030,6 +1046,14 @@ private:
                    v3(0), v3(3), v3(6), v3(9)}));
         break;
       }
+
+      case Id::NormalFromHeight:
+        line(0, CO,
+             call("graphNormalFromHeight",
+                  {in[0], "vec2(v_texcoord0.x, v_texcoord0.y)",
+                   F(std::get<float>(param(0))),
+                   EnumIndex(node, 2) == 0 ? "1.0" : "-1.0"}));
+        break;
 
       default:
         return Fail(node, "it can't run in a shader; bake it into a .texture "

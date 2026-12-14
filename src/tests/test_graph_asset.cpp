@@ -94,15 +94,97 @@ void TestGraphAsset() {
 }
 
 // The height a graph makes at `at`, or NaN if it doesn't compile
-static float _Height(const PCG::ProgramGraph& graph, glm::vec2 at) {
+static float _Height(const PCG::ProgramGraph& graph, glm::vec2 at,
+                     PCG::GraphRuntime::Domain domain = {}) {
   PCG::GraphRuntime runtime;
-  if (!runtime.Compile(graph).success)
+  if (!runtime.Compile(graph, false, domain).success)
     return std::nanf("");
   PCG::GraphRuntime::State state;
   runtime.PrepareState(state, 1);
   PCG::Sample sample;
   runtime.GenerateSingle(state, at, sample);
   return sample.height;
+}
+
+// In a domain with a period every noise repeats with it, still varying;
+// Uber FBM, not yet periodic, says so. Normal From Height reads a height's
+// slope, the graph above it copied with the position moved
+void TestGraphTiling() {
+  using ID = PCG::NodeTypeID;
+  const PCG::GraphRuntime::Domain tiling{1.0f};
+  for (const ID kind : {ID::OpenSimplex2, ID::OpenSimplex2_Deriv,
+                        ID::FN2_Simplex2D, ID::FN2_Perlin2D, ID::FN2_Value2D,
+                        ID::FN2_Cellular2D, ID::DomainWarp}) {
+    PCG::ProgramGraph graph;
+    auto& noise = _Add(graph, kind);
+    noise.params[1] = 3.3f;
+    auto& out = _Add(graph, ID::OutputHeight);
+    if (kind == ID::DomainWarp) {
+      // The warped position into a noise: periodic through both
+      noise.params[2] = 0.05f;
+      auto& after = _Add(graph, ID::OpenSimplex2);
+      after.params[1] = 4.0f;
+      graph.Connect({noise.id, 0}, {after.id, 0});
+      graph.Connect({noise.id, 1}, {after.id, 1});
+      graph.Connect({after.id, 0}, {out.id, 0});
+    } else {
+      graph.Connect({noise.id, 0}, {out.id, 0});
+    }
+    const float h = _Height(graph, {0.2f, 0.7f}, tiling);
+    assert(std::isfinite(h));
+    assert(std::abs(_Height(graph, {1.2f, 0.7f}, tiling) - h) < 1e-3f);
+    assert(std::abs(_Height(graph, {0.2f, -0.3f}, tiling) - h) < 1e-3f);
+    assert(std::abs(_Height(graph, {0.45f, 0.1f}, tiling) - h) > 1e-4f);
+  }
+  {
+    PCG::ProgramGraph graph;
+    auto& uber = _Add(graph, ID::UberFBM);
+    auto& out = _Add(graph, ID::OutputHeight);
+    graph.Connect({uber.id, 0}, {out.id, 0});
+    PCG::GraphRuntime runtime;
+    assert(runtime.Compile(graph).success);
+    assert(!runtime.Compile(graph, false, tiling).success);
+  }
+  // Height 2x (then 2y): the normal leans against the slope, green up
+  for (int axis = 0; axis < 2; ++axis) {
+    PCG::ProgramGraph graph;
+    auto& position = _Add(graph, axis == 0 ? ID::InputX : ID::InputY);
+    auto& twice = _Add(graph, ID::Multiply);
+    twice.default_inputs[1] = 2.0f;
+    auto& normal = _Add(graph, ID::NormalFromHeight);
+    normal.params[0] = 1.0f;
+    auto& split = _Add(graph, ID::SeparateColour);
+    auto& out = _Add(graph, ID::OutputHeight);
+    graph.Connect({position.id, 0}, {twice.id, 0});
+    graph.Connect({twice.id, 0}, {normal.id, 0});
+    graph.Connect({normal.id, 0}, {split.id, 0});
+    graph.Connect({split.id, static_cast<uint32_t>(axis)}, {out.id, 0});
+    const float lean = 0.5f + 0.5f * 2.0f / std::sqrt(5.0f);
+    const float want = axis == 0 ? 1.0f - lean : lean;
+    assert(std::abs(_Height(graph, {0.3f, 0.6f}) - want) < 1e-3f);
+    // Blue: still up
+    graph.Disconnect({split.id, static_cast<uint32_t>(axis)}, {out.id, 0});
+    graph.Connect({split.id, 2}, {out.id, 0});
+    assert(std::abs(_Height(graph, {0.3f, 0.6f}) -
+                    (0.5f + 0.5f / std::sqrt(5.0f))) < 1e-3f);
+  }
+  {
+    // Over unlinked noise: a varying normal; unlinked height: flat
+    PCG::ProgramGraph graph;
+    auto& noise = _Add(graph, ID::FN2_Simplex2D);
+    noise.params[1] = 8.0f;
+    auto& normal = _Add(graph, ID::NormalFromHeight);
+    auto& split = _Add(graph, ID::SeparateColour);
+    auto& out = _Add(graph, ID::OutputHeight);
+    graph.Connect({normal.id, 0}, {split.id, 0});
+    graph.Connect({split.id, 0}, {out.id, 0});
+    assert(_Height(graph, {0.3f, 0.6f}) == 0.5f);
+    graph.Connect({noise.id, 0}, {normal.id, 0});
+    const float a = _Height(graph, {0.3f, 0.6f}, tiling);
+    const float b = _Height(graph, {0.7f, 0.2f}, tiling);
+    assert(std::isfinite(a) && std::isfinite(b) && a != b);
+    assert(std::abs(_Height(graph, {1.3f, 0.6f}, tiling) - a) < 1e-2f);
+  }
 }
 
 // The input, output and math nodes compile and run, folded or not

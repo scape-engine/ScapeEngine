@@ -85,7 +85,8 @@ private:
   int width_ = 512;
   int height_ = 512;
   PCG::TextureGraph::Format format_;
-  bool settings_edited_ = false;  // size or format
+  bool tiling_ = true;  // TextureGraph::Asset::tiling
+  bool settings_edited_ = false;  // size, format or tiling
   bool shader_ = false;  // a shader graph, not a texture
   std::string shader_error_;  // why the graph can't be a shader
   uint64_t checked_version_ = UINT64_MAX;

@@ -1,5 +1,6 @@
 #include "graph_compiler.h"
 
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -391,6 +392,95 @@ void ConnectPositions(ProgramGraph& graph, const NodeTypeDB& type_db) {
   }
 }
 
+// Each Normal From Height as Normal Samples, its height also read
+// `distance` along x and along y: what makes the height copied twice, its
+// Input X (then its Input Y) moved by an Add. Copies that don't read the
+// moved position merge back (MergeEquivalences). After ConnectPositions:
+// every position read goes through Input X and Input Y
+void ExpandNormals(ProgramGraph& graph, const NodeTypeDB& type_db) {
+  const auto normal = static_cast<uint32_t>(NodeTypeID::NormalFromHeight);
+  std::vector<uint32_t> ids;
+  graph.GetNodeIds(ids);
+  std::function<void(uint32_t)> expand;
+  // The node making `from`'s output with input `axis` moved: copies of it
+  // and what feeds it, by original id
+  const auto copy_of = [&](uint32_t from, NodeTypeID axis, uint32_t moved,
+                           std::unordered_map<uint32_t, uint32_t>& copies) {
+    std::function<uint32_t(uint32_t)> copy = [&](uint32_t id) -> uint32_t {
+      if (const auto it = copies.find(id); it != copies.end())
+        return it->second;
+      ProgramGraph::Node& node = graph.GetNode(id);
+      if (node.type_id == static_cast<uint32_t>(axis))
+        return copies[id] = moved;
+      if (type_db.Get(node.type_id).category == Category::INPUT)
+        return copies[id] = id;  // the other axis, constants
+      if (node.type_id == normal)
+        expand(id);  // copied as what it becomes
+      ProgramGraph::Node& made = *graph.CreateNode(node.type_id);
+      const uint32_t made_id = made.id;
+      {
+        ProgramGraph::Node& source = graph.GetNode(id);
+        made.name = source.name;
+        made.params = source.params;
+        made.default_inputs = source.default_inputs;
+        made.default_colours = source.default_colours;
+        made.inputs.resize(source.inputs.size());
+        made.outputs.resize(source.outputs.size());
+      }
+      copies[id] = made_id;
+      const size_t inputs = graph.GetNode(id).inputs.size();
+      for (size_t i = 0; i < inputs; ++i) {
+        const auto& links = graph.GetNode(id).inputs[i].connections;
+        if (links.empty())
+          continue;
+        const ProgramGraph::PortLocation src = links[0];
+        graph.Connect({copy(src.node_id), src.port_index},
+                      {made_id, static_cast<uint32_t>(i)});
+      }
+      return made_id;
+    };
+    return copy(from);
+  };
+  std::unordered_set<uint32_t> done;
+  expand = [&](uint32_t id) {
+    if (!done.insert(id).second)
+      return;
+    ProgramGraph::Node& node = graph.GetNode(id);
+    const float distance = std::get<float>(node.params[1]);
+    const std::vector<ProgramGraph::PortLocation> links =
+        node.inputs[0].connections;
+    node.type_id = static_cast<uint32_t>(NodeTypeID::NormalSamples);
+    node.inputs.resize(3);
+    node.default_inputs.resize(3, node.default_inputs[0]);
+    node.default_colours.resize(3);
+    if (links.empty())
+      return;  // flat: the same height thrice
+    const ProgramGraph::PortLocation src = links[0];
+    const NodeTypeID axes[2] = {NodeTypeID::InputX, NodeTypeID::InputY};
+    for (uint32_t a = 0; a < 2; ++a) {
+      // The moved position: its Input X (Y) plus the distance
+      uint32_t input = ProgramGraph::NULL_ID;
+      graph.ForEachNode([&](const ProgramGraph::Node& n) {
+        if (n.type_id == static_cast<uint32_t>(axes[a]))
+          input = n.id;
+      });
+      if (input == ProgramGraph::NULL_ID)
+        input = type_db.AddNode(graph, static_cast<uint32_t>(axes[a])).id;
+      ProgramGraph::Node& add =
+          type_db.AddNode(graph, static_cast<uint32_t>(NodeTypeID::Add));
+      const uint32_t add_id = add.id;
+      add.default_inputs[1] = distance;
+      graph.Connect({input, 0}, {add_id, 0});
+      std::unordered_map<uint32_t, uint32_t> copies;
+      const uint32_t made = copy_of(src.node_id, axes[a], add_id, copies);
+      graph.Connect({made, src.port_index}, {id, a + 1});
+    }
+  };
+  for (const uint32_t id : ids)
+    if (graph.GetNode(id).type_id == normal)
+      expand(id);
+}
+
 }  // namespace
 
 CompilationResult ExpandGraph(const ProgramGraph& graph,
@@ -400,6 +490,7 @@ CompilationResult ExpandGraph(const ProgramGraph& graph,
   // Copy graph for modifications
   expanded_graph.CopyFrom(graph);
   ConnectPositions(expanded_graph, type_db);
+  ExpandNormals(expanded_graph, type_db);
 
   // Fold constant expressions (skip in debug for inspection)
   if (!debug) {

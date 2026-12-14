@@ -144,10 +144,22 @@ void FieldGraphView::Edited() {
   ++version_;
   // The engine's own compiler says whether it runs
   PCG::GraphRuntime runtime;
-  const PCG::CompilationResult result = runtime.Compile(graph_);
+  const PCG::CompilationResult result =
+      runtime.Compile(graph_, false, domain_);
   error_ = result.success ? "" : result.message;
   previews_stale_ = true;
   unrecorded_ = true;
+}
+
+void FieldGraphView::SetDomain(PCG::GraphRuntime::Domain domain) {
+  domain_ = domain;
+  // Its results change, not the graph: no edit to save or undo
+  ++version_;
+  PCG::GraphRuntime runtime;
+  const PCG::CompilationResult result =
+      runtime.Compile(graph_, false, domain_);
+  error_ = result.success ? "" : result.message;
+  previews_stale_ = true;
 }
 
 void FieldGraphView::Restore(const nlohmann::json& state) {
@@ -173,7 +185,7 @@ void FieldGraphView::UpdatePreviews() {
   if (previews_.empty())
     return;
   PCG::GraphRuntime runtime;
-  const bool ran = runtime.Compile(graph_, true).success;
+  const bool ran = runtime.Compile(graph_, true, domain_).success;
   // The square, row by row from its min edge, x to the right
   const size_t count = size_t(preview_size) * preview_size;
   std::vector<glm::vec2> positions(count);

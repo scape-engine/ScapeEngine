@@ -33,7 +33,7 @@ void GraphRuntime::State::Clear() {
 }
 
 CompilationResult GraphRuntime::Compile(const ProgramGraph& graph,
-                                        bool debug) {
+                                        bool debug, Domain domain) {
   Clear();
 
   const NodeTypeDB& type_db = NodeTypeDB::Instance();
@@ -269,7 +269,7 @@ CompilationResult GraphRuntime::Compile(const ProgramGraph& graph,
     const size_t params_at = program_.operations.size();
     if (type.compile_func != nullptr) {
       CompileContext ctx(program_.operations, program_.heap_resources,
-                         node.params);
+                         node.params, domain);
       type.compile_func(ctx);
 
       if (ctx.HasError()) {

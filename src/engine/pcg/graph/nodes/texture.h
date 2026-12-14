@@ -669,6 +669,63 @@ inline void RegisterTextureNodes(std::span<NodeType> types) {
                                : empty[m]);
     };
   }
+
+  // A height's tangent-space normal map (Substance's Normal, Blender's
+  // Bump): its slope from the height read `distance` along x and along y,
+  // steeper by `strength`, packed 0 to 1 (flat: 0.5, 0.5, 1). Green up is
+  // OpenGL's convention, down DirectX's. The compiler reads the height
+  // beside each sample by copying what makes it with the position moved
+  // (ExpandGraph), so it works on any graph; a shader takes the slope from
+  // the screen's derivatives instead
+  {
+    static const std::vector<std::string> kGreen = {"OpenGL (Y+)",
+                                                     "DirectX (Y-)"};
+    struct Params {
+      float strength;
+      float distance;
+      float green;  // +1 or -1
+    };
+    const auto params = [](NodeType& t) {
+      t.params = {{"strength", Type::Float, 0.1f, 0.0f, 10.0f, true},
+                  {"distance", Type::Float, 0.002f, 0.0001f, 1.0f, true},
+                  {"green", Type::Enum, kGreen[0]}};
+      t.params.back().enum_items = kGreen;
+      t.outputs = {{"normal", glm::vec4(0.5f, 0.5f, 1.0f, 1.0f)}};
+      t.compile_func = [](CompileContext& ctx) {
+        ctx.SetParams(Params{std::get<float>(ctx.GetParam(0)),
+                             std::max(1e-6f, std::get<float>(ctx.GetParam(1))),
+                             EnumIndex(ctx, 2, kGreen) == 0 ? 1.0f : -1.0f});
+      };
+    };
+    {
+      NodeType& t = make(NodeTypeID::NormalFromHeight, "Normal From Height");
+      t.inputs = {{"height"}};
+      params(t);
+      // Only while its height is unlinked (ExpandGraph swaps it otherwise)
+      t.process_buffer_func = [](Context& ctx) {
+        for (uint32_t s = 0; s < ctx.Count(); ++s)
+          Put(ctx, 0, s, glm::vec4(0.5f, 0.5f, 1.0f, 1.0f));
+      };
+    }
+    {
+      NodeType& t = make(NodeTypeID::NormalSamples, "Normal Samples");
+      t.internal = true;
+      t.inputs = {{"height"}, {"height +x"}, {"height +y"}};
+      params(t);
+      t.process_buffer_func = [](Context& ctx) {
+        const Params& p = ctx.GetParams<Params>();
+        for (uint32_t s = 0; s < ctx.Count(); ++s) {
+          const float h = ctx.Input(0)[s];
+          const float gx = (ctx.Input(1)[s] - h) / p.distance;
+          // y runs down the image: up is -y
+          const float gy = (ctx.Input(2)[s] - h) / p.distance;
+          const glm::vec3 n = glm::normalize(glm::vec3(
+              -gx * p.strength, p.green * gy * p.strength, 1.0f));
+          Put(ctx, 0, s, glm::vec4(n * 0.5f + 0.5f, 1.0f));
+        }
+      };
+    }
+  }
 }
 
 }  // namespace PCG

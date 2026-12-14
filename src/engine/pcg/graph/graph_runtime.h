@@ -48,6 +48,15 @@ struct CompilationResult {
 class GraphRuntime {
 public:
   static const unsigned int MAX_OUTPUTS = 24;
+
+  // Where the positions a graph reads live, as the graph's owner says
+  // (Substance's and Filter Forge's tiling, Unreal's Noise Repeat Size):
+  // period > 0, they repeat every period along x and y (a tileable
+  // texture's UV square), and each node reading positions (noise) repeats
+  // with them; 0, unbounded (a terrain's metres)
+  struct Domain {
+    float period = 0.0f;
+  };
   // static const unsigned int MAX_INPUTS = 8;
 
   // Owns float data for one buffer slot
@@ -132,7 +141,8 @@ public:
   void Clear();
   // `debug`: every node runs, unfolded, and OutputAddress finds its values
   // (an editor's node previews); else only what the outputs need
-  CompilationResult Compile(const ProgramGraph& graph, bool debug = false);
+  CompilationResult Compile(const ProgramGraph& graph, bool debug = false,
+                            Domain domain = {});
   // Where a node's output port holds its values after a run (an output
   // node's port 0: what it outputs); -1 when the compile wasn't debug or
   // the node isn't in it

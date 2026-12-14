@@ -38,6 +38,7 @@ nlohmann::json Write(const Asset& asset) {
           {"precision", asset.format.precision == Format::Precision::Half
                             ? "16-bit float"
                             : "8-bit"},
+          {"tiling", asset.tiling},
           {"graph", asset.graph}};
 }
 
@@ -52,6 +53,7 @@ bool Read(const nlohmann::json& in, Asset& asset) {
   asset.format.precision = in.value("precision", "8-bit") == "16-bit float"
                                ? Format::Precision::Half
                                : Format::Precision::Byte;
+  asset.tiling = in.value("tiling", false);
   asset.graph = in["graph"];
   return true;
 }
@@ -66,7 +68,7 @@ const std::filesystem::path& Root() {
 
 bool Bake(const ProgramGraph& graph, int width, int height,
           const Inputs& inputs, Content::ImageData& out, std::string& error,
-          Format format) {
+          Format format, bool tiling) {
   out = {};
   if (width <= 0 || height <= 0 || width > 8192 || height > 8192) {
     error = "Its size is out of range";
@@ -109,7 +111,8 @@ bool Bake(const ProgramGraph& graph, int width, int height,
   }
 
   GraphRuntime runtime;
-  const CompilationResult compiled = runtime.Compile(ready);
+  const CompilationResult compiled =
+      runtime.Compile(ready, false, {tiling ? 1.0f : 0.0f});
   if (!compiled.success) {
     error = compiled.message;
     return false;
@@ -175,7 +178,8 @@ Content::ImageData LoadFileAt(const std::filesystem::path& file, int width,
   if (json && Read(*json, asset) &&
       GraphSerializer::FromJson(asset.graph, graph))
     Bake(graph, width > 0 ? width : asset.width,
-         height > 0 ? height : asset.height, {}, image, error, asset.format);
+         height > 0 ? height : asset.height, {}, image, error, asset.format,
+         asset.tiling);
   if (!image.Valid())
     Logger::getInstance().Log(
         LogLevel::Error,

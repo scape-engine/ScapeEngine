@@ -49,7 +49,7 @@ bool NodeTypeDB::TryGetId(const std::string& name, NodeTypeID& out_id) const {
 void NodeTypeDB::ForEachType(
     const std::function<void(uint32_t, const NodeType&)>& func) const {
   for (size_t i = 0; i < _types.size(); ++i) {
-    if (!_types[i].name.empty()) {
+    if (!_types[i].name.empty() && !_types[i].internal) {
       func(static_cast<uint32_t>(i), _types[i]);
     }
   }

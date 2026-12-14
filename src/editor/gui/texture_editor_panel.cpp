@@ -147,7 +147,7 @@ TextureEditor::TextureEditor()
                   std::string error;
                   PCG::TextureGraph::Bake(view_.Graph(), kThumbnailSide,
                                           kThumbnailSide, {}, image, error,
-                                          {format_.colour_space});
+                                          {format_.colour_space}, tiling_);
                   return image;
                 }
                 return _IsShaderGraph(file)
@@ -180,8 +180,9 @@ void TextureEditor::Open(const std::string& texture) {
   bool read = false;
   if (shader) {
     read = _ReadShaderGraph(file, graph);
-    // Its preview's size; as a colour
+    // Its preview's size; as a colour; a material's UV needn't repeat
     asset.width = asset.height = kPreviewSide;
+    asset.tiling = false;
   } else {
     const auto json = Content::ReadJsonFile(file.string());
     read = json && PCG::TextureGraph::Read(*json, asset) &&
@@ -203,6 +204,8 @@ void TextureEditor::Open(const std::string& texture) {
   width_ = asset.width;
   height_ = asset.height;
   format_ = asset.format;
+  tiling_ = asset.tiling;
+  view_.SetDomain({tiling_ ? 1.0f : 0.0f});
   error_.clear();
   settings_edited_ = false;
   baked_version_ = shown_version_ = UINT64_MAX;
@@ -248,6 +251,7 @@ bool TextureEditor::Save() {
   asset.width = width_;
   asset.height = height_;
   asset.format = format_;
+  asset.tiling = tiling_;
   asset.graph = PCG::GraphSerializer::ToJson(view_.Graph());
   const std::filesystem::path file = Runtime::Project().AbsolutePath(path_);
   if (!Content::WriteJsonFile(file.string(),
@@ -524,6 +528,16 @@ void TextureEditor::DrawSettings() {
     settings_edited_ = true;
     shown_version_ = UINT64_MAX;
   }
+  if (IMComponents::Checkbox("Tiling", &tiling_)) {
+    view_.SetDomain({tiling_ ? 1.0f : 0.0f});
+    settings_edited_ = true;
+    baked_version_ = shown_version_ = UINT64_MAX;
+  }
+  IMComponents::Tooltip(
+      "Its edges meet: noise wraps round the UV square, so it repeats "
+      "without seams (terrain tiles, anything repeated). Noise then makes "
+      "whole cycles across it (its frequency rounds); patterns tile when "
+      "their own scale is whole");
   char size[64];
   std::snprintf(size, sizeof(size), "%d x %d", width_, height_);
   IMComponents::KeyValue("Pixels", size, EditorColor::text_dim);
@@ -633,7 +647,8 @@ void TextureEditor::Bake() {
     // Shown as stored at 8 bits: a colour texture's sRGB, a data
     // texture's values
     if (PCG::TextureGraph::Bake(view_.Graph(), width, height, {}, image,
-                                bake_error_, {format_.colour_space})) {
+                                bake_error_, {format_.colour_space},
+                                tiling_)) {
       std::vector<uint32_t> pixels(size_t(width) * height);
       std::memcpy(pixels.data(), image.pixels.data(), pixels.size() * 4);
       preview_.Set(static_cast<uint16_t>(width),
@@ -655,7 +670,7 @@ void TextureEditor::Bake() {
   Content::ImageData image;
   std::string error;
   if (!PCG::TextureGraph::Bake(view_.Graph(), width_, height_, {}, image,
-                               error, format_))
+                               error, format_, tiling_))
     return;
   TextureRegistry::Instance().Show(Runtime::Project().AbsolutePath(path_),
                                    image);

@@ -1,7 +1,10 @@
 #include "../node_types.h"
 
 #include <FastNoise/FastNoise.h>
+#include <cmath>
 #include <string>
+
+#include <glm/gtc/constants.hpp>
 
 #include "../../operators/fbm.h"
 #include "engine/math/noise/OpenSimplex2S.hpp"
@@ -10,11 +13,39 @@ namespace PCG {
 // TODO: 3D noise (FN2_Simplex3D, FN2_Perlin3D), once graphs make volumes
 
 // Most noise nodes' params: the seed, and how many cycles per unit of
-// position (a terrain's metre, a texture's whole UV square)
+// position (a terrain's metre, a texture's whole UV square). In a domain
+// with a period (GraphRuntime::Domain, a tileable texture) the noise is
+// read on a torus in 4D instead of the plane, each axis a circle, so it
+// repeats every period without its lattice showing (the usual way to tile
+// gradient noise: Blender's 4D noise, Godot's seamless noise); the cycles
+// per period round to a whole number, at least 1
 struct SeedFrequency {
   int seed;
-  float frequency;
+  float frequency;  // noise units per unit of position
+  float period;     // 0: the plane
+  float radius;     // the torus circles' radius, in noise units
+
+  bool Tiles() const { return period > 0.0f; }
+  // Where (x, y) lands on the torus, `offset` added (another place in it).
+  // Centred away from the lattice: a small torus round a lattice point,
+  // where gradient noise is 0, would read faint noise
+  glm::vec4 Torus(float x, float y, glm::vec4 offset = glm::vec4(0)) const {
+    const float a = glm::two_pi<float>() * x / period;
+    const float b = glm::two_pi<float>() * y / period;
+    return offset + glm::vec4(17.31f, 41.73f, 5.19f, 29.47f) +
+           radius * glm::vec4(std::cos(a), std::sin(a), std::cos(b),
+                              std::sin(b));
+  }
 };
+
+inline SeedFrequency _MakeSeedFrequency(const CompileContext& ctx, int seed,
+                                        float frequency) {
+  const float period = ctx.Domain().period;
+  if (period <= 0.0f)
+    return {seed, frequency, 0.0f, 0.0f};
+  const float cycles = std::max(1.0f, std::round(frequency * period));
+  return {seed, cycles / period, period, cycles / glm::two_pi<float>()};
+}
 
 inline std::vector<NodeType::Param> _SeedFrequency() {
   return {{"seed", NodeType::Param::Type::Int, 12345},
@@ -23,8 +54,18 @@ inline std::vector<NodeType::Param> _SeedFrequency() {
 }
 
 inline void _CompileSeedFrequency(CompileContext& ctx) {
-  ctx.SetParams(SeedFrequency{std::get<int>(ctx.GetParam(0)),
-                              std::get<float>(ctx.GetParam(1))});
+  ctx.SetParams(_MakeSeedFrequency(ctx, std::get<int>(ctx.GetParam(0)),
+                                   std::get<float>(ctx.GetParam(1))));
+}
+
+// A FastNoise2 generator read at the position as given: its Feature Scale
+// (1 / frequency, 100 by default) at 1, so the node's frequency is the only
+// one
+template <typename Generator>
+FastNoise::SmartNode<Generator> _NewFN2() {
+  auto node = FastNoise::New<Generator>();
+  node->SetScale(1.0f);
+  return node;
 }
 
 // A FastNoise2 generator's 2D noise as a node, its defaults otherwise; one
@@ -41,16 +82,22 @@ void _RegisterFN2(std::span<NodeType> types, const char* name) {
   t.process_buffer_func = [](GraphRuntime::ProcessContext& ctx) {
     const SeedFrequency& p = ctx.GetParams<SeedFrequency>();
     struct Holder {
-      FastNoise::SmartNode<Generator> node = FastNoise::New<Generator>();
+      FastNoise::SmartNode<Generator> node = _NewFN2<Generator>();
     };
     auto* holder = ctx.GetOrCreateResource<Holder>(
         "fn2 " + std::to_string(static_cast<int>(kId)));
     const float* xs = ctx.Input(0);
     const float* ys = ctx.Input(1);
     float* values = ctx.Output(0);
-    for (uint32_t s = 0; s < ctx.Count(); ++s)
-      values[s] = holder->node->GenSingle2D(xs[s] * p.frequency,
-                                            ys[s] * p.frequency, p.seed);
+    for (uint32_t s = 0; s < ctx.Count(); ++s) {
+      if (p.Tiles()) {
+        const glm::vec4 t = p.Torus(xs[s], ys[s]);
+        values[s] = holder->node->GenSingle4D(t.x, t.y, t.z, t.w, p.seed);
+      } else {
+        values[s] = holder->node->GenSingle2D(xs[s] * p.frequency,
+                                              ys[s] * p.frequency, p.seed);
+      }
+    }
   };
 }
 
@@ -67,23 +114,10 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
         {"seed", NodeType::Param::Type::Int, 12345},
         {"frequency", NodeType::Param::Type::Float, 0.01f, 0.001f, 100.0f, true}};
 
-    t.compile_func = [](CompileContext& ctx) {
-      struct Params {
-        int seed;
-        float frequency;
-      };
-      Params p;
-      p.seed = std::get<int>(ctx.GetParam(0));
-      p.frequency = std::get<float>(ctx.GetParam(1));
-      ctx.SetParams(p);
-    };
+    t.compile_func = _CompileSeedFrequency;
 
     t.process_buffer_func = [](GraphRuntime::ProcessContext& ctx) {
-      struct Params {
-        int seed;
-        float frequency;
-      };
-      const Params& p = ctx.GetParams<Params>();
+      const SeedFrequency& p = ctx.GetParams<SeedFrequency>();
 
       // One per seed: nodes and graphs on a thread share the cache
       auto* simplex = ctx.GetOrCreateResource<OpenSimplex2S>(
@@ -94,10 +128,23 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
       float* values = ctx.Output(0);
       float* dxs = ctx.Output(1);
       float* dys = ctx.Output(2);
+      // On the torus, slopes by central differences a thousandth of a
+      // noise unit apart
+      const auto torus = [&](float x, float y) {
+        const glm::vec4 t = p.Torus(x, y);
+        return simplex->noise4_Classic(t.x, t.y, t.z, t.w);
+      };
+      const float h = 1e-3f / p.frequency;
       for (uint32_t s = 0; s < ctx.Count(); ++s) {
         double value, dx, dy;
-        simplex->noise2_deriv(xs[s] * p.frequency, ys[s] * p.frequency, value,
-                              dx, dy);
+        if (p.Tiles()) {
+          value = torus(xs[s], ys[s]);
+          dx = (torus(xs[s] + h, ys[s]) - torus(xs[s] - h, ys[s])) / 2e-3;
+          dy = (torus(xs[s], ys[s] + h) - torus(xs[s], ys[s] - h)) / 2e-3;
+        } else {
+          simplex->noise2_deriv(xs[s] * p.frequency, ys[s] * p.frequency,
+                                value, dx, dy);
+        }
         // Slopes in the noise's own units, as Uber FBM's: the same size
         // whatever the frequency
         values[s] = static_cast<float>(value);
@@ -167,8 +214,9 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
       std::vector<const char*> kind_names;
       for (const Kind& kind : kKinds)
         kind_names.push_back(kind.name);
-      ctx.SetParams(Params{{std::get<int>(ctx.GetParam(0)),
-                            std::get<float>(ctx.GetParam(1))},
+      ctx.SetParams(Params{_MakeSeedFrequency(ctx,
+                                              std::get<int>(ctx.GetParam(0)),
+                                              std::get<float>(ctx.GetParam(1))),
                            index(2, kDistances), index(3, kind_names),
                            std::get<float>(ctx.GetParam(4))});
     };
@@ -176,7 +224,7 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
       const Params& p = ctx.GetParams<Params>();
       struct Holder {
         FastNoise::SmartNode<FastNoise::CellularDistance> node =
-            FastNoise::New<FastNoise::CellularDistance>();
+            _NewFN2<FastNoise::CellularDistance>();
       };
       // One per thread, set to this node's settings before each batch
       auto* holder = ctx.GetOrCreateResource<Holder>("fn2 cellular");
@@ -191,14 +239,19 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
       holder->node->SetDistanceIndex0(kind.first);
       holder->node->SetDistanceIndex1(kind.second);
       holder->node->SetGridJitter(p.jitter);
-      const float frequency = p.seed_frequency.frequency;
+      const SeedFrequency& sf = p.seed_frequency;
       const float* xs = ctx.Input(0);
       const float* ys = ctx.Input(1);
       float* values = ctx.Output(0);
-      for (uint32_t s = 0; s < ctx.Count(); ++s)
-        values[s] = holder->node->GenSingle2D(xs[s] * frequency,
-                                              ys[s] * frequency,
-                                              p.seed_frequency.seed);
+      for (uint32_t s = 0; s < ctx.Count(); ++s) {
+        if (sf.Tiles()) {
+          const glm::vec4 t = sf.Torus(xs[s], ys[s]);
+          values[s] = holder->node->GenSingle4D(t.x, t.y, t.z, t.w, sf.seed);
+        } else {
+          values[s] = holder->node->GenSingle2D(
+              xs[s] * sf.frequency, ys[s] * sf.frequency, sf.seed);
+        }
+      }
     };
   }
 
@@ -218,9 +271,16 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
       const float* xs = ctx.Input(0);
       const float* ys = ctx.Input(1);
       float* values = ctx.Output(0);
-      for (uint32_t s = 0; s < ctx.Count(); ++s)
-        values[s] = static_cast<float>(
-            simplex->noise2(xs[s] * p.frequency, ys[s] * p.frequency));
+      for (uint32_t s = 0; s < ctx.Count(); ++s) {
+        if (p.Tiles()) {
+          const glm::vec4 t = p.Torus(xs[s], ys[s]);
+          values[s] =
+              static_cast<float>(simplex->noise4_Classic(t.x, t.y, t.z, t.w));
+        } else {
+          values[s] = static_cast<float>(
+              simplex->noise2(xs[s] * p.frequency, ys[s] * p.frequency));
+        }
+      }
     };
   }
 
@@ -229,8 +289,7 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
   // TODO: the fractal warp (DomainWarpFractal)
   {
     struct Params {
-      int seed;
-      float frequency;
+      SeedFrequency noise;
       float amplitude;
     };
     NodeType& t = types[static_cast<size_t>(NodeTypeID::DomainWarp)];
@@ -241,20 +300,33 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
     t.params = _SeedFrequency();
     t.params.push_back({"amplitude", NodeType::Param::Type::Float, 10.0f});
     t.compile_func = [](CompileContext& ctx) {
-      ctx.SetParams(Params{std::get<int>(ctx.GetParam(0)),
-                           std::get<float>(ctx.GetParam(1)),
+      ctx.SetParams(Params{_MakeSeedFrequency(ctx,
+                                              std::get<int>(ctx.GetParam(0)),
+                                              std::get<float>(ctx.GetParam(1))),
                            std::get<float>(ctx.GetParam(2))});
     };
     t.process_buffer_func = [](GraphRuntime::ProcessContext& ctx) {
       const Params& p = ctx.GetParams<Params>();
+      const SeedFrequency& n = p.noise;
       auto* simplex = ctx.GetOrCreateResource<OpenSimplex2S>(
-          "simplex" + std::to_string(p.seed), p.seed);
+          "simplex" + std::to_string(n.seed), n.seed);
       const float* xs = ctx.Input(0);
       const float* ys = ctx.Input(1);
       float* out_x = ctx.Output(0);
       float* out_y = ctx.Output(1);
       for (uint32_t s = 0; s < ctx.Count(); ++s) {
-        const double x = xs[s] * p.frequency, y = ys[s] * p.frequency;
+        if (n.Tiles()) {
+          const glm::vec4 a = n.Torus(xs[s], ys[s]);
+          const glm::vec4 b = n.Torus(xs[s], ys[s], {5.2f, 1.3f, 7.1f, 2.9f});
+          out_x[s] = xs[s] + p.amplitude *
+                                 float(simplex->noise4_Classic(a.x, a.y, a.z,
+                                                               a.w));
+          out_y[s] = ys[s] + p.amplitude *
+                                 float(simplex->noise4_Classic(b.x, b.y, b.z,
+                                                               b.w));
+          continue;
+        }
+        const double x = xs[s] * n.frequency, y = ys[s] * n.frequency;
         out_x[s] = xs[s] + p.amplitude * float(simplex->noise2(x, y));
         out_y[s] = ys[s] + p.amplitude * float(simplex->noise2(x + 5.2,
                                                                y + 1.3));
@@ -306,6 +378,12 @@ inline void RegisterNoiseNodes(std::span<NodeType> types) {
       p.ridge_erosion = std::get<float>(ctx.GetParam(7));
       p.altitude_erosion = std::get<float>(ctx.GetParam(8));
       p.perturb = std::get<float>(ctx.GetParam(9));
+      // TODO: a 4D form, so it tiles too
+      if (ctx.Domain().period > 0.0f) {
+        ctx.MakeError("Uber FBM doesn't tile yet: turn Tiling off, or use "
+                      "another noise");
+        return;
+      }
       ctx.SetParams(p);
     };
 

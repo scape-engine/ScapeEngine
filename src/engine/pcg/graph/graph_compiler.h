@@ -58,8 +58,15 @@ public:
   CompileContext(
       std::vector<uint16_t>& program,
       std::vector<GraphRuntime::HeapResource>& heap_resources,
-      const std::vector<ParamValue>& params)
-      : program_(program), heap_resources_(heap_resources), params_(params) {}
+      const std::vector<ParamValue>& params,
+      GraphRuntime::Domain domain = {})
+      : program_(program),
+        heap_resources_(heap_resources),
+        params_(params),
+        domain_(domain) {}
+
+  // Where the graph's positions live (GraphRuntime::Domain)
+  const GraphRuntime::Domain& Domain() const { return domain_; }
 
   const ParamValue& GetParam(size_t i) const {
     assert(i < params_.size());
@@ -131,6 +138,7 @@ private:
   std::vector<GraphRuntime::HeapResource>& heap_resources_;
   std::string error_message_;
   size_t params_size_in_words_ = 0;
+  GraphRuntime::Domain domain_;
   bool has_error_ = false;
   bool params_added_ = false;
 };
