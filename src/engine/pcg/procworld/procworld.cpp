@@ -19,6 +19,7 @@
 #include "engine/content/cache/image_cache.h"
 #include "engine/ecs/components/activation_component.h"
 #include "engine/ecs/components/fade_component.h"
+#include "engine/ecs/components/height_grid_component.h"
 #include "engine/ecs/components/hidden_tag.h"
 #include "engine/ecs/components/weather_map_component.h"
 #include "engine/ecs/components/hlod_component.h"
@@ -723,6 +724,11 @@ void Subsystem::Update() {
         Weather(planet, state, now);
         Water(planet, state, now);
       }
+      if (state.ground_job.valid() &&
+          state.ground_job.wait_for(std::chrono::seconds(0)) ==
+              std::future_status::ready)
+        ecs.Reg().emplace_or_replace<HeightGridComponent>(
+            entity, HeightGridComponent{state.ground_job.get()});
       if (active && state.content &&
           planet.queued_regions + planet.building_regions == 0)
         state.loaded = true;
@@ -1489,6 +1495,7 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
     state.water_states = nullptr;
     state.water_waves = nullptr;
     state.sea = entt::null;  // destroyed by Clear
+    state.ground_job = {};  // a job still running finishes unread
     state.sky = entt::null;
     state.weather = entt::null;  // destroyed by Clear
     ReleaseFar(state);
@@ -1590,8 +1597,15 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
         EngineContext::PCG().GetWater().Make(
             ecs, sea, state.water_waves,
             content->radius + content->terrain.sea_level,
-            generator.sea.water);
+            generator.sea.water, volume);
         state.sea = sea;
+        // Every tile draws until the grid for this terrain is made
+        ecs.Reg().remove<HeightGridComponent>(volume);
+        state.ground_job = Jobs::Submit(
+            [terrain = content->terrain, radius = content->radius,
+             size = generator.sea.ground_grid] {
+              return GroundGrid(terrain, radius, size);
+            });
       }
       // Its look from far: the height cube, its sea level and water colour
       if (content->radius > 0.0f) {

@@ -1,7 +1,10 @@
 #ifndef HEIGHT_CUBE_H
 #define HEIGHT_CUBE_H
 
+#include <memory>
+
 #include "engine/content/image_data.h"
+#include "engine/math/cube_height_grid.h"
 #include "terrain/terrain_settings.h"
 
 namespace ProcWorld {
@@ -18,6 +21,13 @@ Content::ImageData HeightCube(const Worldgen::TerrainSettings& terrain,
 // The height of a texel of 1: 128 + the heights of layers 6 and 7 when
 // active (what CubemapHeights divides by)
 float HeightCubeScale(const Worldgen::TerrainSettings& terrain);
+
+// The planet's ground as distances from its centre (radius +
+// VoxelGenerator::TerrainHeight: no grid layers, features or caves), `size`
+// texels across each cube face, with its lowest-height levels built. Spreads
+// over the job workers
+std::shared_ptr<Math::CubeHeightGrid> GroundGrid(
+    const Worldgen::TerrainSettings& terrain, float radius, int size);
 
 }  // namespace ProcWorld
 

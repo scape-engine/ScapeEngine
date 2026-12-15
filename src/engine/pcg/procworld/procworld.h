@@ -13,6 +13,7 @@
 
 #include "engine/content/image_data.h"
 #include "engine/ecs/world.h"
+#include "engine/math/cube_height_grid.h"
 #include "engine/paging/cell_jobs.h"
 #include "engine/paging/level_bands.h"
 #include "engine/pcg/edit_layer.h"
@@ -199,6 +200,9 @@ private:
     // entity: no sea
     std::shared_ptr<const Worldgen::WaterWaveSettings> water_waves;
     Entity sea = entt::null;
+    // The ground grid its sea culls its tiles by (GroundGrid), made on a
+    // worker, then the volume's HeightGridComponent
+    std::future<std::shared_ptr<Math::CubeHeightGrid>> ground_job;
     // Its sky (SkyStage), on the sphere of sky_radius; the content's cloud
     // cover, < 0: none. Null entity: no sky
     Entity sky = entt::null;

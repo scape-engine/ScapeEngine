@@ -8,6 +8,8 @@
 
 #include "engine/ecs/components/compute_buffer_component.h"
 #include "engine/ecs/components/compute_job_component.h"
+#include "engine/ecs/components/draw_ranges_component.h"
+#include "engine/ecs/components/height_grid_component.h"
 #include "engine/ecs/components/render_texture_component.h"
 #include "engine/ecs/components/shader_params_component.h"
 #include "engine/ecs/components/water_surface_tag.h"
@@ -22,8 +24,10 @@ namespace {
 constexpr uint32_t kGroupSize = 8;  // cs_wave_gerstner's threads per axis
 
 // A grid on the xz plane, `size` across, its vertices closer in the middle
-// (offsets grow with the square of the distance from it)
-Geometry::MeshData Grid(float size, int resolution) {
+// (offsets grow with the square of the distance from it), its quads in
+// `tile_count` x `tile_count` tiles, each a run of the indices
+Geometry::MeshData Grid(float size, int resolution, int tile_count,
+                        std::vector<Subsystem::Tile>& tiles) {
   const int n = std::max(resolution, 2);
   Geometry::MeshData mesh;
   mesh.material_index = 0;
@@ -39,11 +43,22 @@ Geometry::MeshData Grid(float size, int resolution) {
           glm::vec2(float(i), float(j)) / float(n - 1),
           glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
   mesh.indices.reserve(size_t(n - 1) * (n - 1) * 6);
-  for (int j = 0; j + 1 < n; ++j)
-    for (int i = 0; i + 1 < n; ++i) {
-      const uint32_t a = j * n + i, b = a + n, c = a + 1, d = b + 1;
-      // Facing up: cross(b - a, c - a) is +y
-      mesh.indices.insert(mesh.indices.end(), {a, b, c, c, b, d});
+  const int t = std::clamp(tile_count, 1, n - 1);
+  const auto edge = [&](int k) { return k * (n - 1) / t; };
+  tiles.clear();
+  for (int tj = 0; tj < t; ++tj)
+    for (int ti = 0; ti < t; ++ti) {
+      Subsystem::Tile& tile = tiles.emplace_back();
+      tile.low = {offset(edge(ti)), offset(edge(tj))};
+      tile.high = {offset(edge(ti + 1)), offset(edge(tj + 1))};
+      tile.first = static_cast<uint32_t>(mesh.indices.size());
+      for (int j = edge(tj); j < edge(tj + 1); ++j)
+        for (int i = edge(ti); i < edge(ti + 1); ++i) {
+          const uint32_t a = j * n + i, b = a + n, c = a + 1, d = b + 1;
+          // Facing up: cross(b - a, c - a) is +y
+          mesh.indices.insert(mesh.indices.end(), {a, b, c, c, b, d});
+        }
+      tile.count = static_cast<uint32_t>(mesh.indices.size()) - tile.first;
     }
   return mesh;
 }
@@ -57,11 +72,13 @@ float FirstTexel(const Worldgen::WaveCascadeSettings& s) {
 
 void Subsystem::Make(ECS& ecs, Entity entity,
                      std::shared_ptr<const Worldgen::WaterWaveSettings> waves,
-                     float radius, const SurfaceSettings& settings) {
+                     float radius, const SurfaceSettings& settings,
+                     Entity ground) {
   Surface& surface = surfaces_[entity];
   Release(surface);
-  surface.mesh = std::make_unique<Mesh>(
-      Grid(settings.patch_size, settings.grid_resolution));
+  surface.mesh = std::make_unique<Mesh>(Grid(settings.patch_size,
+                                             settings.grid_resolution,
+                                             settings.tiles, surface.tiles));
   surface.material =
       MaterialRegistry::Instance().Register(WaterMaterial::Build(settings.look));
 
@@ -76,6 +93,9 @@ void Subsystem::Make(ECS& ecs, Entity entity,
   field.cascades = cascades;
   field.radius = radius;
   field.draw_altitude = settings.draw_altitude;
+  field.ground = ground;
+  field.cull_margin = settings.cull_margin;
+  ecs.Add<DrawRangesComponent>(entity);
 
   auto& renderer = ecs.Add<MeshRendererComponent>(entity);
   renderer.mesh_ = surface.mesh.get();
@@ -130,21 +150,6 @@ void Subsystem::Update(ECS& ecs) {
                                ? glm::length(viewer) - wave.radius
                                : viewer.y;
 
-    // Hidden, or too high: nothing to draw or move, on the CPU or the GPU
-    const bool shown =
-        FadeSystem::Visibility(ecs, entity) > 0.0f &&
-        (wave.draw_altitude <= 0.0f || altitude <= wave.draw_altitude);
-    if (auto* job = ecs.Reg().try_get<ComputeJobComponent>(entity))
-      job->enabled_ = shown;
-    if (auto* renderer = ecs.Reg().try_get<MeshRendererComponent>(entity))
-      renderer->enabled_ = shown;
-    if (!wave.waves || buffers.buffers_.size() < 2 ||
-        params.uniforms_.empty() || !shown)
-      continue;
-    Worldgen::UpdateWaves(*wave.waves, dt, wave.field);
-    std::vector<Worldgen::Wave> sorted = wave.field.waves;
-    Worldgen::SortWaves(sorted);
-
     glm::vec3 up(0.0f, 1.0f, 0.0f), origin(viewer.x, 0.0f, viewer.z);
     if (wave.radius > 0.0f) {
       const float length = glm::length(viewer);
@@ -156,6 +161,35 @@ void Subsystem::Update(ECS& ecs) {
                                                 : glm::vec3(0.0f, 0.0f, 1.0f);
     const glm::vec3 tangent_x = glm::normalize(ref - up * glm::dot(ref, up));
     const glm::vec3 tangent_z = glm::cross(tangent_x, up);
+
+    // Hidden, too high, or no tile over water: nothing to draw or move, on
+    // the CPU or the GPU
+    bool shown =
+        FadeSystem::Visibility(ecs, entity) > 0.0f &&
+        (wave.draw_altitude <= 0.0f || altitude <= wave.draw_altitude);
+    if (shown)
+      if (auto* ranges = ecs.Reg().try_get<DrawRangesComponent>(entity)) {
+        const auto found = surfaces_.find(entity);
+        const Math::CubeHeightGrid* grid = nullptr;
+        if (wave.radius > 0.0f && ecs.Reg().valid(wave.ground))
+          if (auto* heights =
+                  ecs.Reg().try_get<HeightGridComponent>(wave.ground))
+            grid = heights->grid.get();
+        if (found != surfaces_.end())
+          CullTiles(found->second.tiles, grid, wave.radius, wave.cull_margin,
+                    glm::mat3(tangent_x, up, tangent_z), ranges->ranges);
+        shown = !ranges->ranges.empty();
+      }
+    if (auto* job = ecs.Reg().try_get<ComputeJobComponent>(entity))
+      job->enabled_ = shown;
+    if (auto* renderer = ecs.Reg().try_get<MeshRendererComponent>(entity))
+      renderer->enabled_ = shown;
+    if (!wave.waves || buffers.buffers_.size() < 2 ||
+        params.uniforms_.empty() || !shown)
+      continue;
+    Worldgen::UpdateWaves(*wave.waves, dt, wave.field);
+    std::vector<Worldgen::Wave> sorted = wave.field.waves;
+    Worldgen::SortWaves(sorted);
 
     Worldgen::WaveFrame frame;
     for (int i = 0; i < 3; ++i) {
@@ -198,6 +232,43 @@ void Subsystem::Update(ECS& ecs) {
     transform.rotation_ = rotation;
     transform.euler_angles_ = glm::degrees(glm::eulerAngles(rotation));
     transform.modified_ = true;
+  }
+}
+
+void Subsystem::CullTiles(const std::vector<Tile>& tiles,
+                          const Math::CubeHeightGrid* grid, float radius,
+                          float margin, const glm::mat3& frame,
+                          std::vector<DrawRangesComponent::Range>& ranges) {
+  ranges.clear();
+  for (const Tile& tile : tiles) {
+    bool drawn = !grid;
+    if (grid) {
+      // Nine points over the tile: every point of it is within a third of
+      // its width of one, plus the margin the waves move it by. On the
+      // sphere a point lies its distance from the middle along the surface
+      // (as vs_water_surface.sc bends the grid)
+      const glm::vec2 size = tile.high - tile.low;
+      const float reach =
+          (0.354f * std::max(size.x, size.y) + margin) / radius;
+      for (int k = 0; k < 9 && !drawn; ++k) {
+        const glm::vec2 p =
+            tile.low + size * glm::vec2(float(k % 3), float(k / 3)) * 0.5f;
+        const float length = glm::length(p);
+        const float angle = std::min(length / radius, 1.5707964f);
+        const glm::vec2 along = length > 0.0f ? p / length : glm::vec2(0.0f);
+        const glm::vec3 local(along.x * std::sin(angle), std::cos(angle),
+                              along.y * std::sin(angle));
+        drawn = grid->Lowest(frame * local, reach) < radius + margin;
+      }
+    }
+    if (!drawn)
+      continue;
+    // Runs of tiles next to each other in the indices draw as one
+    if (!ranges.empty() &&
+        ranges.back().first + ranges.back().count == tile.first)
+      ranges.back().count += tile.count;
+    else
+      ranges.push_back({tile.first, tile.count});
   }
 }
 

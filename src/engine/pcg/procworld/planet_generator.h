@@ -89,6 +89,9 @@ struct HerdStage : PCG::Stage {
 // plus the sea level; its waves come from the planet content
 struct SeaStage : PCG::Stage {
   Water::SurfaceSettings water;
+  // Texels across each cube face of the ground grid its tiles are culled by
+  // (the planet's ground heights, made on a worker when the sea is)
+  int ground_grid = 256;
 };
 
 // The planet whole from far (FarTerrainMaterial), on a sphere of `segments`

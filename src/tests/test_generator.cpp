@@ -532,6 +532,7 @@ void TestWeather();
 void TestTextureGraph();
 void TestShaderGraph();
 void TestSuperFormula();
+void TestWaterTiles();
 void TestTileSolver();
 void TestPartGrammar();
 void TestLSystem();
@@ -574,6 +575,7 @@ int main(int argc, char** argv) {
   Tests::TestTextureGraph();
   Tests::TestShaderGraph();
   Tests::TestSuperFormula();
+  Tests::TestWaterTiles();
   Tests::TestTileSolver();
   Tests::TestPartGrammar();
   Tests::TestLSystem();

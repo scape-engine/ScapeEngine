@@ -660,6 +660,18 @@ static void _DrawStage(ProcWorld::PlanetGenerator& planet,
         "Draw Altitude", water.draw_altitude, 100.0f, 0.0f, 1.0e6f, "%.0f m",
         "Drawn while the viewer is at most this high over the sea; 0: at "
         "any height. Higher, the far terrain draws the sea");
+    changed |= IMComponents::Slider(
+        "Tiles", water.tiles, 1, 64,
+        "Tiles across the grid; each draws only where the ground under it "
+        "can be lower than the sea + Cull Margin");
+    changed |= IMComponents::Drag(
+        "Cull Margin", water.cull_margin, 1.0f, 0.0f, 1000.0f, "%.0f m",
+        "Ground this far over the sea still draws its tile: waves, and "
+        "detail the ground grid misses");
+    changed |= IMComponents::Slider(
+        "Ground Grid", planet.sea.ground_grid, 8, 1024,
+        "Texels across each cube face of the planet's ground heights the "
+        "tiles are culled by, made on a worker with the sea");
     changed |= IMComponents::Slider("Cascades", water.cascades.count, 1, 16);
     changed |= IMComponents::Slider("Cascade Resolution",
                                     water.cascades.resolution, 8, 1024);

@@ -35,6 +35,27 @@ Content::ImageData HeightCube(const Worldgen::TerrainSettings& terrain,
   return cube;
 }
 
+std::shared_ptr<Math::CubeHeightGrid> GroundGrid(
+    const Worldgen::TerrainSettings& terrain, float radius, int size) {
+  auto grid = std::make_shared<Math::CubeHeightGrid>();
+  grid->Reset(size);
+  const int n = grid->size;
+  std::vector<float>& heights = grid->levels[0];
+  Jobs::ForEach(size_t(6) * n, [&](size_t row) {
+    if (Jobs::Stopping())
+      return;
+    const int face = static_cast<int>(row) / n, y = static_cast<int>(row) % n;
+    for (int x = 0; x < n; ++x) {
+      const glm::vec3 point =
+          Math::CubeHeightGrid::Direction(face, x, y, n) * radius;
+      heights[(size_t(face) * n + y) * n + x] =
+          radius + Worldgen::VoxelGenerator::TerrainHeight(&point.x, terrain);
+    }
+  });
+  grid->BuildLevels();
+  return grid;
+}
+
 float HeightCubeScale(const Worldgen::TerrainSettings& terrain) {
   float scale = 128.0f;
   if (terrain.noise_layers[6].active)

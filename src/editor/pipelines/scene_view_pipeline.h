@@ -7,6 +7,7 @@
 #include <optional>
 
 #include "engine/core/view_ids.h"
+#include "engine/ecs/components/draw_ranges_component.h"
 #include "engine/ecs/ecs_collection.h"
 #include "engine/renderer/draw_list.h"
 #include "engine/renderer/clouds/volumetric_cloud_pass.h"
@@ -132,7 +133,8 @@ private:
   // Mesh helpers
   void RenderMesh(TransformComponent& transform,
                   MeshRendererComponent& renderer,
-                  bgfx::ViewId view = ViewID::SCENE_FORWARD);
+                  bgfx::ViewId view = ViewID::SCENE_FORWARD,
+                  const DrawRangesComponent::Range* range = nullptr);
   // One lit draw: of `model`, or of the instances bound beforehand (`batch`,
   // already bound by DrawList::Bind, when they are a batch's)
   // `pose`: a skinned mesh's, of `pose_count` nodes (DrawList::SetBones)
@@ -146,7 +148,8 @@ private:
                  const glm::mat4* model, const glm::mat4* pose = nullptr,
                  uint32_t pose_count = 0, bool mirrored = false,
                  bgfx::ViewId view = ViewID::SCENE_FORWARD,
-                 const DrawList::Batch* batch = nullptr);
+                 const DrawList::Batch* batch = nullptr,
+                 const DrawRangesComponent::Range* range = nullptr);
   void RenderSelectedEntity(EntityContainer* entity);
   // The selected entity's silhouette into the outline's mask, drawn by its
   // own material (so where its shaders place it)

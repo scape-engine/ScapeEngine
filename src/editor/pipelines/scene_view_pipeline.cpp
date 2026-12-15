@@ -769,8 +769,17 @@ void SceneViewPipeline::RenderWaterNode(const Node::Context& context) {
     if (!renderer.enabled_ || !renderer.mesh_ ||
         FadeSystem::Visibility(world, entity) <= 0.0f)
       continue;
-    ComputeSystem::BindForDraw(world, entity);
-    RenderMesh(transform, renderer, ViewID::WATER_PASS);
+    // Only its runs of indices left after culling, where it has them
+    const auto* ranges = world.Reg().try_get<DrawRangesComponent>(entity);
+    if (!ranges) {
+      ComputeSystem::BindForDraw(world, entity);
+      RenderMesh(transform, renderer, ViewID::WATER_PASS);
+      continue;
+    }
+    for (const DrawRangesComponent::Range& range : ranges->ranges) {
+      ComputeSystem::BindForDraw(world, entity);
+      RenderMesh(transform, renderer, ViewID::WATER_PASS, &range);
+    }
   }
 }
 
@@ -981,7 +990,8 @@ void SceneViewPipeline::SubmitMask(const Mesh& mesh, const glm::mat4& model) {
 
 void SceneViewPipeline::RenderMesh(TransformComponent& transform,
                                    MeshRendererComponent& renderer,
-                                   bgfx::ViewId view) {
+                                   bgfx::ViewId view,
+                                   const DrawRangesComponent::Range* range) {
   // Transform model must have been evaluated beforehand
 
   // Renderer must be enabled
@@ -998,7 +1008,7 @@ void SceneViewPipeline::RenderMesh(TransformComponent& transform,
   // Drawn whole (the selection outline, the water)
   DrawList::SetFade({});
   SubmitLit(*renderer.mesh_, renderer.material_, &transform.model_, pose,
-            pose_count, false, view);
+            pose_count, false, view, nullptr, range);
 }
 
 void SceneViewPipeline::SubmitLit(const Mesh& mesh, MaterialHandle material,
@@ -1006,7 +1016,8 @@ void SceneViewPipeline::SubmitLit(const Mesh& mesh, MaterialHandle material,
                                   const glm::mat4* pose,
                                   uint32_t pose_count, bool mirrored,
                                   bgfx::ViewId view,
-                                  const DrawList::Batch* batch) {
+                                  const DrawList::Batch* batch,
+                                  const DrawRangesComponent::Range* range) {
   auto* graphics = static_cast<GraphicsRenderer*>(Runtime::Renderer());
 
   // Textures are per-draw in bgfx
@@ -1036,7 +1047,9 @@ void SceneViewPipeline::SubmitLit(const Mesh& mesh, MaterialHandle material,
   // Bind mesh
   if (model)
     bgfx::setTransform(glm::value_ptr(*model));
-  if (!batch)
+  if (range)
+    mesh.Bind(range->first, range->count);
+  else if (!batch)
     mesh.Bind();
 
   // Set culling/state; blended surfaces test depth without writing it

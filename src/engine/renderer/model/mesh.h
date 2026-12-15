@@ -27,6 +27,8 @@ public:
 
   // bind VBO/IBO
   void Bind() const;
+  // Only `count` indices from `first` (a pooled mesh: all of it)
+  void Bind(uint32_t first, uint32_t count) const;
   // Its range of the pool's buffers; null: buffers of its own
   const MeshPool::Range* Pooled() const {
     return pooled_ ? &*pooled_ : nullptr;

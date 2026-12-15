@@ -187,6 +187,12 @@ void Mesh::Bind() const {
   bgfx::setIndexBuffer(ibo_);
 }
 
+void Mesh::Bind(uint32_t first, uint32_t count) const {
+  Bind();
+  if (!pooled_)
+    bgfx::setIndexBuffer(ibo_, first, count);
+}
+
 void Mesh::SkinMatrices(const glm::mat4* pose, uint32_t count,
                         glm::mat4* out) const {
   // A bone naming no node of the pose stays in the bind pose

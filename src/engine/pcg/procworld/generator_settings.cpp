@@ -229,6 +229,8 @@ static nlohmann::json _WriteWater(const Water::SurfaceSettings& water) {
           {"patch_size", water.patch_size},
           {"grid_resolution", water.grid_resolution},
           {"draw_altitude", water.draw_altitude},
+          {"tiles", water.tiles},
+          {"cull_margin", water.cull_margin},
           {"colour", water.look.colour},
           {"roughness", water.look.roughness}};
 }
@@ -247,6 +249,8 @@ static void _ReadWater(const nlohmann::json& in,
   water.patch_size = it->value("patch_size", water.patch_size);
   water.grid_resolution = it->value("grid_resolution", water.grid_resolution);
   water.draw_altitude = it->value("draw_altitude", water.draw_altitude);
+  water.tiles = it->value("tiles", water.tiles);
+  water.cull_margin = it->value("cull_margin", water.cull_margin);
   water.look.colour = it->value("colour", water.look.colour);
   water.look.roughness = it->value("roughness", water.look.roughness);
 }
@@ -325,7 +329,9 @@ static void _ReadStages(const nlohmann::json& in, PlanetGenerator& planet) {
   planet.objects.assets =
       read("objects", planet.objects).value("assets", planet.objects.assets);
   _ReadCreatures(read("herds", planet.herds), planet.herds.creatures);
-  _ReadWater(read("sea", planet.sea), planet.sea.water);
+  const nlohmann::json sea = read("sea", planet.sea);
+  _ReadWater(sea, planet.sea.water);
+  planet.sea.ground_grid = sea.value("ground_grid", planet.sea.ground_grid);
   const nlohmann::json far_terrain = read("far_terrain", planet.far_terrain);
   FarTerrainStage& far = planet.far_terrain;
   far.segments = far_terrain.value("segments", far.segments);
@@ -453,6 +459,7 @@ nlohmann::json WriteSettings(const PCG::Generator& generator) {
       herds["creatures"] = _WriteCreatures(planet.herds.creatures);
       nlohmann::json sea = PCG::WriteStage(planet.sea);
       sea["water"] = _WriteWater(planet.sea.water);
+      sea["ground_grid"] = planet.sea.ground_grid;
       nlohmann::json weather = PCG::WriteStage(planet.weather);
       weather["content_schedule"] = planet.weather.content_schedule;
       weather["schedule"] = planet.weather.schedule;
