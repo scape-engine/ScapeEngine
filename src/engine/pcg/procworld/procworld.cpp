@@ -704,7 +704,10 @@ void Subsystem::Update() {
       if (active != state.active) {
         state.active = active;
         state.loaded = false;
-        volume.dirty = true;
+        if (state.content && !volume.dirty)
+          SwitchActive(entity, planet, state);
+        else
+          volume.dirty = true;
       }
       // A reload's colours apply from the next frame on, the look then
       // switching the terrain over
@@ -1222,14 +1225,15 @@ void Subsystem::FarSky(Entity volume, const PlanetGenerator& generator,
         state.atmosphere_material);
 }
 
-void Subsystem::Clear(Entity volume) {
+void Subsystem::Clear(Entity volume, const std::vector<Entity>& keep) {
   auto& ecs = ECS::Main();
   // Copy: destroying changes the children list
   const std::vector<Entity> children =
       ecs.Get<TransformComponent>(volume).children_;
   for (Entity child : children) {
     if (ecs.Has<ProceduralInstanceComponent>(child) &&
-        ecs.Get<ProceduralInstanceComponent>(child).source_ == volume)
+        ecs.Get<ProceduralInstanceComponent>(child).source_ == volume &&
+        std::find(keep.begin(), keep.end(), child) == keep.end())
       ecs.DestroyEntity(child);
   }
   meshes_.erase(volume);
@@ -1247,6 +1251,44 @@ void Subsystem::Clear(Entity volume) {
     it->second.herd_making.clear();
     it->second.building_making.clear();
   }
+}
+
+void Subsystem::SwitchActive(Entity volume, const PlanetGenerator& generator,
+                             PlanetState& state) {
+  if (state.active) {
+    MakeSea(volume, generator, state, *state.content);
+    return;
+  }
+  // Its streamed regions, herds, objects and buildings, and its sea
+  Clear(volume, {state.sky, state.weather, state.far_terrain,
+                 state.cloud_shell, state.cloud_shade,
+                 state.atmosphere_shell});
+  state.sea = entt::null;  // destroyed by Clear
+  state.ground_job = {};   // a job still running finishes unread
+}
+
+void Subsystem::MakeSea(Entity volume, const PlanetGenerator& generator,
+                        PlanetState& state,
+                        const Worldgen::RegionContent& content) {
+  auto& ecs = ECS::Main();
+  if (!state.active || !state.water_waves ||
+      content.terrain.sea_level <= 0.0f || ecs.Reg().valid(state.sea))
+    return;
+  // TODO: coarse terrain LODs move the coastline where they cross sea
+  // level; keep the shore height across LOD switches
+  auto [sea, transform] = ecs.CreateEntity("Sea", volume);
+  ecs.Add<ProceduralInstanceComponent>(sea, volume, "sea");
+  EngineContext::PCG().GetWater().Make(
+      ecs, sea, state.water_waves, content.radius + content.terrain.sea_level,
+      generator.sea.water, volume);
+  state.sea = sea;
+  // Every tile draws until the grid is made
+  if (!ecs.Has<HeightGridComponent>(volume) && !state.ground_job.valid())
+    state.ground_job = Jobs::Submit(
+        [terrain = content.terrain, radius = content.radius,
+         size = generator.sea.ground_grid] {
+          return GroundGrid(terrain, radius, size);
+        });
 }
 
 // TODO: build on a worker thread; the editor stalls while a region builds
@@ -1586,27 +1628,15 @@ void Subsystem::Stream(Entity volume, PlanetGenerator& generator,
         content->terrain = built.terrain;
       if (generator.planet_radius > 0.0f)
         content->radius = generator.planet_radius;
-      if (state.active && content->terrain.sea_level > 0.0f &&
-          !planet.water_waves.states.empty()) {
+      // Its sea's waves, and the sea itself while it is active (made when
+      // it turns active otherwise); the ground grid made again, the terrain
+      // may have changed
+      if (content->terrain.sea_level > 0.0f &&
+          !planet.water_waves.states.empty())
         state.water_waves =
             std::make_shared<Worldgen::WaterWaveSettings>(planet.water_waves);
-        // TODO: coarse terrain LODs move the coastline where they cross sea
-        // level; keep the shore height across LOD switches
-        auto [sea, transform] = ecs.CreateEntity("Sea", volume);
-        ecs.Add<ProceduralInstanceComponent>(sea, volume, "sea");
-        EngineContext::PCG().GetWater().Make(
-            ecs, sea, state.water_waves,
-            content->radius + content->terrain.sea_level,
-            generator.sea.water, volume);
-        state.sea = sea;
-        // Every tile draws until the grid for this terrain is made
-        ecs.Reg().remove<HeightGridComponent>(volume);
-        state.ground_job = Jobs::Submit(
-            [terrain = content->terrain, radius = content->radius,
-             size = generator.sea.ground_grid] {
-              return GroundGrid(terrain, radius, size);
-            });
-      }
+      ecs.Reg().remove<HeightGridComponent>(volume);
+      MakeSea(volume, generator, state, *content);
       // Its look from far: the height cube, its sea level and water colour
       if (content->radius > 0.0f) {
         state.height_cube_job = Jobs::Submit(

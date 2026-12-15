@@ -310,8 +310,17 @@ private:
       const TerrainStage& terrain, PlanetState& state, float nearest,
       float sea_level,
       const std::function<bool(const LevelBands::Gate&)>& holds) const;
-  // Destroys the entities made from the volume, and their meshes
-  void Clear(Entity volume);
+  // Destroys the entities made from the volume but `keep`, and their meshes
+  void Clear(Entity volume, const std::vector<Entity>& keep = {});
+  // A planet turned on or off without loading it again: its content holds
+  // either way, so only the sea and the streamed entities come and go, its
+  // far terrain, sky and shells staying
+  void SwitchActive(Entity volume, const PlanetGenerator& generator,
+                    PlanetState& state);
+  // Its sea, while it is active and has one (no-op when made); the ground
+  // grid its tiles cull by made on a worker unless the volume has one
+  void MakeSea(Entity volume, const PlanetGenerator& generator,
+               PlanetState& state, const Worldgen::RegionContent& content);
 
   // A volume's terrain material, rebuilt when its look changes (the
   // volume's terrain then switches to the new one)
